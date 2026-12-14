@@ -7,6 +7,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { AdminModule } from './admin/admin.module.js';
 import { SellerModule } from './seller/seller.module.js';
 import { CategoriesModule } from './categories/categories.module.js';
+import { UploadsModule } from './uploads/uploads.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -22,6 +23,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AdminModule,
     CategoriesModule,
     SellerModule,
+    UploadsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

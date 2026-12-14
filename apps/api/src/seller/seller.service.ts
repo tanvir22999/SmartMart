@@ -58,6 +58,17 @@ export class SellerService {
     dto: RegisterBusinessDto,
     ipAddress?: string,
   ) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { phoneVerifiedAt: true },
+    });
+
+    if (!user || !user.phoneVerifiedAt) {
+      throw new BadRequestException(
+        'Verify your phone number before registering a business.',
+      );
+    }
+
     const category = await this.prisma.category.findFirst({
       where: { id: dto.categoryId, isActive: true, isRestricted: false },
       select: { id: true },
