@@ -20,8 +20,8 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 |---|---|
 | COMPLETED_VERIFIED | 0 |
 | IMPLEMENTED_NOT_VERIFIED | 0 |
-| PARTIALLY_IMPLEMENTED | 11 |
-| NOT_IMPLEMENTED | 199 |
+| PARTIALLY_IMPLEMENTED | 13 |
+| NOT_IMPLEMENTED | 197 |
 | BLOCKED | 0 |
 
 ## Customer
@@ -75,7 +75,7 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 
 | ID | Requirement | Priority | Phase | Status | Implementation files | Tests / verification | Remaining work |
 |---|---|---|---|---|---|---|---|
-| FR-SEL-001 | Business registration | Must | 1 | PARTIALLY_IMPLEMENTED | `prisma/schema.prisma` (`SellerProfile`) | None | Database model only: no API or UI. |
+| FR-SEL-001 | Business registration | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/seller/`, migration `20261214130000_add_seller_business` | `test/seller-business.e2e-spec.ts` passed against PostgreSQL | Web page. Guest sign-up path goes through registration first. Map pin picker. Duplicate-name flag has no admin view yet. |
 | FR-SEL-002 | Business verification submission | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Public URLs never expose a document; status changes notify the seller. |
 | FR-SEL-003 | Business profile and media | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Changes appear publicly within 1 minute. |
 | FR-SEL-004 | Location, hours, closure and delivery availability | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Customer status and nearby results reflect changes immediately. |
@@ -126,7 +126,7 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 | FR-ADM-007 | Verify businesses | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Only approval makes the shop public. |
 | FR-ADM-008 | Suspend or reactivate sellers | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: A suspended shop disappears from search within 1 minute. |
 | FR-ADM-009 | Top-performing sellers | Could | 6 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Rankings reproduce from seeded data. |
-| FR-ADM-010 | Manage categories and subcategories | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: A used category cannot be hard-deleted. |
+| FR-ADM-010 | Manage categories and subcategories | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/categories/` (public read, seeded top-level categories) | `test/seller-business.e2e-spec.ts` passed against PostgreSQL (listing and hidden restricted category) | Admin create, edit, deactivate; subcategories. |
 | FR-ADM-011 | Manage brands and attributes | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Merging brands leaves no orphan records. |
 | FR-ADM-012 | Product moderation and platform rules | Must | 3 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Removed listings are not purchasable or searchable and the action is audited. |
 | FR-ADM-013 | Manage subscription plans | Must | 5 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: No price or limit is hard-coded. |
@@ -218,7 +218,7 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 | NFR-SCAL-02 | Growth path to 2,000 concurrent users by adding stateless application instances, Redis and a larger database, without redesign **(validate)** | NOT_IMPLEMENTED | – | Not yet addressed |
 | NFR-SCAL-03 | Application servers keep no session or file state on local disk | NOT_IMPLEMENTED | – | Not yet addressed |
 | NFR-SCAL-04 | Catalogue of 1,000,000 listings reachable with indexing; a separate search engine is added only if NFR-PERF-02 fails | NOT_IMPLEMENTED | – | Not yet addressed |
-| NFR-SCAL-05 | REST API is versioned and client-independent so mobile apps can use it | NOT_IMPLEMENTED | – | Not yet addressed |
+| NFR-SCAL-05 | REST API is versioned and client-independent so mobile apps can use it | PARTIALLY_IMPLEMENTED | `configure-app.ts`; e2e uses `/api/v1` | Unprefixed aliases remain for compatibility; SRS response envelope and error codes not used yet. |
 | NFR-AVL-01 | Production availability ≥ 99.5% per month (about 3.6 h downtime), excluding announced maintenance. Free demo hosting has no target | NOT_IMPLEMENTED | – | Not yet addressed |
 | NFR-REL-01 | No confirmed order, payment or stock movement is lost after a success response | NOT_IMPLEMENTED | – | Not yet addressed |
 | NFR-REL-02 | Payment reconciliation runs every 5 minutes and resolves or flags pending payments older than 15 minutes | NOT_IMPLEMENTED | – | Not yet addressed |
@@ -236,7 +236,7 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 | NFR-DB-05 | Schema changes only through versioned migrations | NOT_IMPLEMENTED | – | Not yet addressed |
 | NFR-SEC-01 | All traffic over HTTPS (TLS 1.2+) with HSTS | NOT_IMPLEMENTED | – | Not yet addressed |
 | NFR-SEC-02 | Passwords hashed with Argon2id; no secret in source code or logs | PARTIALLY_IMPLEMENTED | Argon2id in `auth.service.ts`; `.env` ignored by git; Unit tests use Argon2id hashes | No automated secret scan. |
-| NFR-SEC-03 | Every non-public endpoint enforces authentication, role and ownership | PARTIALLY_IMPLEMENTED | `AuthGuard`, `RolesGuard`; No authorisation test matrix | Ownership checks arrive with seller resources. |
+| NFR-SEC-03 | Every non-public endpoint enforces authentication, role and ownership | PARTIALLY_IMPLEMENTED | `AuthGuard`, `RolesGuard`, seller queries scoped to the signed-in user; e2e: 401, 403 and own-data checks on seller business | Matrix for all endpoints as they are added. |
 | NFR-SEC-04 | Rate limits as in Section 12.10 | PARTIALLY_IMPLEMENTED | Login lockout (`LoginAttempt`); Unit tests | No rate limit on register, OTP resend or refresh. |
 | NFR-SEC-05 | No unresolved high or critical finding from dependency audit and OWASP ZAP baseline before release | NOT_IMPLEMENTED | – | Not yet addressed |
 | NFR-PRV-01 | Collect only needed data; record consent with version and time | PARTIALLY_IMPLEMENTED | `ConsentRecord`; None | Data inventory; consent IP not stored. |
@@ -254,7 +254,7 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 | NFR-COMP-02 | Voice and location features degrade gracefully where unsupported | NOT_IMPLEMENTED | – | Not yet addressed |
 | NFR-IMG-01 | Upload limit 5 MB per image; server creates WebP sizes of about 320, 800 and 1600 px; thumbnails typically ≤ 60 KB | NOT_IMPLEMENTED | – | Not yet addressed |
 | NFR-IMG-02 | Images served from object storage through a CDN; private documents only by signed URLs valid ≤ 10 minutes | NOT_IMPLEMENTED | – | Not yet addressed |
-| NFR-MNT-01 | TypeScript strict mode; lint and type check pass before merge | PARTIALLY_IMPLEMENTED | `apps/api/tsconfig.json` (strict); Type check passes | No CI. |
+| NFR-MNT-01 | TypeScript strict mode; lint and type check pass before merge | PARTIALLY_IMPLEMENTED | `apps/api/tsconfig.json` (strict); Type check and lint pass (one existing unused-import warning) | No CI. |
 | NFR-MNT-02 | Modules communicate through public service interfaces only; no cross-module table writes | NOT_IMPLEMENTED | – | Not yet addressed |
 | NFR-MNT-03 | Unit test line coverage ≥ 80% for inventory, order, payment and commission logic; ≥ 60% overall **(proposed)** | NOT_IMPLEMENTED | – | Not yet addressed |
 | NFR-MNT-04 | A new developer can run the system locally in ≤ 30 minutes from the README | NOT_IMPLEMENTED | – | Not yet addressed |

@@ -345,6 +345,11 @@ The currently implemented API includes:
 | POST | `/auth/refresh` | Refresh access token |
 
 | GET | `/admin/users` | Admin user listing |
+| GET | `/categories?lang=bn\|en` | Active business categories |
+| POST | `/seller/business` | Register a business (signed in) |
+| GET | `/seller/business` | Own business, shop and branches |
+
+Every endpoint is also available under `/api/v1`, the base path in the SRS.
 
 
 
@@ -370,7 +375,13 @@ npm test
 
 
 
-Run backend end-to-end tests:
+Run backend end-to-end tests. Database tests run only when `TEST_DATABASE_URL` points to a **separate, disposable** database with migrations applied:
+
+```powershell
+$env:TEST_DATABASE_URL = "postgresql://USER:PASSWORD@localhost:5432/smartmart_test"
+```
+
+Then run:
 
 
 
