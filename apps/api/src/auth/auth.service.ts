@@ -10,6 +10,7 @@ import { hash, verify } from '@node-rs/argon2';
 import { randomInt, randomBytes, createHash } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LoginAttemptService } from './login-attempt.service.js';
+import { normalizePhone } from '../common/phone.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { VerifyOtpDto } from './dto/verify-otp.dto.js';
 import { ResendOtpDto } from './dto/resend-otp.dto.js';
@@ -28,11 +29,6 @@ export class AuthService {
 
   private normalizeEmail(email: string) {
     return email.trim().toLowerCase();
-  }
-
-  private normalizePhone(phone: string) {
-    const value = phone.trim();
-    return value.startsWith('+880') ? value : `+88${value}`;
   }
 
   private maskTarget(target: string, purpose: 'EMAIL' | 'PHONE') {
@@ -56,7 +52,7 @@ export class AuthService {
     }
 
     const email = this.normalizeEmail(dto.email);
-    const phone = this.normalizePhone(dto.phone);
+    const phone = normalizePhone(dto.phone);
     const passwordHash = await hash(dto.password);
 
     const emailOtp = randomInt(100000, 1000000).toString();
@@ -152,7 +148,7 @@ export class AuthService {
     const target =
       purpose === 'EMAIL'
         ? this.normalizeEmail(dto.target)
-        : this.normalizePhone(dto.target);
+        : normalizePhone(dto.target);
 
     const user = await this.prisma.user.findFirst({
       where:
@@ -249,7 +245,7 @@ export class AuthService {
     const target =
       purpose === 'EMAIL'
         ? this.normalizeEmail(dto.target)
-        : this.normalizePhone(dto.target);
+        : normalizePhone(dto.target);
 
     const now = new Date();
 
@@ -373,7 +369,7 @@ export class AuthService {
 
     const normalized = isEmail
       ? this.normalizeEmail(identifier)
-      : this.normalizePhone(identifier);
+      : normalizePhone(identifier);
 
     const ipAddress = metadata?.ipAddress?.trim();
 

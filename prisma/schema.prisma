@@ -28,6 +28,12 @@ enum SellerStatus {
   SUSPENDED
 }
 
+enum ShopStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+}
+
 enum VerificationPurpose {
   EMAIL
   PHONE
@@ -88,6 +94,11 @@ model CustomerProfile {
 model SellerProfile {
   userId           String       @id @db.Uuid
   businessName     String       @db.VarChar(180)
+  ownerName        String?      @db.VarChar(120)
+  categoryId       String?      @db.Uuid
+  businessEmail    String?      @db.VarChar(254)
+  businessPhone    String?      @db.VarChar(14)
+  nameFlagged      Boolean      @default(false)
   status           SellerStatus @default(DRAFT)
   agreementVersion String?      @db.VarChar(30)
   submittedAt      DateTime?    @db.Timestamptz(6)
@@ -96,9 +107,12 @@ model SellerProfile {
   createdAt        DateTime     @default(now()) @db.Timestamptz(6)
   updatedAt        DateTime     @updatedAt @db.Timestamptz(6)
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category? @relation(fields: [categoryId], references: [id])
+  shops    Shop[]
 
   @@index([status])
+  @@index([categoryId])
 }
 
 model UserSession {
@@ -159,4 +173,60 @@ model LoginAttempt {
 
   @@index([lockedUntil])
   @@index([scope, windowStartedAt])
+}
+
+model Category {
+  id           String   @id @default(uuid()) @db.Uuid
+  parentId     String?  @db.Uuid
+  nameEn       String   @db.VarChar(80)
+  nameBn       String   @db.VarChar(80)
+  slug         String   @unique @db.VarChar(80)
+  isPerishable Boolean  @default(false)
+  isRestricted Boolean  @default(false)
+  sortOrder    Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+
+  parent   Category?       @relation("CategoryTree", fields: [parentId], references: [id])
+  children Category[]      @relation("CategoryTree")
+  sellers  SellerProfile[]
+
+  @@index([parentId])
+}
+
+model Shop {
+  id        String     @id @default(uuid()) @db.Uuid
+  sellerId  String     @db.Uuid
+  name      String     @db.VarChar(180)
+  slug      String     @unique @db.VarChar(80)
+  status    ShopStatus @default(DRAFT)
+  createdAt DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime   @updatedAt @db.Timestamptz(6)
+
+  seller   SellerProfile @relation(fields: [sellerId], references: [userId], onDelete: Cascade)
+  branches ShopBranch[]
+
+  @@index([sellerId])
+}
+
+// A partial unique index (one primary branch per shop) and latitude/longitude
+// range checks live in the migration SQL; Prisma cannot express them.
+model ShopBranch {
+  id          String     @id @default(uuid()) @db.Uuid
+  shopId      String     @db.Uuid
+  name        String     @db.VarChar(120)
+  addressLine String     @db.VarChar(250)
+  district    String     @db.VarChar(60)
+  area        String     @db.VarChar(80)
+  latitude    Decimal    @db.Decimal(9, 6)
+  longitude   Decimal    @db.Decimal(9, 6)
+  phone       String?    @db.VarChar(14)
+  isPrimary   Boolean    @default(false)
+  status      ShopStatus @default(DRAFT)
+  createdAt   DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime   @updatedAt @db.Timestamptz(6)
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
 }

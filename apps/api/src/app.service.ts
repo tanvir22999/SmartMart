@@ -1,8 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { PrismaService } from './prisma/prisma.service.js';
 
 @Injectable()
 export class AppService {
+  private readonly logger = new Logger(AppService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   getHello(): string {
@@ -11,25 +17,12 @@ export class AppService {
 
   async checkDatabase() {
     try {
-      const result = await this.prisma.$queryRaw`SELECT version()`;
-
-      return {
-        status: 'success',
-        message: 'PostgreSQL connected successfully!',
-        database: result,
-      };
-    } catch (error: any) {
-      console.error('DATABASE ERROR DETAILS:', error);
-
-      return {
-        status: 'error',
-        name: error?.name,
-        code: error?.code,
-        message: error?.message,
-        meta: error?.meta,
-        stack: error?.stack,
-        cause: error?.cause,
-      };
+      await this.prisma.$queryRaw`SELECT 1`;
+      return { status: 'success' };
+    } catch (error: unknown) {
+      this.logger.error('Database health check failed', error);
+      // Never expose database errors to callers.
+      throw new ServiceUnavailableException({ status: 'error' });
     }
   }
 }
