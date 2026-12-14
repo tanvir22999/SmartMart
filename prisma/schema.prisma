@@ -34,6 +34,26 @@ enum ShopStatus {
   SUSPENDED
 }
 
+enum FileStatus {
+  PENDING
+  UPLOADED
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  MORE_INFO
+}
+
+enum DocumentType {
+  TRADE_LICENCE
+  OWNER_NID
+  SHOP_PHOTO
+  TIN_BIN
+  OTHER
+}
+
 enum VerificationPurpose {
   EMAIL
   PHONE
@@ -67,6 +87,7 @@ model User {
   sessions          UserSession[]
   verificationCodes VerificationCode[]
   consents          ConsentRecord[]
+  files             StoredFile[]
 
   @@index([status])
   @@index([createdAt])
@@ -107,9 +128,10 @@ model SellerProfile {
   createdAt        DateTime     @default(now()) @db.Timestamptz(6)
   updatedAt        DateTime     @updatedAt @db.Timestamptz(6)
 
-  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  category Category? @relation(fields: [categoryId], references: [id])
-  shops    Shop[]
+  user          User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category      Category?              @relation(fields: [categoryId], references: [id])
+  shops         Shop[]
+  verifications BusinessVerification[]
 
   @@index([status])
   @@index([categoryId])
@@ -229,4 +251,68 @@ model ShopBranch {
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
 
   @@index([shopId])
+}
+
+model StoredFile {
+  id          String     @id @default(uuid()) @db.Uuid
+  ownerUserId String     @db.Uuid
+  objectKey   String     @unique @db.VarChar(200)
+  mime        String     @db.VarChar(60)
+  sizeBytes   Int
+  status      FileStatus @default(PENDING)
+  createdAt   DateTime   @default(now()) @db.Timestamptz(6)
+
+  owner    User                  @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  document VerificationDocument?
+
+  @@index([ownerUserId, status])
+}
+
+// A partial unique index in the migration allows one PENDING request per seller.
+model BusinessVerification {
+  id             String       @id @default(uuid()) @db.Uuid
+  sellerId       String       @db.Uuid
+  tradeLicenceNo String       @db.VarChar(60)
+  tinBin         String?      @db.VarChar(30)
+  registrationNo String?      @db.VarChar(60)
+  status         ReviewStatus @default(PENDING)
+  reviewedById   String?      @db.Uuid
+  decidedAt      DateTime?    @db.Timestamptz(6)
+  reason         String?      @db.VarChar(500)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(6)
+
+  seller    SellerProfile          @relation(fields: [sellerId], references: [userId], onDelete: Cascade)
+  documents VerificationDocument[]
+
+  @@index([status, createdAt])
+  @@index([sellerId])
+}
+
+model VerificationDocument {
+  id             String       @id @default(uuid()) @db.Uuid
+  verificationId String       @db.Uuid
+  fileId         String       @unique @db.Uuid
+  type           DocumentType
+
+  verification BusinessVerification @relation(fields: [verificationId], references: [id], onDelete: Cascade)
+  file         StoredFile           @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@index([verificationId])
+}
+
+// Append-only: a database trigger rejects UPDATE and DELETE.
+// actorId has no foreign key so history survives account removal.
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  action     String   @db.VarChar(40)
+  entityType String   @db.VarChar(30)
+  entityId   String?  @db.Uuid
+  before     Json?
+  after      Json?
+  ipAddress  String?  @db.VarChar(45)
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([entityType, entityId])
+  @@index([actorId, createdAt])
 }

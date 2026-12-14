@@ -348,8 +348,23 @@ The currently implemented API includes:
 | GET | `/categories?lang=bn\|en` | Active business categories |
 | POST | `/seller/business` | Register a business (signed in) |
 | GET | `/seller/business` | Own business, shop and branches |
+| POST | `/uploads` | Start a private upload (JPEG, PNG, WEBP or PDF, up to 5 MB) |
+| PUT | `/uploads/{id}/content` | Send the file bytes |
+| POST, GET | `/seller/verification` | Submit documents and read the result |
+| GET | `/admin/verifications` | Review queue (`/{id}` for detail) |
+| GET | `/admin/verifications/{id}/documents/{documentId}/link` | Five-minute document link |
+| POST | `/admin/verifications/{id}/decision` | Approve, reject or ask for more information |
 
 Every endpoint is also available under `/api/v1`, the base path in the SRS.
+
+Uploaded files are stored in `apps/api/.storage` (ignored by Git; change with `STORAGE_DIR`). This is for development only.
+
+There is no screen for creating the first administrator yet. Register and verify a normal account, then run this against your local database with that account's email:
+
+```sql
+INSERT INTO "UserRole" ("userId", "role")
+SELECT "id", 'ADMIN' FROM "User" WHERE "email" = 'you@example.com';
+```
 
 
 

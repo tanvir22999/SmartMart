@@ -20,8 +20,8 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 |---|---|
 | COMPLETED_VERIFIED | 0 |
 | IMPLEMENTED_NOT_VERIFIED | 0 |
-| PARTIALLY_IMPLEMENTED | 13 |
-| NOT_IMPLEMENTED | 197 |
+| PARTIALLY_IMPLEMENTED | 17 |
+| NOT_IMPLEMENTED | 193 |
 | BLOCKED | 0 |
 
 ## Customer
@@ -76,7 +76,7 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 | ID | Requirement | Priority | Phase | Status | Implementation files | Tests / verification | Remaining work |
 |---|---|---|---|---|---|---|---|
 | FR-SEL-001 | Business registration | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/seller/`, migration `20261214130000_add_seller_business` | `test/seller-business.e2e-spec.ts` passed against PostgreSQL | Web page. Guest sign-up path goes through registration first. Map pin picker. Duplicate-name flag has no admin view yet. |
-| FR-SEL-002 | Business verification submission | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Public URLs never expose a document; status changes notify the seller. |
+| FR-SEL-002 | Business verification submission | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/seller/verification.*`, `apps/api/src/uploads/`, `apps/api/src/storage/` | `test/business-verification.e2e-spec.ts` passed against PostgreSQL; `file-type.spec.ts` | Web page; seller notification; document renewal on expiry; production object storage (local disk only, not encrypted by the app). |
 | FR-SEL-003 | Business profile and media | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Changes appear publicly within 1 minute. |
 | FR-SEL-004 | Location, hours, closure and delivery availability | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Customer status and nearby results reflect changes immediately. |
 | FR-SEL-005 | Create and manage shop branches | Should | 6 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Each branch holds its own stock and appears separately in nearby results. |
@@ -123,7 +123,7 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 | FR-ADM-004 | View and search customers | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/admin/` (`GET /admin/users`) | None | No search, pagination, profile view, order history or access logging. |
 | FR-ADM-005 | Restrict customer accounts and handle reports | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Suspension revokes sessions immediately. |
 | FR-ADM-006 | View and manage sellers | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: All listed sections load for a seeded seller. |
-| FR-ADM-007 | Verify businesses | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Only approval makes the shop public. |
+| FR-ADM-007 | Verify businesses | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/admin/admin-verifications.*` | `test/business-verification.e2e-spec.ts` passed against PostgreSQL | Web review screen; seller notification; admin MFA (FR-ADM-001). |
 | FR-ADM-008 | Suspend or reactivate sellers | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: A suspended shop disappears from search within 1 minute. |
 | FR-ADM-009 | Top-performing sellers | Could | 6 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Rankings reproduce from seeded data. |
 | FR-ADM-010 | Manage categories and subcategories | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/categories/` (public read, seeded top-level categories) | `test/seller-business.e2e-spec.ts` passed against PostgreSQL (listing and hidden restricted category) | Admin create, edit, deactivate; subcategories. |
@@ -141,7 +141,7 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 | FR-ADM-022 | Platform settings, maintenance and announcements | Should | 6 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Maintenance mode returns 503 to users and still processes gateway callbacks. |
 | FR-ADM-023 | Complaints handling | Must | 3 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: The queue shows age and highlights cases over 72 hours. |
 | FR-ADM-024 | Moderation and fraud investigation | Must | 3 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Each action has actor, reason, time and target. |
-| FR-ADM-025 | Audit logs and login history | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: No interface or API can edit or delete an entry. |
+| FR-ADM-025 | Audit logs and login history | Must | 1 | PARTIALLY_IMPLEMENTED | `AuditLog` model, append-only trigger; verification decisions and document views | `test/business-verification.e2e-spec.ts` passed against PostgreSQL | Other actions, login history, search screen. |
 | FR-ADM-026 | Admin groups and permissions | Should | 6 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: A Moderator cannot call finance endpoints. |
 
 ## AI
@@ -216,7 +216,7 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 | NFR-PERF-08 | Initial JavaScript for a public page ≤ 250 KB compressed **(proposed)** | NOT_IMPLEMENTED | – | Not yet addressed |
 | NFR-SCAL-01 | Support 200 concurrent active users on one 2 vCPU / 4 GB application server with p95 targets met **(validate)** | NOT_IMPLEMENTED | – | Not yet addressed |
 | NFR-SCAL-02 | Growth path to 2,000 concurrent users by adding stateless application instances, Redis and a larger database, without redesign **(validate)** | NOT_IMPLEMENTED | – | Not yet addressed |
-| NFR-SCAL-03 | Application servers keep no session or file state on local disk | NOT_IMPLEMENTED | – | Not yet addressed |
+| NFR-SCAL-03 | Application servers keep no session or file state on local disk | PARTIALLY_IMPLEMENTED | `StorageProvider` interface; None for production storage | Object storage provider; only local disk exists. |
 | NFR-SCAL-04 | Catalogue of 1,000,000 listings reachable with indexing; a separate search engine is added only if NFR-PERF-02 fails | NOT_IMPLEMENTED | – | Not yet addressed |
 | NFR-SCAL-05 | REST API is versioned and client-independent so mobile apps can use it | PARTIALLY_IMPLEMENTED | `configure-app.ts`; e2e uses `/api/v1` | Unprefixed aliases remain for compatibility; SRS response envelope and error codes not used yet. |
 | NFR-AVL-01 | Production availability ≥ 99.5% per month (about 3.6 h downtime), excluding announced maintenance. Free demo hosting has no target | NOT_IMPLEMENTED | – | Not yet addressed |
