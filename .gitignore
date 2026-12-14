@@ -1,0 +1,30 @@
+node_modules
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies and build output
+node_modules/
+dist/
+.next/
+coverage/
+
+# Generated files
+apps/api/src/generated/
+*.log
+npm-debug.log*
+
+# Temporary database test scripts
+test-db.mjs
+test-db.mts
+
+# TypeScript build cache
+*.tsbuildinfo
+
+# Local AI assistant configuration
+.claude/
+
+# Local AI assistant configuration
+.claude/

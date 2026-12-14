@@ -1,0 +1,162 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../apps/api/src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRoleType {
+  CUSTOMER
+  BUSINESS
+  ADMIN
+}
+
+enum UserStatus {
+  PENDING_VERIFICATION
+  ACTIVE
+  SUSPENDED
+  CLOSED
+}
+
+enum SellerStatus {
+  DRAFT
+  PENDING_VERIFICATION
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum VerificationPurpose {
+  EMAIL
+  PHONE
+  PASSWORD_RESET
+}
+
+enum ConsentType {
+  TERMS
+  PRIVACY
+  SELLER_AGREEMENT
+  AGE_CONFIRMATION
+}
+
+model User {
+  id              String     @id @default(uuid()) @db.Uuid
+  name            String     @db.VarChar(120)
+  email           String?    @unique @db.VarChar(254)
+  phone           String?    @unique @db.VarChar(16)
+  passwordHash    String     @db.VarChar(255)
+  status          UserStatus @default(PENDING_VERIFICATION)
+  language        String     @default("bn") @db.VarChar(5)
+  avatarFileId    String?    @db.Uuid
+  emailVerifiedAt DateTime?  @db.Timestamptz(6)
+  phoneVerifiedAt DateTime?  @db.Timestamptz(6)
+  createdAt       DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime   @updatedAt @db.Timestamptz(6)
+
+  roles             UserRole[]
+  customerProfile   CustomerProfile?
+  sellerProfile     SellerProfile?
+  sessions          UserSession[]
+  verificationCodes VerificationCode[]
+  consents          ConsentRecord[]
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model UserRole {
+  userId     String       @db.Uuid
+  role       UserRoleType
+  assignedAt DateTime     @default(now()) @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, role])
+  @@index([role])
+}
+
+model CustomerProfile {
+  userId    String   @id @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model SellerProfile {
+  userId           String       @id @db.Uuid
+  businessName     String       @db.VarChar(180)
+  status           SellerStatus @default(DRAFT)
+  agreementVersion String?      @db.VarChar(30)
+  submittedAt      DateTime?    @db.Timestamptz(6)
+  reviewedAt       DateTime?    @db.Timestamptz(6)
+  rejectionReason  String?
+  createdAt        DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime     @updatedAt @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+}
+
+model UserSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  refreshTokenHash String    @unique @db.VarChar(255)
+  userAgent        String?
+  ipAddress        String?   @db.VarChar(45)
+  expiresAt        DateTime  @db.Timestamptz(6)
+  revokedAt        DateTime? @db.Timestamptz(6)
+  lastUsedAt       DateTime? @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model VerificationCode {
+  id         String              @id @default(uuid()) @db.Uuid
+  userId     String              @db.Uuid
+  purpose    VerificationPurpose
+  target     String              @db.VarChar(254)
+  codeHash   String              @db.VarChar(255)
+  attempts   Int                 @default(0)
+  expiresAt  DateTime            @db.Timestamptz(6)
+  consumedAt DateTime?           @db.Timestamptz(6)
+  createdAt  DateTime            @default(now()) @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@index([target, purpose])
+  @@index([expiresAt])
+}
+
+model ConsentRecord {
+  id         String      @id @default(uuid()) @db.Uuid
+  userId     String      @db.Uuid
+  type       ConsentType
+  version    String      @db.VarChar(30)
+  ipAddress  String?     @db.VarChar(45)
+  acceptedAt DateTime    @default(now()) @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+}
+
+model LoginAttempt {
+  id               String    @id @default(uuid()) @db.Uuid
+  scope            String    @db.VarChar(16)
+  keyHash          String    @unique @db.VarChar(64)
+  failedAttempts   Int       @default(0)
+  windowStartedAt  DateTime  @default(now()) @db.Timestamptz(6)
+  lockedUntil      DateTime? @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@index([lockedUntil])
+  @@index([scope, windowStartedAt])
+}
