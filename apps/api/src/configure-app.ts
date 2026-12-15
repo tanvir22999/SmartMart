@@ -9,6 +9,11 @@ export function configureApp(app: INestApplication) {
     next();
   });
 
+  app.enableCors({
+    origin: (process.env.WEB_ORIGIN ?? 'http://localhost:3000').split(','),
+    credentials: true,
+  });
+
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

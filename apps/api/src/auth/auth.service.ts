@@ -513,7 +513,7 @@ export class AuthService {
       },
     };
   }
-  async refresh(dto: RefreshTokenDto) {
+  async refresh(dto: Required<RefreshTokenDto>) {
     const oldHash = createHash('sha256')
       .update(dto.refreshToken)
       .digest('hex');
@@ -594,7 +594,7 @@ export class AuthService {
       expiresIn: accessTtl,
     };
   }
-  async logout(dto: LogoutDto) {
+  async logout(dto: Required<LogoutDto>) {
     const refreshTokenHash = createHash('sha256')
       .update(dto.refreshToken)
       .digest('hex');

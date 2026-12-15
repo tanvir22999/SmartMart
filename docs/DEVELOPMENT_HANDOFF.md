@@ -2,7 +2,7 @@
 
 ## Current state (14 December 2026)
 
-- Branch: `feature/phase1-business-verification`, stacked on `feature/phase1-seller-business` (PR #1). Neither is merged; `main` is untouched. Merge PR #1 first.
+- Branch: `feature/phase1-web-onboarding`, stacked on `feature/phase1-business-verification` (PR #2), which is stacked on PR #1. None is merged; `main` is untouched. Merge PR #1 first.
 - Requirement status: see `IMPLEMENTATION_STATUS.md`. No requirement is complete end to end yet, because the web app has no screens.
 
 ## Done on this branch
@@ -12,6 +12,7 @@
 - Category list with initial categories (part of FR-ADM-010).
 - `/api/v1` base path (old paths still work).
 - `/health/database` no longer returns database error details.
+- Web: Bangla and English, self-hosted fonts (build no longer needs Google Fonts), register, verify, sign in, business registration. Refresh token now in an HttpOnly cookie; CORS via `WEB_ORIGIN`.
 - FR-SEL-002 and FR-ADM-007 backend: private uploads, verification submission, admin decision, audit log. Migration `20261214140000_add_business_verification`.
 
 Main files: `prisma/schema.prisma`, `prisma/migrations/20261214130000_add_seller_business/`, `apps/api/src/{seller,categories,common}/`, `apps/api/src/configure-app.ts`.
@@ -24,13 +25,13 @@ Run in a cloud Linux container with PostgreSQL 16:
 |---|---|
 | `tsc --noEmit` and `npm run build` (API) | Passed |
 | `npm test` | 21 passed |
-| `npm run test:e2e` with `TEST_DATABASE_URL` | 15 passed |
+| Web build, lint, type check | Passed |
+| Browser flow (Playwright, run by hand, script not committed) | Passed |
+| `npm run test:e2e` with `TEST_DATABASE_URL` | 16 passed |
 | `npm run lint` (API) | Passed, 1 existing warning (`resend-otp.dto.ts`) |
 | `prisma validate` and `prisma generate` | Passed |
 | Migration SQL applied with `psql` after the earlier migrations | Passed |
 | `prisma migrate deploy`, `status`, drift check | **Not run** (Prisma schema engine download blocked) |
-| Web production build | **Failed** in the container only: Google Fonts is blocked |
-| Web lint | Passed |
 
 The migration SQL was written by hand, so check it on your machine before merging.
 
@@ -38,7 +39,7 @@ The migration SQL was written by hand, so check it on your machine before mergin
 
 ```powershell
 git fetch origin
-git switch feature/phase1-business-verification
+git switch feature/phase1-web-onboarding
 npm install; cd apps/api; npm install; cd ../web; npm install; cd ../..
 npx prisma migrate deploy
 npx prisma generate
@@ -56,8 +57,9 @@ cd apps/api; npm test
 
 ## Exact next task
 
-1. Web foundation in `apps/web` (read `apps/web/AGENTS.md` and the bundled Next.js docs first): self-hosted fonts including Bangla (this also fixes the build where Google Fonts is blocked), Bangla and English messages, API client with CORS on the API, then register, verify, sign in, business registration, document upload and admin review screens.
-2. Then catalogue and listings: FR-ADM-010/011, FR-SEL-006 to 009, followed by search and comparison (FR-CUS-008 to 018, FR-ADD-001).
+1. Seller screens: document upload and verification status; admin sign-in and review screen. Create the first admin with the SQL in the README.
+2. Catalogue and listings: FR-ADM-010/011, FR-SEL-006 to 009, then search and comparison (FR-CUS-008 to 018, FR-ADD-001).
+3. Add the browser flow as a committed Playwright test.
 
 ## Needed later from the owner
 

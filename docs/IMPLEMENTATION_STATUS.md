@@ -20,16 +20,16 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 |---|---|
 | COMPLETED_VERIFIED | 0 |
 | IMPLEMENTED_NOT_VERIFIED | 0 |
-| PARTIALLY_IMPLEMENTED | 17 |
-| NOT_IMPLEMENTED | 193 |
+| PARTIALLY_IMPLEMENTED | 18 |
+| NOT_IMPLEMENTED | 192 |
 | BLOCKED | 0 |
 
 ## Customer
 
 | ID | Requirement | Priority | Phase | Status | Implementation files | Tests / verification | Remaining work |
 |---|---|---|---|---|---|---|---|
-| FR-CUS-001 | Customer registration | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/auth/` | Controller instantiation only; no registration tests | No web page. OTPs are not delivered (console only). Duplicate account message reveals existence. No common-password check, no hourly OTP limit, no session after verification. |
-| FR-CUS-002 | Sign in, sign out and sessions | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/auth/` | `auth.service.spec.ts`, `login-attempt.service.spec.ts` (login lockout only) | No web page. Refresh token is returned in the body instead of an HttpOnly cookie; reuse does not revoke the session family; refresh lifetime defaults to 7 days (SRS 30); suspended users get the "please verify" message. |
+| FR-CUS-001 | Customer registration | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/auth/`, `apps/web/src/app/register`, `verify` | Playwright browser flow (phone width, Bangla and English) passed; `test/refresh-cookie.e2e-spec.ts` passed | OTPs not delivered (console only). Duplicate-account message reveals existence. No common-password check, no hourly OTP limit. |
+| FR-CUS-002 | Sign in, sign out and sessions | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/auth/`, `apps/web/src/app/login`, `lib/api.ts` | Playwright browser flow (phone width, Bangla and English) passed; `test/refresh-cookie.e2e-spec.ts` passed | Reuse of an old refresh token does not revoke the whole session family; refresh lifetime defaults to 7 days (SRS 30); suspended users get the "verify" message; no role home pages. |
 | FR-CUS-003 | Password change, recovery and account security | Must | 1 | NOT_IMPLEMENTED | – | None | Password change, reset and session list. The `PASSWORD_RESET` enum value exists but is unused. |
 | FR-CUS-004 | Customer profile and picture | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/auth/auth.controller.ts` (`GET /auth/me`) | None | Read only: no profile update, picture or language change, no web page. |
 | FR-CUS-005 | Delivery addresses | Must | 3 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Exactly one default exists when any address exists; historical orders keep the original address. |
@@ -75,7 +75,7 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 
 | ID | Requirement | Priority | Phase | Status | Implementation files | Tests / verification | Remaining work |
 |---|---|---|---|---|---|---|---|
-| FR-SEL-001 | Business registration | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/seller/`, migration `20261214130000_add_seller_business` | `test/seller-business.e2e-spec.ts` passed against PostgreSQL | Web page. Guest sign-up path goes through registration first. Map pin picker. Duplicate-name flag has no admin view yet. |
+| FR-SEL-001 | Business registration | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/seller/`, `apps/web/src/app/seller/register` | API e2e and browser flow passed | Map pin picker (coordinates are typed or from device location); duplicate-name flag has no admin view; guest path. |
 | FR-SEL-002 | Business verification submission | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/seller/verification.*`, `apps/api/src/uploads/`, `apps/api/src/storage/` | `test/business-verification.e2e-spec.ts` passed against PostgreSQL; `file-type.spec.ts` | Web page; seller notification; document renewal on expiry; production object storage (local disk only, not encrypted by the app). |
 | FR-SEL-003 | Business profile and media | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Changes appear publicly within 1 minute. |
 | FR-SEL-004 | Location, hours, closure and delivery availability | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Customer status and nearby results reflect changes immediately. |
@@ -248,7 +248,7 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 | NFR-ACC-01 | WCAG 2.2 level AA for customer and seller core journeys | NOT_IMPLEMENTED | – | Not yet addressed |
 | NFR-ACC-02 | Touch targets ≥ 44 × 44 px; contrast ≥ 4.5:1 for body text; usable at 200% zoom | NOT_IMPLEMENTED | – | Not yet addressed |
 | NFR-ACC-03 | Voice features always have a typed alternative | NOT_IMPLEMENTED | – | Not yet addressed |
-| NFR-LOC-01 | 100% of interface strings come from Bangla and English translation files; language switch without losing the page | NOT_IMPLEMENTED | – | Not yet addressed |
+| NFR-LOC-01 | 100% of interface strings come from Bangla and English translation files; language switch without losing the page | PARTIALLY_IMPLEMENTED | `apps/web/src/lib/i18n/` (typed Bangla and English messages); Browser flow in both languages | Server messages are English only; remaining screens. |
 | NFR-LOC-02 | Bangla renders correctly (conjuncts, ৳, Bangla digits where chosen); times shown in Asia/Dhaka; stored in UTC | NOT_IMPLEMENTED | – | Not yet addressed |
 | NFR-COMP-01 | Works on current and previous two versions of major browsers; layouts from 360 px to 1920 px | NOT_IMPLEMENTED | – | Not yet addressed |
 | NFR-COMP-02 | Voice and location features degrade gracefully where unsupported | NOT_IMPLEMENTED | – | Not yet addressed |
