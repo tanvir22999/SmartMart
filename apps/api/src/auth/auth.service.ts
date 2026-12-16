@@ -500,7 +500,7 @@ export class AuthService {
     };
   }
 
-  async refresh(dto: RefreshTokenDto) {
+  async refresh(dto: Required<RefreshTokenDto>) {
     const refreshSecret = process.env.JWT_REFRESH_SECRET;
     const accessSecret = process.env.JWT_ACCESS_SECRET;
 
@@ -604,7 +604,7 @@ export class AuthService {
       refreshToken,
     };
   }
-  async logout(dto: LogoutDto) {
+  async logout(dto: Required<LogoutDto>) {
     const refreshSecret = process.env.JWT_REFRESH_SECRET;
     if (!refreshSecret) {
       return { message: 'Logged out successfully.' };
