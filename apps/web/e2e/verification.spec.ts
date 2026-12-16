@@ -1,0 +1,117 @@
+﻿import { test, expect } from '@playwright/test';
+
+test.describe('SmartMart Onboarding & Verification E2E', () => {
+  test('switches language between bn and en on onboarding workspace', async ({
+    page,
+  }) => {
+    await page.goto('/onboarding');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('স্মার্টমার্ট');
+
+    await page.getByRole('button', { name: 'English' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('SmartMart');
+  });
+
+  test('completes business registration and document upload flow', async ({
+    page,
+  }) => {
+    await page.route('**/api/v1/categories**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: [{ id: 'cat-1', nameEn: 'Electronics', nameBn: 'ইলেকট্রনিক্স' }],
+        }),
+      });
+    });
+
+    await page.route('**/api/v1/seller/business', async (route) => {
+      if (route.request().method() === 'POST') {
+        await route.fulfill({
+          status: 201,
+          contentType: 'application/json',
+          body: JSON.stringify({ data: { id: 'biz-1', status: 'PENDING' } }),
+        });
+      } else {
+        await route.continue();
+      }
+    });
+
+    await page.route('**/api/v1/seller/verification/documents', async (route) => {
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: { submissionId: 'sub-1', status: 'PENDING' },
+        }),
+      });
+    });
+
+    await page.goto('/onboarding');
+    await page.getByRole('button', { name: 'English' }).click();
+
+    await page.getByRole('button', { name: 'Business' }).click();
+    await page.getByPlaceholder('Owner name').fill('Md. Tanbir');
+    await page.getByPlaceholder('Business name').fill('Tanbir Mart');
+    await page.getByPlaceholder('Business email').fill('mart@example.com');
+    await page.getByPlaceholder('Business phone').fill('+8801711111111');
+    await page.getByPlaceholder('Street address').fill('12 Zindabazar');
+    await page.getByPlaceholder('District').fill('Sylhet');
+    await page.getByPlaceholder('Area').fill('Zindabazar');
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Submit' }).click();
+
+    await expect(
+      page.getByText('Business details submitted successfully.'),
+    ).toBeVisible();
+
+    await page.getByRole('button', { name: 'Upload Docs' }).click();
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'nid.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from('fake-nid-image'),
+    });
+    await page.getByRole('button', { name: 'Submit' }).click();
+
+    await expect(
+      page.getByText('Documents uploaded. Pending verification review.'),
+    ).toBeVisible();
+  });
+
+  test('approves pending submission in admin review queue', async ({ page }) => {
+    await page.route('**/api/v1/admin/verifications?status=PENDING', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: [
+            {
+              id: 'ver-1',
+              businessName: 'Sylhet Traders',
+              ownerName: 'Karim',
+              documents: [{ id: 'doc-1', docType: 'NID', fileName: 'nid.png' }],
+            },
+          ],
+        }),
+      });
+    });
+
+    await page.route('**/api/v1/admin/verifications/ver-1/approve', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { ok: true } }),
+      });
+    });
+
+    await page.goto('/onboarding');
+    await page.getByRole('button', { name: 'English' }).click();
+    await page.getByRole('button', { name: 'Admin Review' }).click();
+
+    await expect(page.getByText('Sylhet Traders')).toBeVisible();
+    await page.getByRole('button', { name: 'Approve' }).click();
+
+    await expect(
+      page.getByText('No pending verification submissions.'),
+    ).toBeVisible();
+  });
+});

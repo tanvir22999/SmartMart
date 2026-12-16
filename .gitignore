@@ -28,3 +28,6 @@ test-db.mts
 
 # Local AI assistant configuration
 .claude/
+
+# Local development file storage
+.storage/
