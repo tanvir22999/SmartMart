@@ -5,10 +5,12 @@ import { AuthModule } from '../auth/auth.module.js';
 import { UploadsModule } from '../uploads/uploads.module.js';
 import { AdminVerificationsController } from './admin-verifications.controller.js';
 import { AdminVerificationsService } from './admin-verifications.service.js';
+import { AdminCatalogueController } from './admin-catalogue.controller.js';
+import { AdminCatalogueService } from './admin-catalogue.service.js';
 
 @Module({
   imports: [AuthModule, UploadsModule],
-  controllers: [AdminController, AdminVerificationsController],
-  providers: [AdminService, AdminVerificationsService],
+  controllers: [AdminController, AdminVerificationsController, AdminCatalogueController],
+  providers: [AdminService, AdminVerificationsService, AdminCatalogueService],
 })
 export class AdminModule {}

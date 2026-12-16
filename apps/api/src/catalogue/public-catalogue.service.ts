@@ -1,0 +1,315 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { distanceKm } from './geo.js';
+import { highlightOffers } from './highlights.js';
+import { CompareDto, OffersQueryDto } from './dto/offers.dto.js';
+import { SearchProductsDto } from './dto/search-products.dto.js';
+import { escapeLike, expandTokens, normalizeQuery, tokenize } from './search-query.js';
+
+/** What makes a listing visible to customers (FR-CUS-008). */
+const publicListing = {
+  status: 'ACTIVE',
+  deletedAt: null,
+  shop: { status: 'ACTIVE', seller: { status: 'APPROVED' } },
+  variant: { product: { status: 'ACTIVE' } },
+} satisfies Prisma.ListingWhereInput;
+
+const offerInclude = {
+  shop: { select: { id: true, name: true, slug: true } },
+  variant: {
+    select: {
+      id: true,
+      variantKey: true,
+      attributes: true,
+      productId: true,
+      product: { select: { id: true, nameEn: true, nameBn: true, model: true } },
+    },
+  },
+  inventories: {
+    where: { branch: { status: 'ACTIVE' } },
+    select: {
+      onHand: true,
+      reserved: true,
+      branch: {
+        select: {
+          id: true, name: true, area: true, district: true, addressLine: true,
+          latitude: true, longitude: true,
+        },
+      },
+    },
+  },
+} satisfies Prisma.ListingInclude;
+
+type OfferRow = Prisma.ListingGetPayload<{ include: typeof offerInclude }>;
+
+/** The price a customer pays now: the sale price while a sale is running. */
+export function effectivePrice(
+  listing: { regularPrice: Prisma.Decimal; salePrice: Prisma.Decimal | null; saleStarts: Date | null; saleEnds: Date | null },
+  now = new Date(),
+): number {
+  const live =
+    listing.salePrice !== null &&
+    (!listing.saleStarts || listing.saleStarts <= now) &&
+    (!listing.saleEnds || listing.saleEnds > now);
+  return Number(live ? listing.salePrice : listing.regularPrice);
+}
+
+@Injectable()
+export class PublicCatalogueService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  brands(q?: string) {
+    return this.prisma.brand.findMany({
+      where: { isActive: true, ...(q ? { name: { contains: q, mode: 'insensitive' } } : {}) },
+      select: { id: true, name: true, nameBn: true },
+      orderBy: { name: 'asc' },
+      take: 100,
+    });
+  }
+
+  /** FR-CUS-008, 009, 010. Only public listings are ever searched. */
+  async search(dto: SearchProductsDto) {
+    const hasLocation = dto.lat !== undefined && dto.lng !== undefined;
+    if ((dto.lat === undefined) !== (dto.lng === undefined)) {
+      throw new BadRequestException('Send both lat and lng.');
+    }
+    if ((dto.radiusKm !== undefined || dto.sort === 'distance') && !hasLocation) {
+      throw new BadRequestException('Distance needs a location (lat and lng).');
+    }
+    if (dto.minPrice !== undefined && dto.maxPrice !== undefined && dto.minPrice > dto.maxPrice) {
+      throw new BadRequestException('minPrice is above maxPrice.');
+    }
+
+    const page = dto.page ?? 1;
+    const pageSize = dto.pageSize ?? 20;
+    const q = normalizeQuery(dto.q ?? '');
+    const tokens = tokenize(q);
+
+    const fragments: Prisma.Sql[] = [];
+    let synonymRows: { term: string; canonical: string }[] = [];
+    if (tokens.length > 0) {
+      const direct = await this.prisma.synonym.findMany({ where: { term: { in: tokens } } });
+      const canonicals = [...new Set(direct.map((row) => row.canonical))];
+      synonymRows = canonicals.length
+        ? await this.prisma.synonym.findMany({ where: { canonical: { in: canonicals } } })
+        : [];
+    }
+
+    const text = Prisma.sql`lower(concat_ws(' ', p."nameEn", p."nameBn", p."model", br."name", br."nameBn", c."nameEn", c."nameBn", p."description", array_to_string(p."keywords", ' ')))`;
+    for (const group of expandTokens(tokens, synonymRows)) {
+      const patterns = group.map((word) => `%${escapeLike(word)}%`);
+      // Short words must match exactly; longer ones may be misspelt.
+      const fuzzy = group[0].length >= 4
+        ? Prisma.sql` OR word_similarity(${group[0]}::text, lower(p."nameEn")) > 0.45 OR word_similarity(${group[0]}::text, lower(coalesce(br."name", ''))) > 0.55`
+        : Prisma.empty;
+      fragments.push(Prisma.sql`(${text} ILIKE ANY(${patterns}::text[])${fuzzy})`);
+    }
+
+    if (dto.categoryId) {
+      const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+        WITH RECURSIVE tree AS (
+          SELECT "id" FROM "Category" WHERE "id" = ${dto.categoryId}::uuid AND "isActive"
+          UNION ALL
+          SELECT c."id" FROM "Category" c JOIN tree t ON c."parentId" = t."id" WHERE c."isActive"
+        ) SELECT "id" FROM tree`;
+      if (rows.length === 0) return { items: [], page, pageSize, total: 0 };
+      fragments.push(Prisma.sql`p."categoryId" IN (${Prisma.join(rows.map((row) => row.id))})`);
+    }
+    if (dto.brandId) fragments.push(Prisma.sql`p."brandId" = ${dto.brandId}::uuid`);
+
+    const lat = dto.lat ?? 0;
+    const lng = dto.lng ?? 0;
+    const distance = hasLocation
+      ? Prisma.sql`(SELECT MIN(6371 * 2 * asin(sqrt(least(1, power(sin(radians(b."latitude"::float8 - ${lat}::float8) / 2), 2) + cos(radians(${lat}::float8)) * cos(radians(b."latitude"::float8)) * power(sin(radians(b."longitude"::float8 - ${lng}::float8) / 2), 2))))) FROM "ShopBranch" b WHERE b."shopId" = l."shopId" AND b."status" = 'ACTIVE')`
+      : Prisma.sql`NULL::float8`;
+
+    const offerFilters: Prisma.Sql[] = [];
+    if (dto.minPrice !== undefined) offerFilters.push(Prisma.sql`o.price >= ${dto.minPrice}::float8`);
+    if (dto.maxPrice !== undefined) offerFilters.push(Prisma.sql`o.price <= ${dto.maxPrice}::float8`);
+    if (dto.condition) offerFilters.push(Prisma.sql`o.condition = ${dto.condition}::"ItemCondition"`);
+    if (dto.inStock) offerFilters.push(Prisma.sql`o.avail > 0`);
+    if (dto.radiusKm !== undefined) offerFilters.push(Prisma.sql`o.dist <= ${dto.radiusKm}::float8`);
+
+    const relevance = q
+      ? Prisma.sql`GREATEST(similarity(lower(p."nameEn"), ${q}::text), similarity(lower(coalesce(p."nameBn", '')), ${q}::text), CASE WHEN ${text} LIKE ${'%' + escapeLike(q) + '%'} THEN 0.6 ELSE 0 END)`
+      : Prisma.sql`0::float8`;
+    const order =
+      dto.sort === 'price'
+        ? Prisma.sql`min_price ASC, relevance DESC, "nameEn" ASC`
+        : dto.sort === 'distance'
+          ? Prisma.sql`nearest_km ASC NULLS LAST, relevance DESC, "nameEn" ASC`
+          : Prisma.sql`relevance DESC, "nameEn" ASC`;
+
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        id: string; nameEn: string; nameBn: string | null; model: string | null;
+        brand: string | null; categoryId: string; categoryEn: string; categoryBn: string;
+        shop_count: number; min_price: number; nearest_km: number | null; in_stock: boolean;
+        relevance: number; total: bigint;
+      }>
+    >`
+      WITH o AS (
+        SELECT l."id", v."productId", l."shopId", l."condition",
+          CASE WHEN l."salePrice" IS NOT NULL
+                 AND (l."saleStarts" IS NULL OR l."saleStarts" <= now())
+                 AND (l."saleEnds" IS NULL OR l."saleEnds" > now())
+               THEN l."salePrice" ELSE l."regularPrice" END::float8 AS price,
+          COALESCE((SELECT SUM(i."onHand" - i."reserved") FROM "Inventory" i
+                    JOIN "ShopBranch" b ON b."id" = i."branchId"
+                    WHERE i."listingId" = l."id" AND b."status" = 'ACTIVE'), 0)::float8 AS avail,
+          ${distance} AS dist
+        FROM "Listing" l
+        JOIN "ProductVariant" v ON v."id" = l."variantId"
+        JOIN "Shop" s ON s."id" = l."shopId"
+        JOIN "SellerProfile" sp ON sp."userId" = s."sellerId"
+        WHERE l."status" = 'ACTIVE' AND l."deletedAt" IS NULL
+          AND s."status" = 'ACTIVE' AND sp."status" = 'APPROVED'
+      )
+      SELECT p."id", p."nameEn", p."nameBn", p."model", br."name" AS brand,
+        c."id" AS "categoryId", c."nameEn" AS "categoryEn", c."nameBn" AS "categoryBn",
+        count(DISTINCT o."shopId")::int AS shop_count,
+        COALESCE(min(o.price) FILTER (WHERE o.avail > 0), min(o.price))::float8 AS min_price,
+        min(o.dist)::float8 AS nearest_km,
+        bool_or(o.avail > 0) AS in_stock,
+        ${relevance}::float8 AS relevance,
+        count(*) OVER() AS total
+      FROM "Product" p
+      JOIN "Category" c ON c."id" = p."categoryId" AND c."isActive"
+      LEFT JOIN "Brand" br ON br."id" = p."brandId"
+      JOIN o ON o."productId" = p."id"
+      WHERE ${Prisma.join([Prisma.sql`p."status" = 'ACTIVE'`, ...offerFilters, ...fragments], ' AND ')}
+      GROUP BY p."id", br."name", br."nameBn", c."id"
+      ORDER BY ${order}
+      LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`;
+
+    return {
+      items: rows.map((row) => ({
+        productId: row.id,
+        nameEn: row.nameEn,
+        nameBn: row.nameBn,
+        model: row.model,
+        brand: row.brand,
+        category: { id: row.categoryId, nameEn: row.categoryEn, nameBn: row.categoryBn },
+        shopCount: row.shop_count,
+        lowestPrice: row.min_price,
+        nearestDistanceKm: row.nearest_km === null ? null : Math.round(row.nearest_km * 10) / 10,
+        inStock: row.in_stock,
+      })),
+      page,
+      pageSize,
+      total: rows.length ? Number(rows[0].total) : 0,
+    };
+  }
+
+  async product(id: string) {
+    const product = await this.prisma.product.findFirst({
+      where: { id, status: 'ACTIVE' },
+      select: {
+        id: true, nameEn: true, nameBn: true, model: true, description: true, attributes: true,
+        category: { select: { id: true, nameEn: true, nameBn: true } },
+        brand: { select: { id: true, name: true, nameBn: true } },
+        variants: { select: { id: true, variantKey: true, attributes: true, unit: true } },
+      },
+    });
+    if (!product) throw new NotFoundException('Product not found.');
+    return product;
+  }
+
+  /** FR-CUS-012, 014: every shop selling the product, with highlights. */
+  async offers(productId: string, query: OffersQueryDto) {
+    const origin = this.origin(query.lat, query.lng);
+    await this.product(productId);
+    const listings = await this.prisma.listing.findMany({
+      where: { ...publicListing, variant: { productId, product: { status: 'ACTIVE' }, ...(query.variantId ? { id: query.variantId } : {}) } },
+      include: offerInclude,
+    });
+    return this.present(listings, origin, query.sort ?? 'price');
+  }
+
+  /** FR-CUS-013. Different products are allowed but flagged. */
+  async compare(dto: CompareDto) {
+    if (new Set(dto.listingIds).size !== dto.listingIds.length) {
+      throw new BadRequestException('Each listing can be compared once.');
+    }
+    const origin = this.origin(dto.lat, dto.lng);
+    const listings = await this.prisma.listing.findMany({
+      where: { ...publicListing, id: { in: dto.listingIds } },
+      include: offerInclude,
+    });
+    if (listings.length !== dto.listingIds.length) {
+      throw new NotFoundException('One or more listings are not available.');
+    }
+    const ordered = dto.listingIds.map((id) => listings.find((listing) => listing.id === id)!);
+    const result = this.present(ordered, origin, null);
+    return {
+      ...result,
+      differentProducts: new Set(listings.map((listing) => listing.variantId)).size > 1,
+    };
+  }
+
+  private origin(lat?: number, lng?: number) {
+    if ((lat === undefined) !== (lng === undefined)) {
+      throw new BadRequestException('Send both lat and lng.');
+    }
+    return lat === undefined || lng === undefined ? null : { lat, lng };
+  }
+
+  private present(listings: OfferRow[], origin: { lat: number; lng: number } | null, sort: 'price' | 'distance' | null) {
+    const offers = listings.map((listing) => {
+      const branches = listing.inventories.map((inventory) => ({
+        ...inventory.branch,
+        distanceKm: origin
+          ? distanceKm(origin, { lat: Number(inventory.branch.latitude), lng: Number(inventory.branch.longitude) })
+          : null,
+        available: Number(inventory.onHand) - Number(inventory.reserved),
+      }));
+      const nearest = branches
+        .filter((branch) => branch.distanceKm !== null)
+        .sort((a, b) => a.distanceKm! - b.distanceKm!)[0] ?? branches[0] ?? null;
+      const price = effectivePrice(listing);
+      const regular = Number(listing.regularPrice);
+      return {
+        listingId: listing.id,
+        productId: listing.variant.productId,
+        variantId: listing.variantId,
+        title: listing.title,
+        productName: listing.variant.product,
+        variant: { key: listing.variant.variantKey, attributes: listing.variant.attributes },
+        shop: listing.shop,
+        branch: nearest && {
+          id: nearest.id, name: nearest.name, area: nearest.area, district: nearest.district,
+          addressLine: nearest.addressLine,
+          distanceKm: nearest.distanceKm === null ? null : Math.round(nearest.distanceKm * 10) / 10,
+        },
+        condition: listing.condition,
+        price,
+        regularPrice: regular,
+        discountPercent: price < regular ? Math.round((1 - price / regular) * 100) : 0,
+        inStock: branches.some((branch) => branch.available > 0),
+        isPreorder: listing.isPreorder,
+        warranty: listing.warranty,
+        returnDays: listing.returnDays,
+        returnPolicy: listing.returnPolicy,
+        deliveryCharge: null as number | null,
+        _distance: nearest?.distanceKm ?? null,
+      };
+    });
+
+    const { labels, totals } = highlightOffers(
+      offers.map((offer) => ({
+        id: offer.listingId, price: offer.price, deliveryCharge: offer.deliveryCharge,
+        inStock: offer.inStock, distanceKm: offer._distance,
+      })),
+    );
+
+    const rows = offers.map(({ _distance, ...offer }) => ({
+      ...offer,
+      total: totals.get(offer.listingId)!,
+      labels: labels.get(offer.listingId)!,
+    }));
+    if (sort === 'price') rows.sort((a, b) => Number(b.inStock) - Number(a.inStock) || a.price - b.price);
+    if (sort === 'distance') rows.sort((a, b) => (a.branch?.distanceKm ?? Infinity) - (b.branch?.distanceKm ?? Infinity));
+    return { items: rows };
+  }
+}
