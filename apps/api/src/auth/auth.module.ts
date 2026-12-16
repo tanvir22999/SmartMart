@@ -5,6 +5,7 @@ import { AuthService } from './auth.service.js';
 import { AuthGuard } from './auth.guard.js';
 import { RolesGuard } from './roles.guard.js';
 import { LoginAttemptService } from './login-attempt.service.js';
+import { EmailOtpService } from './email-otp.service.js';
 
 @Module({
   imports: [JwtModule.register({})],
@@ -14,12 +15,14 @@ import { LoginAttemptService } from './login-attempt.service.js';
     AuthGuard,
     RolesGuard,
     LoginAttemptService,
+    EmailOtpService,
   ],
   exports: [
     AuthGuard,
     RolesGuard,
     JwtModule,
     LoginAttemptService,
+    EmailOtpService,
   ],
 })
 export class AuthModule {}

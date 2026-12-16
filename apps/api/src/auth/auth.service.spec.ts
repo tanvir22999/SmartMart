@@ -1,17 +1,19 @@
 ﻿import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import { hash } from '@node-rs/argon2';
-import { vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthService } from './auth.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LoginAttemptService } from './login-attempt.service.js';
+import { EmailOtpService } from './email-otp.service.js';
 
-describe('AuthService login security', () => {
+describe('AuthService login security and email OTP', () => {
   let service: AuthService;
   let prisma: any;
   let jwtService: any;
   let loginAttempts: any;
+  let emailOtpService: any;
   let passwordHash: string;
 
   const user = {
@@ -32,22 +34,52 @@ describe('AuthService login security', () => {
     prisma = {
       user: {
         findFirst: vi.fn(),
+        findUnique: vi.fn(),
+        update: vi.fn(),
+        create: vi.fn(),
       },
       userSession: {
         create: vi.fn().mockResolvedValue({
           id: 'session-123',
         }),
+        findFirst: vi.fn(),
+        update: vi.fn(),
+        updateMany: vi.fn(),
       },
+      verificationCode: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        update: vi.fn(),
+        updateMany: vi.fn(),
+        create: vi.fn(),
+      },
+      $transaction: vi.fn(async (callback) =>
+        callback({
+          verificationCode: {
+            updateMany: vi.fn(),
+            create: vi.fn(),
+            update: vi.fn(),
+          },
+          user: {
+            findUnique: vi.fn(),
+            update: vi.fn(),
+          },
+        }),
+      ),
     };
 
     jwtService = {
       signAsync: vi.fn().mockResolvedValue('test-access-token'),
+      verifyAsync: vi.fn(),
     };
 
     loginAttempts = {
       isBlocked: vi.fn().mockResolvedValue(false),
       recordFailure: vi.fn().mockResolvedValue(undefined),
       recordSuccess: vi.fn().mockResolvedValue(undefined),
+    };
+
+    emailOtpService = {
+      sendOtpEmail: vi.fn().mockResolvedValue(true),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -64,6 +96,10 @@ describe('AuthService login security', () => {
         {
           provide: LoginAttemptService,
           useValue: loginAttempts,
+        },
+        {
+          provide: EmailOtpService,
+          useValue: emailOtpService,
         },
       ],
     }).compile();
@@ -182,5 +218,62 @@ describe('AuthService login security', () => {
     expect(loginAttempts.recordFailure).not.toHaveBeenCalled();
     expect(prisma.userSession.create).not.toHaveBeenCalled();
   });
-});
 
+  it('should send a 6-digit email OTP during registration', async () => {
+    prisma.user.create.mockResolvedValue({
+      id: 'user-123',
+      name: 'Test Customer',
+      email: 'customer@example.com',
+      phone: '+8801712345678',
+      status: 'PENDING_VERIFICATION',
+      createdAt: new Date(),
+    });
+
+    const result = await service.register({
+      name: 'Test Customer',
+      email: 'Customer@Example.com',
+      phone: '+8801712345678',
+      password: 'CorrectPassword123!',
+      ageConfirmed: true,
+      acceptedTerms: true,
+      acceptedPrivacy: true,
+    });
+
+    expect(emailOtpService.sendOtpEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'customer@example.com',
+        name: 'Test Customer',
+        otp: expect.stringMatching(/^\d{6}$/),
+        expiresInMinutes: 5,
+      }),
+    );
+    expect(result.message).toBe(
+      'Registration successful. Please verify your email and phone.',
+    );
+  });
+
+  it('should send a new email OTP when resending for unverified email', async () => {
+    prisma.user.findFirst.mockResolvedValue({
+      id: 'user-123',
+      name: 'Test Customer',
+      emailVerifiedAt: null,
+      phoneVerifiedAt: null,
+    });
+
+    const result = await service.resendOtp({
+      purpose: 'EMAIL',
+      target: 'customer@example.com',
+    });
+
+    expect(emailOtpService.sendOtpEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'customer@example.com',
+        name: 'Test Customer',
+        otp: expect.stringMatching(/^\d{6}$/),
+        expiresInMinutes: 5,
+      }),
+    );
+    expect(result.expiresInSeconds).toBe(300);
+    expect(result.retryAfterSeconds).toBe(60);
+  });
+});

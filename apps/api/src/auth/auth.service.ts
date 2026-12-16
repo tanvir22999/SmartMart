@@ -1,4 +1,4 @@
-﻿import {
+import {
   BadRequestException,
   ConflictException,
   Injectable,
@@ -10,6 +10,7 @@ import { hash, verify } from '@node-rs/argon2';
 import { randomInt, randomBytes, createHash } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LoginAttemptService } from './login-attempt.service.js';
+import { EmailOtpService } from './email-otp.service.js';
 import { normalizePhone } from '../common/phone.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { VerifyOtpDto } from './dto/verify-otp.dto.js';
@@ -19,12 +20,25 @@ import { JwtService } from '@nestjs/jwt';
 import { LogoutDto } from './dto/logout.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 
+type LoginMeta = {
+  userAgent?: string;
+  ipAddress?: string;
+};
+
+type RefreshPayload = {
+  sub: string;
+  sid: string;
+  jti?: string;
+  type?: string;
+};
+
 @Injectable()
 export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly loginAttemptService: LoginAttemptService,
+    private readonly emailOtpService: EmailOtpService,
   ) {}
 
   private normalizeEmail(email: string) {
@@ -33,11 +47,18 @@ export class AuthService {
 
   private maskTarget(target: string, purpose: 'EMAIL' | 'PHONE') {
     if (purpose === 'EMAIL') {
-      const [name, domain] = target.split('@');
-      return `${name?.slice(0, 2) ?? '**'}***@${domain ?? '***'}`;
+      const parts = target.split('@');
+      const name = parts[0] ?? '';
+      const domain = parts[1] ?? '***';
+      const prefix = name.slice(0, 2) || '**';
+      return `${prefix}***@${domain}`;
     }
 
     return `******${target.slice(-4)}`;
+  }
+
+  private hashToken(token: string) {
+    return createHash('sha256').update(token).digest('hex');
   }
 
   async register(dto: RegisterDto) {
@@ -113,6 +134,13 @@ export class AuthService {
         },
       });
 
+      await this.emailOtpService.sendOtpEmail({
+        to: email,
+        name: user.name,
+        otp: emailOtp,
+        expiresInMinutes: 5,
+      });
+
       if (process.env.NODE_ENV !== 'production') {
         console.info(
           `[DEV OTP] EMAIL (${this.maskTarget(email, 'EMAIL')}): ${emailOtp}`,
@@ -157,6 +185,7 @@ export class AuthService {
           : { phone: target },
       select: {
         id: true,
+        name: true,
         emailVerifiedAt: true,
         phoneVerifiedAt: true,
       },
@@ -227,6 +256,15 @@ export class AuthService {
       });
     });
 
+    if (purpose === 'EMAIL') {
+      await this.emailOtpService.sendOtpEmail({
+        to: target,
+        name: user.name,
+        otp,
+        expiresInMinutes: 5,
+      });
+    }
+
     if (process.env.NODE_ENV !== 'production') {
       console.info(
         `[DEV OTP] ${purpose} (${this.maskTarget(target, purpose)}): ${otp}`,
@@ -246,7 +284,6 @@ export class AuthService {
       purpose === 'EMAIL'
         ? this.normalizeEmail(dto.target)
         : normalizePhone(dto.target);
-
     const now = new Date();
 
     const record = await this.prisma.verificationCode.findFirst({
@@ -254,150 +291,121 @@ export class AuthService {
         purpose,
         target,
         consumedAt: null,
-        expiresAt: {
-          gt: now,
-        },
+        expiresAt: { gt: now },
+        attempts: { lt: 5 },
       },
-      orderBy: {
-        createdAt: 'desc',
-      },
+      orderBy: { createdAt: 'desc' },
     });
 
-    if (!record || record.attempts >= 5) {
-      throw new BadRequestException('Invalid or expired OTP.');
+    if (!record) {
+      throw new BadRequestException('Invalid or expired verification code.');
     }
 
-    const isValid = await verify(record.codeHash, dto.code);
+    const isValid = await verify(record.codeHash, dto.code.trim());
 
     if (!isValid) {
-      const result = await this.prisma.verificationCode.updateMany({
+      const failedAttempt = await this.prisma.verificationCode.updateMany({
         where: {
           id: record.id,
           attempts: record.attempts,
           consumedAt: null,
+          expiresAt: { gt: now },
         },
         data: {
-          attempts: {
-            increment: 1,
-          },
+          attempts: { increment: 1 },
           ...(record.attempts >= 4 ? { consumedAt: now } : {}),
         },
       });
 
-      if (result.count !== 1) {
+      if (failedAttempt.count !== 1) {
         throw new BadRequestException(
-          'OTP verification failed. Please try again.',
+          'Invalid or expired verification code.',
         );
       }
 
       throw new BadRequestException(
         record.attempts >= 4
-          ? 'Too many incorrect attempts. Please request a new OTP.'
-          : 'Incorrect OTP.',
+          ? 'Too many incorrect attempts. Request a new code.'
+          : 'Incorrect verification code.',
       );
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    await this.prisma.$transaction(async (tx) => {
       const consumed = await tx.verificationCode.updateMany({
         where: {
           id: record.id,
           attempts: record.attempts,
           consumedAt: null,
-          expiresAt: {
-            gt: now,
-          },
+          expiresAt: { gt: now },
         },
-        data: {
-          consumedAt: now,
-        },
+        data: { consumedAt: now },
       });
 
       if (consumed.count !== 1) {
         throw new BadRequestException(
-          'OTP is invalid or has already been used.',
+          'Invalid or expired verification code.',
         );
       }
 
-      const user = await tx.user.findUnique({
-        where: {
-          id: record.userId,
-        },
+      const currentUser = await tx.user.findUnique({
+        where: { id: record.userId },
         select: {
           emailVerifiedAt: true,
           phoneVerifiedAt: true,
+          status: true,
         },
       });
 
-      if (!user) {
+      if (!currentUser) {
         throw new BadRequestException('Account not found.');
       }
 
       const emailVerifiedAt =
-        purpose === 'EMAIL' ? now : user.emailVerifiedAt;
-
+        purpose === 'EMAIL' ? now : currentUser.emailVerifiedAt;
       const phoneVerifiedAt =
-        purpose === 'PHONE' ? now : user.phoneVerifiedAt;
-
-      const fullyVerified = Boolean(emailVerifiedAt && phoneVerifiedAt);
+        purpose === 'PHONE' ? now : currentUser.phoneVerifiedAt;
+      const shouldActivate =
+        Boolean(emailVerifiedAt) &&
+        Boolean(phoneVerifiedAt) &&
+        currentUser.status === 'PENDING_VERIFICATION';
 
       await tx.user.update({
-        where: {
-          id: record.userId,
-        },
+        where: { id: record.userId },
         data: {
-          ...(purpose === 'EMAIL' ? { emailVerifiedAt: now } : {}),
-          ...(purpose === 'PHONE' ? { phoneVerifiedAt: now } : {}),
-          ...(fullyVerified ? { status: 'ACTIVE' } : {}),
+          ...(purpose === 'EMAIL'
+            ? { emailVerifiedAt: now }
+            : { phoneVerifiedAt: now }),
+          ...(shouldActivate ? { status: 'ACTIVE' } : {}),
         },
       });
-
-      return {
-        message: fullyVerified
-          ? 'Email and phone verified. Your account is now active.'
-          : `${purpose === 'EMAIL' ? 'Email' : 'Phone'} verified successfully. Please verify the other one.`,
-        verified: purpose,
-        accountActive: fullyVerified,
-      };
     });
+
+    return {
+      message: `${purpose === 'EMAIL' ? 'Email' : 'Phone'} verified successfully.`,
+    };
   }
-  async login(
-    dto: LoginDto,
-    metadata?: { userAgent?: string; ipAddress?: string },
-  ) {
-    const identifier = dto.identifier.trim();
-    const isEmail = identifier.includes('@');
+  async login(dto: LoginDto, meta: LoginMeta = {}) {
+    const rawIdentifier = dto.identifier.trim();
+    const isEmail = rawIdentifier.includes('@');
+    const normalizedIdentifier = isEmail
+      ? this.normalizeEmail(rawIdentifier)
+      : normalizePhone(rawIdentifier);
 
-    const normalized = isEmail
-      ? this.normalizeEmail(identifier)
-      : normalizePhone(identifier);
+    const [accountBlocked, ipBlocked] = await Promise.all([
+      this.loginAttemptService.isBlocked('ACCOUNT', normalizedIdentifier),
+      meta.ipAddress
+        ? this.loginAttemptService.isBlocked('IP', meta.ipAddress)
+        : Promise.resolve(false),
+    ]);
 
-    const ipAddress = metadata?.ipAddress?.trim();
-
-    const invalidCredentials =
-      'Invalid email/phone or password.';
-
-    // Check IP lockout first.
-    if (
-      ipAddress &&
-      await this.loginAttemptService.isBlocked('IP', ipAddress)
-    ) {
-      throw new UnauthorizedException(invalidCredentials);
-    }
-
-    // Check account lockout.
-    if (
-      await this.loginAttemptService.isBlocked(
-        'ACCOUNT',
-        normalized,
-      )
-    ) {
-      throw new UnauthorizedException(invalidCredentials);
+    if (accountBlocked || ipBlocked) {
+      throw new UnauthorizedException('Invalid email/phone or password.');
     }
 
     const user = await this.prisma.user.findFirst({
       where: isEmail
-        ? { email: normalized }
-        : { phone: normalized },
+        ? { email: normalizedIdentifier }
+        : { phone: normalizedIdentifier },
       select: {
         id: true,
         name: true,
@@ -411,118 +419,124 @@ export class AuthService {
       },
     });
 
-    const passwordValid = user
-      ? await verify(user.passwordHash, dto.password)
-      : false;
-
-    if (!user || !passwordValid) {
-      await this.loginAttemptService.recordFailure(
-        'ACCOUNT',
-        normalized,
-      );
-
-      if (ipAddress) {
-        await this.loginAttemptService.recordFailure(
-          'IP',
-          ipAddress,
-        );
+    if (!user) {
+      await this.loginAttemptService.recordFailure('ACCOUNT', normalizedIdentifier);
+      if (meta.ipAddress) {
+        await this.loginAttemptService.recordFailure('IP', meta.ipAddress);
       }
-
-      throw new UnauthorizedException(invalidCredentials);
+      throw new UnauthorizedException('Invalid email/phone or password.');
     }
 
-    if (user.status !== 'ACTIVE') {
+    if (user.status === 'PENDING_VERIFICATION') {
       throw new UnauthorizedException(
         'Please verify your email and phone before logging in.',
       );
     }
 
+    if (user.status !== 'ACTIVE') {
+      throw new UnauthorizedException('Invalid email/phone or password.');
+    }
+
+    const passwordValid = await verify(user.passwordHash, dto.password);
+    if (!passwordValid) {
+      await this.loginAttemptService.recordFailure('ACCOUNT', normalizedIdentifier);
+      if (meta.ipAddress) {
+        await this.loginAttemptService.recordFailure('IP', meta.ipAddress);
+      }
+      throw new UnauthorizedException('Invalid email/phone or password.');
+    }
+
+    await this.loginAttemptService.recordSuccess('ACCOUNT', normalizedIdentifier);
+
     const accessSecret = process.env.JWT_ACCESS_SECRET;
     const refreshSecret = process.env.JWT_REFRESH_SECRET;
-
     if (!accessSecret || !refreshSecret) {
-      throw new Error('JWT secrets are not configured.');
+      throw new UnauthorizedException('Authentication is unavailable.');
     }
 
-    const refreshToken = randomBytes(48).toString('base64url');
-
-    const refreshTokenHash = createHash('sha256')
-      .update(refreshToken)
-      .digest('hex');
-
-    const refreshTtl = Number(
-      process.env.JWT_REFRESH_TTL ?? 604800,
-    );
-    const accessTtl = Number(
-      process.env.JWT_ACCESS_TTL ?? 900,
-    );
-
-    if (
-      !Number.isInteger(refreshTtl) ||
-      refreshTtl <= 0 ||
-      !Number.isInteger(accessTtl) ||
-      accessTtl <= 0
-    ) {
-      throw new Error('JWT token expiry configuration is invalid.');
-    }
-
-    const expiresAt = new Date(
-      Date.now() + refreshTtl * 1000,
-    );
+    const roles = user.roles.map((r) => r.role);
+    const refreshRawToken = randomBytes(32).toString('hex');
+    const refreshTokenHash = this.hashToken(refreshRawToken);
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
     const session = await this.prisma.userSession.create({
       data: {
         userId: user.id,
         refreshTokenHash,
-        userAgent: metadata?.userAgent,
-        ipAddress,
+        userAgent: meta.userAgent ?? null,
+        ipAddress: meta.ipAddress ?? null,
         expiresAt,
       },
+      select: { id: true },
     });
 
-    const accessToken = await this.jwtService.signAsync(
-      {
-        sub: user.id,
-        sid: session.id,
-        roles: user.roles.map((item) => item.role),
-      },
-      {
-        secret: accessSecret,
-        expiresIn: accessTtl,
-      },
-    );
-
-    // Clear account failures after successful authentication.
-    await this.loginAttemptService.recordSuccess(
-      'ACCOUNT',
-      normalized,
-    );
+    const [accessToken, refreshToken] = await Promise.all([
+      this.jwtService.signAsync(
+        { sub: user.id, sid: session.id, roles },
+        { secret: accessSecret, expiresIn: '15m' },
+      ),
+      this.jwtService.signAsync(
+        {
+          sub: user.id,
+          sid: session.id,
+          jti: refreshRawToken,
+          type: 'refresh',
+        },
+        { secret: refreshSecret, expiresIn: '7d' },
+      ),
+    ]);
 
     return {
       message: 'Login successful.',
       accessToken,
       refreshToken,
-      tokenType: 'Bearer',
-      expiresIn: accessTtl,
       user: {
         id: user.id,
         name: user.name,
         email: user.email,
         phone: user.phone,
-        roles: user.roles.map((item) => item.role),
+        roles,
       },
     };
   }
+
   async refresh(dto: RefreshTokenDto) {
-    const oldHash = createHash('sha256')
-      .update(dto.refreshToken)
-      .digest('hex');
+    const refreshSecret = process.env.JWT_REFRESH_SECRET;
+    const accessSecret = process.env.JWT_ACCESS_SECRET;
+
+    if (!refreshSecret || !accessSecret) {
+      throw new UnauthorizedException('Authentication is unavailable.');
+    }
+
+    let payload: RefreshPayload;
+
+    try {
+      payload = await this.jwtService.verifyAsync<RefreshPayload>(
+        dto.refreshToken,
+        { secret: refreshSecret },
+      );
+    } catch {
+      throw new UnauthorizedException('Invalid or expired refresh token.');
+    }
+
+    if (
+      typeof payload.sub !== 'string' ||
+      typeof payload.sid !== 'string' ||
+      typeof payload.jti !== 'string' ||
+      payload.type !== 'refresh'
+    ) {
+      throw new UnauthorizedException('Invalid refresh token.');
+    }
+
+    const now = new Date();
+    const incomingHash = this.hashToken(payload.jti);
 
     const session = await this.prisma.userSession.findFirst({
       where: {
-        refreshTokenHash: oldHash,
+        id: payload.sid,
+        userId: payload.sub,
         revokedAt: null,
-        expiresAt: { gt: new Date() },
+        expiresAt: { gt: now },
         user: { status: 'ACTIVE' },
       },
       select: {
@@ -537,85 +551,81 @@ export class AuthService {
     });
 
     if (!session) {
-      throw new UnauthorizedException('Invalid or expired refresh token.');
+      throw new UnauthorizedException('Session is invalid or expired.');
     }
 
-    const refreshTtl = Number(process.env.JWT_REFRESH_TTL ?? 604800);
-    const accessTtl = Number(process.env.JWT_ACCESS_TTL ?? 900);
-    const accessSecret = process.env.JWT_ACCESS_SECRET;
+    const nextRefreshRaw = randomBytes(32).toString('hex');
+    const nextRefreshHash = this.hashToken(nextRefreshRaw);
+    const nextExpiresAt = new Date(
+      Date.now() + 7 * 24 * 60 * 60 * 1000,
+    );
 
-    if (
-      !accessSecret ||
-      !Number.isInteger(refreshTtl) ||
-      refreshTtl <= 0 ||
-      !Number.isInteger(accessTtl) ||
-      accessTtl <= 0
-    ) {
-      throw new Error('Token configuration is invalid.');
-    }
-
-    const newRefreshToken = randomBytes(48).toString('base64url');
-    const newHash = createHash('sha256')
-      .update(newRefreshToken)
-      .digest('hex');
-
-    const now = new Date();
-
-    const updated = await this.prisma.userSession.updateMany({
+    const rotated = await this.prisma.userSession.updateMany({
       where: {
         id: session.id,
-        refreshTokenHash: oldHash,
+        userId: session.userId,
+        refreshTokenHash: incomingHash,
         revokedAt: null,
         expiresAt: { gt: now },
       },
       data: {
-        refreshTokenHash: newHash,
-        expiresAt: new Date(now.getTime() + refreshTtl * 1000),
+        refreshTokenHash: nextRefreshHash,
+        expiresAt: nextExpiresAt,
         lastUsedAt: now,
       },
     });
 
-    if (updated.count !== 1) {
-      throw new UnauthorizedException('Refresh token already used.');
+    if (rotated.count !== 1) {
+      throw new UnauthorizedException(
+        'Refresh token is invalid, expired, or already used.',
+      );
     }
 
-    const roles = session.user.roles.map((item) => item.role);
-
-    const accessToken = await this.jwtService.signAsync(
-      { sub: session.userId, sid: session.id, roles },
-      { secret: accessSecret, expiresIn: accessTtl },
-    );
+    const roles = session.user.roles.map((r) => r.role);
+    const [accessToken, refreshToken] = await Promise.all([
+      this.jwtService.signAsync(
+        { sub: session.userId, sid: session.id, roles },
+        { secret: accessSecret, expiresIn: '15m' },
+      ),
+      this.jwtService.signAsync(
+        {
+          sub: session.userId,
+          sid: session.id,
+          jti: nextRefreshRaw,
+          type: 'refresh',
+        },
+        { secret: refreshSecret, expiresIn: '7d' },
+      ),
+    ]);
 
     return {
       message: 'Token refreshed successfully.',
       accessToken,
-      refreshToken: newRefreshToken,
-      tokenType: 'Bearer',
-      expiresIn: accessTtl,
+      refreshToken,
     };
   }
   async logout(dto: LogoutDto) {
-    const refreshTokenHash = createHash('sha256')
-      .update(dto.refreshToken)
-      .digest('hex');
+    const refreshSecret = process.env.JWT_REFRESH_SECRET;
+    if (!refreshSecret) {
+      return { message: 'Logged out successfully.' };
+    }
 
-    await this.prisma.userSession.updateMany({
-      where: {
-        refreshTokenHash,
-        revokedAt: null,
-      },
-      data: {
-        revokedAt: new Date(),
-      },
-    });
+    try {
+      const payload = await this.jwtService.verifyAsync<RefreshPayload>(
+        dto.refreshToken,
+        { secret: refreshSecret },
+      );
 
-    return { message: 'Logout successful. Session revoked.' };
+      if (typeof payload.sid === 'string') {
+        await this.prisma.userSession.updateMany({
+          where: { id: payload.sid, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+    } catch {
+      // Idempotent logout even if token is already expired/invalid
+    }
+
+    return { message: 'Logged out successfully.' };
   }
 }
-
-
-
-
-
-
-
