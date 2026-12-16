@@ -10,16 +10,6 @@ interface VerificationReviewQueueProps {
   messages: AppMessages;
 }
 
-let idempotencyCounter = 0;
-
-function makeIdempotencyKey(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  idempotencyCounter += 1;
-  return `idem-${idempotencyCounter}`;
-}
-
 export function VerificationReviewQueue({
   locale,
   messages,
@@ -64,11 +54,21 @@ export function VerificationReviewQueue({
     };
   }, [messages.common.required]);
 
+  const openDocument = async (verificationId: string, documentId: string) => {
+    setError(null);
+    try {
+      const url = await adminApi.documentUrl(verificationId, documentId);
+      window.open(url, '_blank', 'noopener');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : messages.common.required);
+    }
+  };
+
   const handleApprove = async (id: string) => {
     setError(null);
     setBusyId(id);
     try {
-      await adminApi.approveVerification(id, makeIdempotencyKey());
+      await adminApi.approveVerification(id);
       setItems((prev) => prev.filter((item) => item.id !== id));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : messages.common.required);
@@ -90,7 +90,7 @@ export function VerificationReviewQueue({
     setError(null);
     setBusyId(id);
     try {
-      await adminApi.rejectVerification(id, reason, makeIdempotencyKey());
+      await adminApi.rejectVerification(id, reason);
       setItems((prev) => prev.filter((item) => item.id !== id));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : messages.common.required);
@@ -124,21 +124,21 @@ export function VerificationReviewQueue({
               <div>
                 <strong>{sub.businessName || sub.id}</strong>
                 {sub.ownerName && <span> — {sub.ownerName}</span>}
+                {sub.nameFlagged && (
+                  <span role="note">
+                    {' '}
+                    ({locale === 'bn' ? 'একই নামের আরেকটি ব্যবসা আছে' : 'Duplicate business name'})
+                  </span>
+                )}
               </div>
               {sub.documents && sub.documents.length > 0 && (
                 <ul className="list-disc pl-5 text-sm">
                   {sub.documents.map((doc) => (
                     <li key={doc.id}>
-                      {doc.docType}
-                      {doc.fileName ? ` (${doc.fileName})` : ''}
-                      {doc.url && (
-                        <>
-                          {' '}
-                          <a href={doc.url} target="_blank" rel="noreferrer">
-                            {locale === 'bn' ? 'দেখুন' : 'View'}
-                          </a>
-                        </>
-                      )}
+                      {doc.type}{' '}
+                      <button type="button" onClick={() => openDocument(sub.id, doc.id)}>
+                        {locale === 'bn' ? 'দেখুন' : 'View'}
+                      </button>
                     </li>
                   ))}
                 </ul>

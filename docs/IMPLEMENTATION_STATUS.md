@@ -24,6 +24,20 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 | NOT_IMPLEMENTED | 193 |
 | BLOCKED | 0 |
 
+## Audit of web screens added in `052d28d` (16 December 2026)
+
+| Screen | Finding | Action |
+|---|---|---|
+| Homepage (`app/page.tsx`) | Hardcoded demo products, shops and categories; no API calls. Does not meet FR-CUS-008, 010, 012. | Replaced by the real catalogue (see FR-CUS-008 row). |
+| Register, verify, sign in forms | Call `/auth/*` with the correct payloads. Session needs the refresh cookie from PR #5. | Kept. |
+| Business registration form | Matches `POST /seller/business`. | Kept. |
+| Seller document upload | Called `/seller/verification/documents` (does not exist) with one file. API needs three required documents, a trade licence number, and a private upload first. | Rewritten to the real flow. |
+| Verification status card | Called `/seller/verification/status` (does not exist). | Now `GET /seller/verification`; 404 means not submitted. |
+| Admin review queue | Called `/approve` and `/reject` and expected a plain array (do not exist). | Now `GET /admin/verifications`, detail, document links and `POST .../decision`. |
+| Notifications panel | Calls `/notifications`, which the API does not have. Not used by any page. | Left as is; needs the notification module. |
+| `e2e/verification.spec.ts` | Mocks every API route, and the repo has no Playwright config, so it cannot run and proves nothing about integration. | Routes corrected; still needs a config and a real-API test. |
+| `/onboarding` page | Tabs for all roles on one page; no sign-in gating or role check. | Kept for now; real role-based pages come with the seller dashboard. |
+
 ## Customer
 
 | ID | Requirement | Priority | Phase | Status | Implementation files | Tests / verification | Remaining work |

@@ -49,6 +49,8 @@ const API_BASE =
   (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_API_URL) ||
   'http://localhost:3001';
 
+export const API_ORIGIN = new URL(API_BASE).origin;
+
 async function refreshAccessToken(): Promise<boolean> {
   const response = await fetch(`${API_BASE}/auth/refresh`, {
     method: 'POST',
@@ -80,14 +82,17 @@ export async function apiRequest<T>(
     if (idempotencyKey) {
       h.set('Idempotency-Key', idempotencyKey);
     }
-    if (body !== undefined && !(body instanceof FormData) && !h.has('Content-Type')) {
+    if (body instanceof Blob) {
+      // Raw file upload: send the file's own type, not JSON.
+      h.set('Content-Type', body.type || 'application/octet-stream');
+    } else if (body !== undefined && !(body instanceof FormData) && !h.has('Content-Type')) {
       h.set('Content-Type', 'application/json');
     }
     return h;
   };
 
   const serializedBody =
-    body === undefined || body instanceof FormData
+    body === undefined || body instanceof FormData || body instanceof Blob
       ? (body as BodyInit | undefined)
       : JSON.stringify(body);
 
@@ -116,7 +121,9 @@ export async function apiRequest<T>(
     const errObj = json?.error ?? json ?? {};
     throw new ApiError(response.status, {
       code: errObj.code,
-      message: errObj.message || `Request failed (${response.status})`,
+      message:
+        (Array.isArray(errObj.message) ? errObj.message.join(', ') : errObj.message) ||
+        `Request failed (${response.status})`,
       details: errObj.details,
       requestId: json?.requestId ?? response.headers.get('x-request-id') ?? undefined,
     });
