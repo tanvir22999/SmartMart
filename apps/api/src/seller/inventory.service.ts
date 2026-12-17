@@ -191,9 +191,14 @@ export class InventoryService {
     if (!branch) throw new BadRequestException('Choose a branch belonging to your shop.');
 
     const opKey = `seller:${userId}:${operationId}`;
-    const previous = await this.prisma.stockMovement.findUnique({ where: { opKey } });
+    const previous = await this.prisma.stockMovement.findUnique({
+      where: { opKey },
+      include: { inventory: { select: { listingId: true, branchId: true } } },
+    });
     if (previous) {
       if (
+        previous.inventory.listingId !== listingId ||
+        previous.inventory.branchId !== branchId ||
         previous.type !== type ||
         previous.onHandDelta.toString() !== delta.toString() ||
         previous.reason !== reason
@@ -206,6 +211,7 @@ export class InventoryService {
 
     let movementId: string;
     let inventoryId: string;
+    let replayed = false;
     try {
       const result = await this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw`
@@ -263,13 +269,26 @@ export class InventoryService {
     } catch (error: unknown) {
       const known = error as { code?: string };
       if (known?.code === 'P2002') {
-        const replay = await this.prisma.stockMovement.findUnique({ where: { opKey } });
-        if (replay && replay.type === type && replay.onHandDelta.toString() === delta.toString() && replay.reason === reason) {
+        const replay = await this.prisma.stockMovement.findUnique({
+          where: { opKey },
+          include: { inventory: { select: { listingId: true, branchId: true } } },
+        });
+        if (
+          replay &&
+          replay.inventory.listingId === listingId &&
+          replay.inventory.branchId === branchId &&
+          replay.type === type &&
+          replay.onHandDelta.toString() === delta.toString() &&
+          replay.reason === reason
+        ) {
           inventoryId = replay.inventoryId;
           movementId = replay.id;
+          replayed = true;
         } else {
           throw new ConflictException('This stock operation conflicts with an existing movement.');
         }
+      } else if (known?.code === 'P2034') {
+        throw new ConflictException('Stock changed concurrently. Retry with the same operation ID.');
       } else {
         throw error;
       }
@@ -278,7 +297,7 @@ export class InventoryService {
     return {
       inventory: await this.ownedInventory(userId, inventoryId),
       movementId,
-      replayed: false,
+      replayed,
     };
   }
 
