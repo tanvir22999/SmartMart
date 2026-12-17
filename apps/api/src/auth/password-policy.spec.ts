@@ -4,6 +4,7 @@ import { isCommonPassword } from "./password-policy.js";
 describe("isCommonPassword", () => {
   it("rejects common passwords without regard to case or surrounding whitespace", () => {
     expect(isCommonPassword("Password123")).toBe(true);
+    expect(isCommonPassword("Password123!")).toBe(true);
     expect(isCommonPassword("  QWERTY  ")).toBe(true);
     expect(isCommonPassword("１２３４５６７８")).toBe(true);
   });
