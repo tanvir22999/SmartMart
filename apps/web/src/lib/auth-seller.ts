@@ -57,6 +57,7 @@ export interface VerificationDocumentInput {
 export interface VerificationSubmitInput {
   tradeLicenceNo: string;
   tinBin?: string;
+  registrationNo?: string;
   documents: VerificationDocumentInput[];
 }
 
@@ -163,6 +164,7 @@ export const sellerApi = {
       body: {
         tradeLicenceNo: input.tradeLicenceNo,
         tinBin: input.tinBin || undefined,
+        registrationNo: input.registrationNo || undefined,
         documents,
       },
     });
