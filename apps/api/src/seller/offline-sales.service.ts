@@ -136,7 +136,7 @@ export class OfflineSalesService {
                 sku: line.inventory.listing.sku,
                 quantity: line.quantity,
                 unitPrice: line.unitPrice,
-                requestedUnitPrice: line.unitPriceRequest === undefined ? null : new Prisma.Decimal(line.unitPriceRequest),
+                requestedUnitPrice: line.unitPrice === undefined ? null : new Prisma.Decimal(line.unitPrice),
                 lineTotal: line.lineTotal,
               })),
             },
