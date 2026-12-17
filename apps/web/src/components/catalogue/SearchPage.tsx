@@ -1,8 +1,9 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ApiError, type Locale } from '../../lib/api-client';
 import {
   BrandOption,
@@ -57,6 +58,7 @@ function SearchContent() {
   const [locating, setLocating] = useState(false);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const imagePreviewUrl = useRef<string | null>(null);
   const key = params.toString();
   const loading = loaded?.key !== key;
   const result = loaded?.result ?? null;
@@ -87,15 +89,16 @@ function SearchContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
-  useEffect(() => {
-    if (!imageFile) {
-      setImagePreview(null);
-      return;
-    }
-    const url = URL.createObjectURL(imageFile);
-    setImagePreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [imageFile]);
+  useEffect(() => () => {
+    if (imagePreviewUrl.current) URL.revokeObjectURL(imagePreviewUrl.current);
+  }, []);
+
+  const selectImage = (file: File | null) => {
+    if (imagePreviewUrl.current) URL.revokeObjectURL(imagePreviewUrl.current);
+    imagePreviewUrl.current = file ? URL.createObjectURL(file) : null;
+    setImageFile(file);
+    setImagePreview(imagePreviewUrl.current);
+  };
 
   const update = (changes: Record<string, string | number | boolean | undefined>) => {
     setActionError(null);
@@ -192,12 +195,12 @@ function SearchContent() {
                 accept="image/*"
                 className="sr-only"
                 aria-label={tr('Add product image', 'পণ্যের ছবি যোগ করুন')}
-                onChange={(event) => setImageFile(event.target.files?.[0] ?? null)}
+                onChange={(event) => selectImage(event.target.files?.[0] ?? null)}
               />
             </label>
             <span className="text-xs text-slate-500">{tr('Or describe what you are looking for.', 'অথবা কী খুঁজছেন তা লিখুন।')}</span>
             {imageFile && (
-              <button type="button" onClick={() => setImageFile(null)} className="text-xs font-semibold text-slate-500 underline underline-offset-2 hover:text-slate-800">
+              <button type="button" onClick={() => selectImage(null)} className="text-xs font-semibold text-slate-500 underline underline-offset-2 hover:text-slate-800">
                 {tr('Remove image', 'ছবি সরান')}
               </button>
             )}
@@ -206,7 +209,7 @@ function SearchContent() {
           {imageFile && imagePreview && (
             <div className="flex items-center gap-3 rounded-2xl border border-teal-100 bg-teal-50/60 p-3">
               {/* The image is a local preview only; image recognition is not active in this SRS phase. */}
-              <img src={imagePreview} alt={tr('Selected product reference', 'নির্বাচিত পণ্যের ছবি')} className="h-16 w-16 rounded-xl border border-white object-cover shadow-sm" />
+              <Image src={imagePreview} alt={tr('Selected product reference', 'নির্বাচিত পণ্যের ছবি')} width={64} height={64} unoptimized className="h-16 w-16 rounded-xl border border-white object-cover shadow-sm" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-slate-800">{imageFile.name}</p>
                 <p className="text-xs text-slate-500">{tr('Image preview ready. Add a description to search the catalogue.', 'ছবির preview প্রস্তুত। ক্যাটালগ খুঁজতে বর্ণনা লিখুন।')}</p>
