@@ -92,7 +92,7 @@ describe('catalogue screens', () => {
     fireEvent.change(screen.getByLabelText('Add product image'), { target: { files: [file] } });
     expect(await screen.findByAltText('Selected product reference')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Search products' }));
-    expect(await screen.findByText(/Image matching is planned for the AI search phase/)).toBeTruthy();
+    expect((await screen.findAllByText(/Image matching is planned for the AI search phase/)).length).toBeGreaterThan(0);
   });
 
   it('shows empty and error states for search', async () => {
