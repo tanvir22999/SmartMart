@@ -108,7 +108,7 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
       const pending = await tx.storedFile.count({
         where: {
           ownerUserId: userId,
-          status: { in: ['PENDING', 'UPLOADED'] },
+          status: { in: ['PENDING', 'UPLOADING', 'UPLOADED'] },
           expiresAt: { gt: now },
           document: null,
         },
