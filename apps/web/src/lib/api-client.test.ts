@@ -42,7 +42,7 @@ describe('apiRequest token refresh coordination', () => {
     expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/auth/refresh'))).toHaveLength(1);
   });
 
-  it('reuses the access token written by another tab while holding the Web Lock', async () => {
+  it('serializes refresh with the Web Lock and keeps access tokens out of localStorage', async () => {
     const requestLock = vi.fn(async (_name: string, callback: () => Promise<boolean>) => callback());
     Object.defineProperty(navigator, 'locks', {
       configurable: true,
@@ -50,10 +50,10 @@ describe('apiRequest token refresh coordination', () => {
     });
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      const headers = new Headers(init?.headers);
       if (url.endsWith('/auth/refresh')) {
-        return json({ data: { accessToken: 'unexpected-refresh' } });
+        return json({ data: { accessToken: 'new-access-token' } });
       }
+      const headers = new Headers(init?.headers);
       if (headers.get('Authorization') === 'Bearer old-access-token') {
         return json({ message: 'Unauthorized' }, 401);
       }
@@ -61,13 +61,13 @@ describe('apiRequest token refresh coordination', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     tokenStore.set('old-access-token');
-    // Simulate another tab completing refresh before this tab obtains the lock.
-    window.localStorage.setItem('sm_access', 'new-access-token');
 
+    expect(window.localStorage.getItem('sm_access')).toBeNull();
     await expect(apiRequest<{ ok: boolean }>('/resource')).resolves.toEqual({ ok: true });
 
     expect(requestLock).toHaveBeenCalledWith('smartmart-auth-refresh', expect.any(Function));
-    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/auth/refresh'))).toHaveLength(0);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/auth/refresh'))).toHaveLength(1);
     expect(tokenStore.get()).toBe('new-access-token');
-  });
+    expect(window.localStorage.getItem('sm_access')).toBeNull();
+  });;
 });
