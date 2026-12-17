@@ -1,13 +1,20 @@
 ﻿import type { NextConfig } from "next";
 import path from "node:path";
 
-const apiInternalUrl = (process.env.API_INTERNAL_URL || 'http://localhost:3001').replace(/\/+$/, '');
+const configuredApiOrigin =
+  process.env.API_INTERNAL_URL ||
+  (process.env.NODE_ENV === 'development' ? 'http://localhost:3001' : '');
+const apiInternalUrl = configuredApiOrigin.replace(/\/+$/, '');
+if (!apiInternalUrl && process.env.NODE_ENV === 'production') {
+  console.warn('API_INTERNAL_URL is not configured; the /api/v1 proxy will be disabled.');
+}
 
 const nextConfig: NextConfig = {
   async rewrites() {
+    if (!apiInternalUrl) return [];
     return [
       {
-        source: "/api/v1/:path*",
+        source: '/api/v1/:path*',
         destination: apiInternalUrl + '/api/v1/:path*',
       },
     ];
