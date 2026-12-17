@@ -81,6 +81,12 @@ export interface CategoryAttribute {
   isVariant: boolean;
 }
 
+export interface BrandOption {
+  id: string;
+  name: string;
+  nameBn: string | null;
+}
+
 export interface CategoryNode {
   id: string;
   name: string;
@@ -115,6 +121,7 @@ export const compareListings = (listingIds: string[], loc?: { lat: number; lng: 
   });
 
 export const getCategories = (lang: 'bn' | 'en') => apiRequest<CategoryNode[]>(`/categories?lang=${lang}`);
+export const getBrands = (q?: string) => apiRequest<BrandOption[]>(`/brands${q ? `?q=${encodeURIComponent(q)}` : ''}`);
 
 export function flattenCategories(nodes: CategoryNode[], depth = 0): { id: string; name: string; depth: number }[] {
   return nodes.flatMap((node) => [{ id: node.id, name: node.name, depth }, ...flattenCategories(node.children, depth + 1)]);
