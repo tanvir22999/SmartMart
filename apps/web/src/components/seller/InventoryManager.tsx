@@ -360,18 +360,18 @@ function InventoryContent() {
                         <p className="mt-1 text-xs text-slate-600">{tr('This sale immediately reduces online available stock. Reserved units are protected.', 'এই বিক্রয় অনলাইন স্টকও সঙ্গে সঙ্গে কমাবে। সংরক্ষিত স্টক সুরক্ষিত থাকবে।')}</p>
                       </div>
                       <label className="block"><span className="mb-1 block text-xs font-semibold text-slate-600">{tr('Quantity sold', 'বিক্রিত পরিমাণ')}</span>
-                        <input aria-label={tr('Quantity sold', 'বিক্রিত পরিমাণ')} type="number" min="0.001" max={selectedItem.available} step="0.001" value={saleQuantity} onChange={(e) => { setSaleQuantity(e.target.value); setPendingSaleReference(null); }} className={input} />
-                        <span className="mt-1 block text-xs text-slate-500">{tr('Available: ', 'ব্যবহারযোগ্য: ')}{number(selectedItem.available)}</span>
+                        <input aria-label={tr('Quantity sold', 'বিক্রিত পরিমাণ')} type="number" min="0.001" max={item.available} step="0.001" value={saleQuantity} onChange={(e) => { setSaleQuantity(e.target.value); setPendingSaleReference(null); }} className={input} />
+                        <span className="mt-1 block text-xs text-slate-500">{tr('Available: ', 'ব্যবহারযোগ্য: ')}{number(item.available)}</span>
                       </label>
                       <label className="block"><span className="mb-1 block text-xs font-semibold text-slate-600">{tr('Unit sale price (৳)', 'প্রতি পণ্যের বিক্রয়মূল্য (৳)')}</span>
-                        <input aria-label={tr('Unit sale price', 'প্রতি পণ্যের বিক্রয়মূল্য')} type="number" min="0" step="0.01" placeholder={String(selectedItem.listing.salePrice ?? selectedItem.listing.regularPrice)} value={saleUnitPrice} onChange={(e) => { setSaleUnitPrice(e.target.value); setPendingSaleReference(null); }} className={input} />
+                        <input aria-label={tr('Unit sale price', 'প্রতি পণ্যের বিক্রয়মূল্য')} type="number" min="0" step="0.01" placeholder={String(item.listing.salePrice ?? item.listing.regularPrice)} value={saleUnitPrice} onChange={(e) => { setSaleUnitPrice(e.target.value); setPendingSaleReference(null); }} className={input} />
                         <span className="mt-1 block text-xs text-slate-500">{tr('Leave blank to use current price.', 'বর্তমান মূল্য ব্যবহার করতে খালি রাখুন।')}</span>
                       </label>
                       <div className="flex items-center justify-between rounded-xl bg-white p-3">
                         <span className="text-sm font-semibold text-slate-600">{tr('Review total', 'মোট যাচাই করুন')}</span>
-                        <strong className="text-xl text-emerald-800">৳{number((Number(saleQuantity) || 0) * (saleUnitPrice.trim() === '' ? (selectedItem.listing.salePrice ?? selectedItem.listing.regularPrice) : (Number(saleUnitPrice) || 0)))}</strong>
+                        <strong className="text-xl text-emerald-800">৳{number((Number(saleQuantity) || 0) * (saleUnitPrice.trim() === '' ? (item.listing.salePrice ?? item.listing.regularPrice) : (Number(saleUnitPrice) || 0)))}</strong>
                       </div>
-                      <button disabled={busy || selectedItem.available <= 0} className={`${button} w-full bg-emerald-700 text-white hover:bg-emerald-800`}>{tr('Confirm offline sale', 'দোকানের বিক্রয় নিশ্চিত করুন')}</button>
+                      <button disabled={busy || item.available <= 0} className={`${button} w-full bg-emerald-700 text-white hover:bg-emerald-800`}>{tr('Confirm offline sale', 'দোকানের বিক্রয় নিশ্চিত করুন')}</button>
                     </form>
                   </div>
                 )}
