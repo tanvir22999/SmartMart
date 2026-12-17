@@ -48,7 +48,7 @@ describe('SmartMart Onboarding & Verification UI Flows', () => {
     fireEvent.change(screen.getByPlaceholderText(bnMessages.auth.password), {
       target: { value: 'SecretPass123' },
     });
-    fireEvent.click(screen.getByRole('checkbox'));
+    screen.getAllByRole('checkbox').forEach((checkbox) => fireEvent.click(checkbox));
     fireEvent.click(screen.getByRole('button', { name: bnMessages.common.submit }));
 
     await waitFor(() => {
@@ -58,6 +58,35 @@ describe('SmartMart Onboarding & Verification UI Flows', () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toContain('/auth/register');
     expect((init?.headers as Headers).get('Accept-Language')).toBe('bn');
+  });
+
+  it('requires age, terms and privacy consent independently', async () => {
+    fetchMock.mockResolvedValueOnce(mockJsonResponse({ userId: 'u-consent' }));
+    render(<RegisterForm locale="en" messages={enMessages} />);
+
+    fireEvent.change(screen.getByPlaceholderText(enMessages.auth.name), { target: { value: 'Test User' } });
+    fireEvent.change(screen.getByPlaceholderText(enMessages.auth.email), { target: { value: 'consent@example.com' } });
+    fireEvent.change(screen.getByPlaceholderText(enMessages.auth.phone), { target: { value: '+8801711000002' } });
+    fireEvent.change(screen.getByPlaceholderText(enMessages.auth.password), { target: { value: 'StrongUniquePass!42' } });
+
+    const consents = screen.getAllByRole('checkbox');
+    fireEvent.click(consents[0]);
+    fireEvent.click(consents[1]);
+    fireEvent.click(screen.getByRole('button', { name: enMessages.common.submit }));
+
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.click(consents[2]);
+    fireEvent.click(screen.getByRole('button', { name: enMessages.common.submit }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body).toMatchObject({
+      ageConfirmed: true,
+      acceptedTerms: true,
+      acceptedPrivacy: true,
+    });
   });
 
   it('warns when registration OTP delivery is unavailable', async () => {
@@ -72,7 +101,7 @@ describe('SmartMart Onboarding & Verification UI Flows', () => {
     fireEvent.change(screen.getByPlaceholderText(enMessages.auth.email), { target: { value: 'test@example.com' } });
     fireEvent.change(screen.getByPlaceholderText(enMessages.auth.phone), { target: { value: '+8801711000001' } });
     fireEvent.change(screen.getByPlaceholderText(enMessages.auth.password), { target: { value: 'SecretPass123' } });
-    fireEvent.click(screen.getByRole('checkbox'));
+    screen.getAllByRole('checkbox').forEach((checkbox) => fireEvent.click(checkbox));
     fireEvent.click(screen.getByRole('button', { name: enMessages.common.submit }));
 
     const warning = await screen.findByRole('alert');
@@ -132,7 +161,7 @@ describe('SmartMart Onboarding & Verification UI Flows', () => {
     fireEvent.change(screen.getByPlaceholderText(enMessages.seller.area), {
       target: { value: 'Zindabazar' },
     });
-    fireEvent.click(screen.getByRole('checkbox'));
+    screen.getAllByRole('checkbox').forEach((checkbox) => fireEvent.click(checkbox));
     fireEvent.click(screen.getByRole('button', { name: enMessages.common.submit }));
 
     await waitFor(() => {
