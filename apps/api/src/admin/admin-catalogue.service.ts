@@ -11,6 +11,19 @@ const MAX_DEPTH = 3;
 export class AdminCatalogueService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private async serializable<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    try {
+      return await this.prisma.$transaction(work, {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2034') {
+        throw new ConflictException('The catalogue changed concurrently. Please retry.');
+      }
+      throw error;
+    }
+  }
+
   private audit(tx: Prisma.TransactionClient | PrismaService, adminId: string, action: string, entityType: string, entityId: string, before: unknown, after: unknown, ip?: string) {
     return tx.auditLog.create({
       data: { actorId: adminId, action, entityType, entityId, before: before as Prisma.InputJsonValue, after: after as Prisma.InputJsonValue, ipAddress: ip },
@@ -90,7 +103,7 @@ export class AdminCatalogueService {
 
   /** Categories in use are deactivated rather than removed. */
   async removeCategory(adminId: string, id: string, ip?: string) {
-    return this.prisma.$transaction(async (tx) => {
+    return this.serializable(async (tx) => {
       const category = await tx.category.findUnique({
         where: { id },
         select: { id: true, slug: true },
@@ -108,13 +121,13 @@ export class AdminCatalogueService {
 
       await tx.category.delete({ where: { id } });
       await this.audit(tx, adminId, 'CATEGORY_DELETE', 'Category', id, { slug: category.slug }, undefined, ip);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
 
   async setAttributes(adminId: string, categoryId: string, dto: SetAttributesDto, ip?: string) {
     const keys = dto.attributes.map((a) => a.key);
     if (new Set(keys).size !== keys.length) throw new BadRequestException('Attribute keys must be unique.');
-    return this.prisma.$transaction(async (tx) => {
+    return this.serializable(async (tx) => {
       if (!(await tx.category.findUnique({ where: { id: categoryId }, select: { id: true } }))) {
         throw new NotFoundException('Category not found.');
       }
@@ -149,7 +162,7 @@ export class AdminCatalogueService {
         ip,
       );
       return afterRows;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
 
   products(status: 'PENDING' | 'ACTIVE' | 'REJECTED' = 'PENDING') {
