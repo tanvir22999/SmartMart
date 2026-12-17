@@ -320,6 +320,33 @@ describe('AuthService login security and email OTP', () => {
     expect(transaction.verificationCode.create).not.toHaveBeenCalled();
   });
 
+  it('reports failed email delivery without pretending the OTP was sent', async () => {
+    prisma.user.create.mockResolvedValue({
+      id: 'user-123',
+      name: 'Test Customer',
+      email: 'customer@example.com',
+      phone: '+8801712345678',
+      status: 'PENDING_VERIFICATION',
+      createdAt: new Date(),
+    });
+    emailOtpService.sendOtpEmail.mockResolvedValue(false);
+
+    const result = await service.register({
+      name: 'Test Customer',
+      email: 'customer@example.com',
+      phone: '+8801712345678',
+      password: 'CorrectPassword123!',
+      ageConfirmed: true,
+      acceptedTerms: true,
+      acceptedPrivacy: true,
+    });
+
+    expect(result.emailDeliveryStatus).toBe('FAILED');
+    expect(result.phoneDeliveryStatus).toBe(
+      process.env.NODE_ENV === 'production' ? 'NOT_CONFIGURED' : 'DEV_LOG_ONLY',
+    );
+  });
+
   it('should send a new email OTP when resending for unverified email', async () => {
     prisma.user.findFirst.mockResolvedValue({
       id: 'user-123',
