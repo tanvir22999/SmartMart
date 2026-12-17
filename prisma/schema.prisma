@@ -37,6 +37,7 @@ enum ShopStatus {
 enum FileStatus {
   PENDING
   UPLOADED
+  EXPIRED
 }
 
 enum ReviewStatus {
@@ -298,12 +299,14 @@ model StoredFile {
   mime        String     @db.VarChar(60)
   sizeBytes   Int
   status      FileStatus @default(PENDING)
+  expiresAt   DateTime?  @db.Timestamptz(6)
   createdAt   DateTime   @default(now()) @db.Timestamptz(6)
 
   owner    User                  @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
   document VerificationDocument?
 
   @@index([ownerUserId, status])
+  @@index([status, expiresAt])
 }
 
 // A partial unique index in the migration allows one PENDING request per seller.
