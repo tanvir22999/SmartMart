@@ -10,6 +10,7 @@
 - Expired sessions are removed during API startup and by a daily cleanup cycle.
 - Revoked sessions are retained for 30 days for security investigation, then
   removed by the same cleanup process.
+- Login-attempt HMAC records older than 24 hours are removed by the daily cleanup.
 - `JWT_ACCESS_TTL` and `JWT_REFRESH_TTL` accept positive integer seconds.
   Invalid or placeholder values fall back to the documented SRS defaults.
 
