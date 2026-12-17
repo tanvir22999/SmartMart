@@ -81,14 +81,22 @@ export interface NotificationItem {
 
 export const authApi = {
   register: (payload: RegisterPayload) =>
-    apiRequest<{ message?: string; userId?: string }>('/auth/register', {
+    apiRequest<{
+      message?: string;
+      userId?: string;
+      emailDeliveryStatus?: 'SENT' | 'FAILED';
+      phoneDeliveryStatus?: 'NOT_CONFIGURED' | 'DEV_LOG_ONLY';
+    }>('/auth/register', {
       method: 'POST',
       body: payload,
       skipAuthRefresh: true,
     }),
 
   resendOtp: (payload: ResendOtpPayload) =>
-    apiRequest<{ message?: string }>('/auth/resend-otp', {
+    apiRequest<{
+      message?: string;
+      deliveryStatus?: 'SENT' | 'FAILED' | 'NOT_CONFIGURED' | 'DEV_LOG_ONLY';
+    }>('/auth/resend-otp', {
       method: 'POST',
       body: payload,
       skipAuthRefresh: true,
