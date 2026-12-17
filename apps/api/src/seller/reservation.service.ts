@@ -5,10 +5,16 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const RESERVATION_MINUTES = 15;
+
+function reservationOpKey(customerId: string, reference: string, action: string) {
+  const digest = createHash('sha256').update(customerId + ':' + reference + ':' + action).digest('hex');
+  return 'reservation:' + digest;
+}
 type LockedInventory = { id: string; onHand: Prisma.Decimal; reserved: Prisma.Decimal };
 type ReservationRow = {
   id: string; inventoryId: string; customerId: string; reference: string;
@@ -84,7 +90,7 @@ export class InventoryReservationService implements OnModuleInit, OnModuleDestro
             inventoryId, type: 'RESERVE', onHandDelta: 0, reservedDelta: quantity,
             onHandAfter: inventory.onHand, source: 'ORDER',
             reason: 'Order stock reservation',
-            opKey: 'reservation:' + customerId + ':' + reference + ':reserve',
+            opKey: reservationOpKey(customerId, reference, 'reserve'),
             actorId: customerId,
           },
         });
@@ -130,7 +136,7 @@ export class InventoryReservationService implements OnModuleInit, OnModuleDestro
           reservedDelta: reservation.quantity.negated(), onHandAfter: inventory.onHand,
           source: expired ? 'SYSTEM' : 'ORDER',
           reason: expired ? 'Reservation expired' : 'Reservation cancelled',
-          opKey: 'reservation:' + reservation.customerId + ':' + reservation.reference + ':release',
+          opKey: reservationOpKey(reservation.customerId, reservation.reference, 'release'),
           actorId: expired ? null : customerId,
         },
       });
@@ -184,7 +190,7 @@ export class InventoryReservationService implements OnModuleInit, OnModuleDestro
           inventoryId: inventory.id, type: 'SALE',
           onHandDelta: reservation.quantity.negated(), reservedDelta: reservation.quantity.negated(),
           onHandAfter: nextOnHand, source: 'ORDER', reason: 'Reserved order fulfilled',
-          opKey: 'reservation:' + reservation.customerId + ':' + reservation.reference + ':fulfill',
+          opKey: reservationOpKey(reservation.customerId, reservation.reference, 'fulfill'),
           actorId: sellerId,
         },
       });
