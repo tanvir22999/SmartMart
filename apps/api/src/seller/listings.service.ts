@@ -361,11 +361,14 @@ export class ListingsService {
       if (!valid) invalid.push(definition.key);
     }
 
+    const definitionByKey = new Map(definitions.map((definition) => [definition.key, definition]));
     for (const key of Object.keys(productAttributes)) {
-      if (definitions.some((definition) => definition.key === key && definition.isVariant)) invalid.push(key);
+      const definition = definitionByKey.get(key);
+      if (!definition || definition.isVariant) invalid.push(key);
     }
     for (const key of Object.keys(variantAttributes)) {
-      if (definitions.some((definition) => definition.key === key && !definition.isVariant)) invalid.push(key);
+      const definition = definitionByKey.get(key);
+      if (!definition || !definition.isVariant) invalid.push(key);
     }
 
     if (missing.length) {
@@ -384,7 +387,11 @@ export class ListingsService {
       if (known?.code === 'P2002') {
         const target = JSON.stringify(known.meta?.target ?? '');
         throw new ConflictException(
-          target.includes('sku') ? 'This SKU is already used in your shop.' : 'You already list this product in this condition.',
+          target.includes('sku')
+            ? 'This SKU is already used in your shop.'
+            : target.includes('variantKey')
+              ? 'This product variant already exists in the catalogue.'
+              : 'You already list this product in this condition.',
         );
       }
       throw error;
