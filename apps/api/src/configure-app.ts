@@ -3,6 +3,12 @@ import type { NextFunction, Request, Response } from 'express';
 
 /** Settings shared by the server entry point and the end-to-end tests. */
 export function configureApp(app: INestApplication) {
+  // Trust one forwarding proxy only when deployment infrastructure is known
+  // and controlled; never trust client-supplied X-Forwarded-For by default.
+  if (process.env.TRUST_PROXY === '1') {
+    app.getHttpAdapter().getInstance().set('trust proxy', 1);
+  }
+
   // The SRS base path is /api/v1. Unprefixed paths keep working.
   app.use((request: Request, _response: Response, next: NextFunction) => {
     request.url = request.url.replace(/^\/api\/v1(?=\/|\?|$)/, '') || '/';
