@@ -44,7 +44,7 @@ describe('seller inventory workspace', () => {
     tokenStore.set(null);
     localeStore.set('bn');
     fetchMock.mockReset();
-    fetchMock.mockImplementation(async (url) => {
+    fetchMock.mockImplementation(async (url, init) => {
       const path = String(url);
       if (path.includes('/seller/inventory/adjust')) {
         return response({ inventory: { ...item, onHand: 7, available: 6 }, movementId: 'movement-1', replayed: false });
@@ -52,8 +52,8 @@ describe('seller inventory workspace', () => {
       if (path.includes('/seller/inventory/write-off')) {
         return response({ inventory: { ...item, onHand: 2, available: 1 }, movementId: 'movement-2', replayed: false });
       }
-      if (path.includes('/seller/inventory')) {
-        return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
+      if (path.endsWith('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) {\n        return response([]);\n      }\n      if (path.includes('/seller/inventory')) {
+        if (path.endsWith('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) return response([]);\n      return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
       }
       return response({});
     });
@@ -100,7 +100,7 @@ describe('seller inventory workspace', () => {
   });
 
   it('reviews and confirms an offline sale with a stable reference', async () => {
-    fetchMock.mockImplementation(async (url) => {
+    fetchMock.mockImplementation(async (url, init) => {
       const path = String(url);
       if (path.includes('/seller/inventory/offline-sales')) {
         return response({
@@ -109,7 +109,7 @@ describe('seller inventory workspace', () => {
           items: [{ inventoryId: 'inventory-1', onHandAfter: 2, reserved: 1, availableAfter: 1 }],
         }, 201);
       }
-      return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
+      if (path.endsWith('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) return response([]);\n      return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
     });
     render(<InventoryManager />);
     await screen.findByText('Miniket Rice 5kg');
@@ -134,7 +134,7 @@ describe('seller inventory workspace', () => {
   });
 
   it('loads append-only stock movement history', async () => {
-    fetchMock.mockImplementation(async (url) => {
+    fetchMock.mockImplementation(async (url, init) => {
       const path = String(url);
       if (path.includes('/movements')) {
         return response({
@@ -147,7 +147,7 @@ describe('seller inventory workspace', () => {
           page: 1, pageSize: 50, total: 1,
         });
       }
-      return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
+      if (path.endsWith('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) return response([]);\n      return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
     });
     render(<InventoryManager />);
     await screen.findByText('Miniket Rice 5kg');
