@@ -22,6 +22,10 @@ export default function Home() {
 
   const bn = locale === 'bn';
   const key = `${search.trim()}|${category}`;
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
   const products = loaded?.key === key ? loaded.items : null;
   const loadError = loaded?.key === key && loaded.failed;
 
