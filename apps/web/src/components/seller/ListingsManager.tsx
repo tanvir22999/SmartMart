@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ApiError, type Locale } from '../../lib/api-client';
 import {
-  CatalogCandidate, CategoryAttribute, CategoryNode, Condition, MyBranch, MyListing, archiveListing, createListing, flattenCategories,
+  BrandOption, CatalogCandidate, CategoryAttribute, CategoryNode, Condition, MyBranch, MyListing, archiveListing, createListing, flattenCategories, getBrands,
   getCategories, getMyBranches, listMyListings, matchCatalog, setListingActive, updateListingPrice,
 } from '../../lib/catalogue';
 import { CatalogueShell, StatePanel, formatPrice, useTr } from '../catalogue/CatalogueShell';
@@ -60,7 +60,9 @@ function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (messa
   const [proposeNew, setProposeNew] = useState(false);
   const [nameBn, setNameBn] = useState('');
   const [categories, setCategories] = useState<CategoryNode[]>([]);
+  const [brands, setBrands] = useState<BrandOption[]>([]);
   const [categoryId, setCategoryId] = useState('');
+  const [brandId, setBrandId] = useState('');
   const [productAttributeValues, setProductAttributeValues] = useState<Record<string, string>>({});
   const [variantAttributeValues, setVariantAttributeValues] = useState<Record<string, string>>({});
   const [condition, setCondition] = useState<Condition>('NEW');
@@ -73,6 +75,7 @@ function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (messa
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => { getCategories(locale).then(setCategories).catch(() => undefined); }, [locale]);
+  useEffect(() => { getBrands().then(setBrands).catch(() => undefined); }, []);
   const selectedCategory = findCategory(categories, categoryId);
   const categoryAttributes = selectedCategory?.attributes ?? [];
 
@@ -120,6 +123,7 @@ function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (messa
             nameEn: name.trim(),
             nameBn: nameBn.trim() || undefined,
             categoryId,
+            ...(brandId ? { brandId } : {}),
             ...(Object.keys(buildAttributeValues(categoryAttributes, productAttributeValues, false)).length
               ? { attributes: buildAttributeValues(categoryAttributes, productAttributeValues, false) }
               : {}),
@@ -183,6 +187,17 @@ function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (messa
               <option value="">—</option>
               {flattenCategories(categories).map((c) => <option key={c.id} value={c.id}>{`${'— '.repeat(c.depth)}${c.name}`}</option>)}
             </select></label>
+          <label className="block">
+            <span className="mb-1 block text-sm font-semibold">{tr('Brand', 'ব্র্যান্ড')}</span>
+            <select value={brandId} onChange={(event) => setBrandId(event.target.value)} className={input}>
+              <option value="">{tr('No brand', 'ব্র্যান্ড নেই')}</option>
+              {brands.map((brand) => (
+                <option key={brand.id} value={brand.id}>
+                  {locale === 'bn' ? brand.nameBn || brand.name : brand.name}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       )}
 
