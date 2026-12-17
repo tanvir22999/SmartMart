@@ -33,6 +33,15 @@ export const tokenStore = {
   },
 };
 
+// Remove the legacy localStorage token left by earlier client versions.
+if (typeof window !== 'undefined') {
+  try {
+    window.localStorage.removeItem('sm_access');
+  } catch {
+    // Storage may be unavailable in privacy-restricted browser contexts.
+  }
+}
+
 export const localeStore = {
   get: () => currentLocale,
   set: (locale: Locale) => {
