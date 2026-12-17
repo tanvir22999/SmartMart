@@ -63,6 +63,7 @@ describe('apiRequest token refresh coordination', () => {
     tokenStore.set('old-access-token');
 
     expect(window.localStorage.getItem('sm_access')).toBeNull();
+    expect(window.localStorage.getItem('sm_refresh')).toBeNull();
     await expect(apiRequest<{ ok: boolean }>('/resource')).resolves.toEqual({ ok: true });
 
     expect(requestLock).toHaveBeenCalledWith('smartmart-auth-refresh', expect.any(Function));
@@ -71,7 +72,8 @@ describe('apiRequest token refresh coordination', () => {
     expect(window.localStorage.getItem('sm_access')).toBeNull();
   });
   it('clears legacy persisted access tokens when the client module loads', async () => {
-    window.localStorage.setItem('sm_access', 'legacy-token');
+    window.localStorage.setItem('sm_access', 'legacy-access-token');
+    window.localStorage.setItem('sm_refresh', 'legacy-refresh-token');
     vi.resetModules();
     await import('./api-client');
     expect(window.localStorage.getItem('sm_access')).toBeNull();
