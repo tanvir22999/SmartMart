@@ -142,7 +142,7 @@ test.describe('SmartMart Onboarding & Verification E2E', () => {
   });
 
   test('approves pending submission in admin review queue', async ({ page }) => {
-    await page.route('**/api/v1/admin/verifications?status=PENDING', async (route) => {
+    await page.route('**/api/v1/admin/verifications**', async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
