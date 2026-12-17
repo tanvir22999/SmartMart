@@ -27,7 +27,7 @@ const listingSelect = {
   variant: {
     select: {
       id: true, variantKey: true, attributes: true,
-      product: { select: { id: true, nameEn: true, nameBn: true, status: true } },
+      product: { select: { id: true, nameEn: true, nameBn: true, status: true, categoryId: true, attributes: true } },
     },
   },
   inventories: { select: { id: true, branchId: true, onHand: true, reserved: true } },
@@ -184,10 +184,13 @@ export class ListingsService {
     const shop = await this.myShop(userId);
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
+    const statusFilter: Prisma.ListingWhereInput =
+      query.status === 'ARCHIVED'
+        ? { status: 'ARCHIVED', deletedAt: { not: null } }
+        : { deletedAt: null, ...(query.status ? { status: query.status } : {}) };
     const where: Prisma.ListingWhereInput = {
       shopId: shop.id,
-      deletedAt: null,
-      ...(query.status ? { status: query.status } : {}),
+      ...statusFilter,
       ...(query.q ? { OR: [{ title: { contains: query.q, mode: 'insensitive' } }, { sku: { contains: query.q, mode: 'insensitive' } }] } : {}),
     };
     const [items, total] = await Promise.all([
@@ -246,7 +249,14 @@ export class ListingsService {
     const shop = await this.myShop(userId);
     const reason = this.blockedReason(shop.seller.status, listing.variant.product.status, listing.inventories.length);
     if (reason) throw new ConflictException({ message: 'The listing cannot be activated yet.', reason });
-    await this.prisma.listing.update({ where: { id }, data: { status: 'ACTIVE' } });
+    await this.prisma.$transaction(async (tx) => {
+      await this.assertRequiredAttributes(tx, listing.variant.product.categoryId, listing.variant);
+      const updated = await tx.listing.updateMany({
+        where: { id, shopId: shop.id, deletedAt: null },
+        data: { status: 'ACTIVE' },
+      });
+      if (updated.count !== 1) throw new ConflictException('This listing can no longer be activated.');
+    });
     return this.view(userId, id);
   }
 
@@ -327,11 +337,42 @@ export class ListingsService {
     categoryId: string,
     variant: { attributes: Prisma.JsonValue; product: { attributes: Prisma.JsonValue } },
   ) {
-    const required = await tx.attribute.findMany({ where: { categoryId, isRequired: true }, select: { key: true } });
-    const have = { ...(variant.product.attributes as object), ...(variant.attributes as object) } as Record<string, unknown>;
-    const missing = required.map((a) => a.key).filter((key) => have[key] === undefined || have[key] === '');
+    const definitions = await tx.attribute.findMany({
+      where: { categoryId },
+      select: { key: true, dataType: true, isRequired: true, isVariant: true },
+    });
+    const productAttributes = (variant.product.attributes ?? {}) as Record<string, unknown>;
+    const variantAttributes = (variant.attributes ?? {}) as Record<string, unknown>;
+    const missing: string[] = [];
+    const invalid: string[] = [];
+
+    for (const definition of definitions) {
+      const source = definition.isVariant ? variantAttributes : productAttributes;
+      const value = source[definition.key];
+      if (definition.isRequired && (value === undefined || value === null || value === '')) {
+        missing.push(definition.key);
+        continue;
+      }
+      if (value === undefined || value === null || value === '') continue;
+      const valid =
+        definition.dataType === 'TEXT' ? typeof value === 'string' :
+        definition.dataType === 'NUMBER' ? typeof value === 'number' && Number.isFinite(value) :
+        typeof value === 'boolean';
+      if (!valid) invalid.push(definition.key);
+    }
+
+    for (const key of Object.keys(productAttributes)) {
+      if (definitions.some((definition) => definition.key === key && definition.isVariant)) invalid.push(key);
+    }
+    for (const key of Object.keys(variantAttributes)) {
+      if (definitions.some((definition) => definition.key === key && !definition.isVariant)) invalid.push(key);
+    }
+
     if (missing.length) {
-      throw new UnprocessableEntityException({ message: 'Required attributes are missing.', fields: missing });
+      throw new UnprocessableEntityException({ message: 'Required attributes are missing.', fields: [...new Set(missing)] });
+    }
+    if (invalid.length) {
+      throw new UnprocessableEntityException({ message: 'Attribute values do not match category definitions.', fields: [...new Set(invalid)] });
     }
   }
 

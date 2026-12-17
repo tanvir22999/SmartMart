@@ -116,13 +116,27 @@ export class AdminCatalogueService {
   }
 
   async decideProduct(adminId: string, id: string, dto: ProductDecisionDto, ip?: string) {
-    const product = await this.prisma.product.findUnique({ where: { id }, select: { status: true } });
-    if (!product) throw new NotFoundException('Product not found.');
-    if (product.status !== 'PENDING') throw new ConflictException('This product was already reviewed.');
-    if (dto.decision === 'REJECT' && !dto.reason) throw new BadRequestException('A reason is required to reject.');
+    if (dto.decision === 'REJECT' && !dto.reason) {
+      throw new BadRequestException('A reason is required to reject.');
+    }
     const status = dto.decision === 'APPROVE' ? 'ACTIVE' : 'REJECTED';
+
     return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.product.update({ where: { id }, data: { status }, select: { id: true, status: true } });
+      const changed = await tx.product.updateMany({
+        where: { id, status: 'PENDING' },
+        data: { status },
+      });
+      if (changed.count !== 1) {
+        const existing = await tx.product.findUnique({ where: { id }, select: { id: true } });
+        if (!existing) throw new NotFoundException('Product not found.');
+        throw new ConflictException('This product was already reviewed.');
+      }
+
+      const updated = await tx.product.findUnique({
+        where: { id },
+        select: { id: true, status: true },
+      });
+      if (!updated) throw new NotFoundException('Product not found.');
       await this.audit(tx, adminId, `PRODUCT_${status}`, 'Product', id, { status: 'PENDING' }, { status, reason: dto.reason }, ip);
       return updated;
     });

@@ -427,6 +427,15 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email/phone or password.');
     }
 
+    const passwordValid = await verify(user.passwordHash, dto.password);
+    if (!passwordValid) {
+      await this.loginAttemptService.recordFailure('ACCOUNT', normalizedIdentifier);
+      if (meta.ipAddress) {
+        await this.loginAttemptService.recordFailure('IP', meta.ipAddress);
+      }
+      throw new UnauthorizedException('Invalid email/phone or password.');
+    }
+
     if (user.status === 'PENDING_VERIFICATION') {
       throw new UnauthorizedException(
         'Please verify your email and phone before logging in.',
@@ -434,15 +443,6 @@ export class AuthService {
     }
 
     if (user.status !== 'ACTIVE') {
-      throw new UnauthorizedException('Invalid email/phone or password.');
-    }
-
-    const passwordValid = await verify(user.passwordHash, dto.password);
-    if (!passwordValid) {
-      await this.loginAttemptService.recordFailure('ACCOUNT', normalizedIdentifier);
-      if (meta.ipAddress) {
-        await this.loginAttemptService.recordFailure('IP', meta.ipAddress);
-      }
       throw new UnauthorizedException('Invalid email/phone or password.');
     }
 
@@ -560,6 +560,23 @@ export class AuthService {
       Date.now() + 7 * 24 * 60 * 60 * 1000,
     );
 
+    const roles = session.user.roles.map((r) => r.role);
+    const [accessToken, refreshToken] = await Promise.all([
+      this.jwtService.signAsync(
+        { sub: session.userId, sid: session.id, roles },
+        { secret: accessSecret, expiresIn: '15m' },
+      ),
+      this.jwtService.signAsync(
+        {
+          sub: session.userId,
+          sid: session.id,
+          jti: nextRefreshRaw,
+          type: 'refresh',
+        },
+        { secret: refreshSecret, expiresIn: '7d' },
+      ),
+    ]);
+
     const rotated = await this.prisma.userSession.updateMany({
       where: {
         id: session.id,
@@ -580,23 +597,6 @@ export class AuthService {
         'Refresh token is invalid, expired, or already used.',
       );
     }
-
-    const roles = session.user.roles.map((r) => r.role);
-    const [accessToken, refreshToken] = await Promise.all([
-      this.jwtService.signAsync(
-        { sub: session.userId, sid: session.id, roles },
-        { secret: accessSecret, expiresIn: '15m' },
-      ),
-      this.jwtService.signAsync(
-        {
-          sub: session.userId,
-          sid: session.id,
-          jti: nextRefreshRaw,
-          type: 'refresh',
-        },
-        { secret: refreshSecret, expiresIn: '7d' },
-      ),
-    ]);
 
     return {
       message: 'Token refreshed successfully.',

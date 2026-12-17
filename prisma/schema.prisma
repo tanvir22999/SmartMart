@@ -509,7 +509,7 @@ model StockMovement {
   actorId       String?           @db.Uuid
   createdAt     DateTime          @default(now()) @db.Timestamptz(6)
 
-  inventory Inventory @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+  inventory Inventory @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
 
   @@index([inventoryId, createdAt])
 }

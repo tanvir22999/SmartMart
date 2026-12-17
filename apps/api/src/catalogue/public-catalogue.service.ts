@@ -121,14 +121,15 @@ export class PublicCatalogueService {
     const lat = dto.lat ?? 0;
     const lng = dto.lng ?? 0;
     const distance = hasLocation
-      ? Prisma.sql`(SELECT MIN(6371 * 2 * asin(sqrt(least(1, power(sin(radians(b."latitude"::float8 - ${lat}::float8) / 2), 2) + cos(radians(${lat}::float8)) * cos(radians(b."latitude"::float8)) * power(sin(radians(b."longitude"::float8 - ${lng}::float8) / 2), 2))))) FROM "ShopBranch" b WHERE b."shopId" = l."shopId" AND b."status" = 'ACTIVE')`
+      ? Prisma.sql`(SELECT MIN(6371 * 2 * asin(sqrt(least(1, power(sin(radians(b."latitude"::float8 - ${lat}::float8) / 2), 2) + cos(radians(${lat}::float8)) * cos(radians(b."latitude"::float8)) * power(sin(radians(b."longitude"::float8 - ${lng}::float8) / 2), 2))))) FROM "Inventory" i JOIN "ShopBranch" b ON b."id" = i."branchId" WHERE i."listingId" = l."id" AND i."onHand" > i."reserved" AND b."shopId" = l."shopId" AND b."status" = 'ACTIVE')`
       : Prisma.sql`NULL::float8`;
 
     const offerFilters: Prisma.Sql[] = [];
     if (dto.minPrice !== undefined) offerFilters.push(Prisma.sql`o.price >= ${dto.minPrice}::float8`);
     if (dto.maxPrice !== undefined) offerFilters.push(Prisma.sql`o.price <= ${dto.maxPrice}::float8`);
     if (dto.condition) offerFilters.push(Prisma.sql`o.condition = ${dto.condition}::"ItemCondition"`);
-    if (dto.inStock) offerFilters.push(Prisma.sql`o.avail > 0`);
+    if (dto.inStock === true) offerFilters.push(Prisma.sql`o.avail > 0`);
+    if (dto.inStock === false) offerFilters.push(Prisma.sql`o.avail <= 0`);
     if (dto.radiusKm !== undefined) offerFilters.push(Prisma.sql`o.dist <= ${dto.radiusKm}::float8`);
 
     const relevance = q
@@ -244,7 +245,7 @@ export class PublicCatalogueService {
     const result = this.present(ordered, origin, null);
     return {
       ...result,
-      differentProducts: new Set(listings.map((listing) => listing.variantId)).size > 1,
+      differentProducts: new Set(listings.map((listing) => listing.variant.productId)).size > 1,
     };
   }
 

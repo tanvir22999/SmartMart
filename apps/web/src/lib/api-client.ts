@@ -45,26 +45,41 @@ interface RequestOptions extends Omit<RequestInit, 'body'> {
   skipAuthRefresh?: boolean;
 }
 
-const API_BASE =
+const configuredApiBase =
   (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_API_URL) ||
-  'http://localhost:3001';
+  'http://localhost:3001/api/v1';
+const API_BASE = configuredApiBase.replace(/\\/+$/, '');
 
 export const API_ORIGIN = new URL(API_BASE).origin;
 
-async function refreshAccessToken(): Promise<boolean> {
-  const response = await fetch(`${API_BASE}/auth/refresh`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Accept-Language': currentLocale },
-  });
-  if (!response.ok) {
-    tokenStore.set(null);
-    return false;
+let refreshInFlight: Promise<boolean> | null = null;
+
+function refreshAccessToken(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      const response = await fetch(`${API_BASE}/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Accept-Language': currentLocale },
+      });
+      if (!response.ok) {
+        tokenStore.set(null);
+        return false;
+      }
+      const data = await response.json().catch(() => null);
+      const nextToken = data?.data?.accessToken ?? data?.accessToken ?? null;
+      tokenStore.set(nextToken);
+      return Boolean(nextToken);
+    })().catch(() => {
+      tokenStore.set(null);
+      return false;
+    });
   }
-  const data = await response.json().catch(() => null);
-  const nextToken = data?.data?.accessToken ?? data?.accessToken ?? null;
-  tokenStore.set(nextToken);
-  return Boolean(nextToken);
+
+  const pending = refreshInFlight;
+  return pending.finally(() => {
+    if (refreshInFlight === pending) refreshInFlight = null;
+  });
 }
 
 export async function apiRequest<T>(
