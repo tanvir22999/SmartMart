@@ -55,6 +55,15 @@ export class InventoryController {
     return this.inventory.updateThreshold(req.user.id, inventoryId, dto.threshold);
   }
 
+  @Get(':inventoryId/movements/export')
+  exportMovements(
+    @Req() req: SignedInRequest,
+    @Param('inventoryId', ParseUUIDPipe) inventoryId: string,
+    @Query() query: StockMovementQueryDto,
+  ) {
+    return this.inventory.exportMovements(req.user.id, inventoryId, query);
+  }
+
   @Get(':inventoryId/movements')
   movements(
     @Req() req: SignedInRequest,

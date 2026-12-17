@@ -144,6 +144,16 @@ describe.skipIf(!testDatabase)('Seller inventory and stock history (e2e)', () =>
       expect.objectContaining({ type: 'WRITE_OFF', onHandBefore: 8, onHandAfter: 6, reason: 'Damaged during storage' }),
     ]));
 
+    const exported = await http().get(`/api/v1/seller/inventory/${inventoryId}/movements/export?type=WRITE_OFF`)
+      .set('Authorization', s.auth)
+      .expect(200);
+    expect(exported.body.count).toBe(1);
+    expect(exported.body.csv).toContain('movement_type');
+    expect(exported.body.csv).toContain('Damaged during storage');
+    expect(exported.body.csv).toContain('8');
+    expect(exported.body.csv).toContain('-2');
+    expect(exported.body.csv).toContain('6');
+
     const inventoryList = await http().get('/api/v1/seller/inventory')
       .set('Authorization', s.auth)
       .expect(200);
