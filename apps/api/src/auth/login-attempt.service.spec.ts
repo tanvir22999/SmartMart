@@ -6,20 +6,20 @@ import { PrismaService } from '../prisma/prisma.service.js';
 describe('LoginAttemptService', () => {
   let service: LoginAttemptService;
   let prisma: any;
+  let executeRaw: any;
 
   beforeEach(() => {
     process.env.LOGIN_ATTEMPT_SECRET =
       'test-login-attempt-secret-1234567890';
 
+    executeRaw = vi.fn().mockResolvedValue(1);
     prisma = {
       loginAttempt: {
         findUnique: vi.fn().mockResolvedValue(null),
         deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       $transaction: vi.fn(async (callback) =>
-        callback({
-          $executeRaw: vi.fn().mockResolvedValue(1),
-        }),
+        callback({ $executeRaw: executeRaw }),
       ),
     };
 
@@ -84,6 +84,12 @@ describe('LoginAttemptService', () => {
     );
 
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the SRS five-attempt IP lockout threshold', async () => {
+    await service.recordFailure('IP', '127.0.0.1');
+    const query = executeRaw.mock.calls[0][0] as { values: unknown[] };
+    expect(query.values).toContain(5);
   });
 
   it('should delete the matching failure record after success', async () => {
