@@ -636,9 +636,14 @@ export class AuthService {
         { secret: refreshSecret },
       );
 
-      if (typeof payload.sid === 'string') {
+      if (
+        payload.type === 'refresh' &&
+        typeof payload.sub === 'string' &&
+        typeof payload.sid === 'string' &&
+        typeof payload.jti === 'string'
+      ) {
         await this.prisma.userSession.updateMany({
-          where: { id: payload.sid, revokedAt: null },
+          where: { id: payload.sid, userId: payload.sub, revokedAt: null },
           data: { revokedAt: new Date() },
         });
       }
