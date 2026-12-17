@@ -49,8 +49,8 @@ export class InventoryReservationService implements OnModuleInit, OnModuleDestro
         if (duplicate) return this.assertReplay(duplicate, inventoryId, quantity);
 
         const rows = await tx.$queryRawUnsafe<LockedInventory[]>(
-          'SELECT i."id", i."onHand", i."reserved" FROM "Inventory" i JOIN "Listing" l ON l."id" = i."listingId" JOIN "Shop" s ON s."id" = l."shopId" WHERE i."id" = $1::uuid AND l."status" = $ACTIVE$::"ListingStatus" AND l."deletedAt" IS NULL AND s."status" = $ACTIVE$::"ShopStatus" FOR UPDATE OF i',
-          inventoryId,
+          'SELECT i."id", i."onHand", i."reserved" FROM "Inventory" i JOIN "Listing" l ON l."id" = i."listingId" JOIN "Shop" s ON s."id" = l."shopId" WHERE i."id" = $1::uuid AND l."status" = $2::"ListingStatus" AND l."deletedAt" IS NULL AND s."status" = $3::"ShopStatus" FOR UPDATE OF i',
+          inventoryId, 'ACTIVE', 'ACTIVE',
         );
         const inventory = rows[0];
         if (!inventory) throw new NotFoundException('Active inventory not found.');
@@ -197,7 +197,8 @@ export class InventoryReservationService implements OnModuleInit, OnModuleDestro
     for (let batch = 0; batch < 10; batch += 1) {
       const count = await this.prisma.$transaction(async (tx) => {
         const due = await tx.$queryRawUnsafe<ReservationRow[]>(
-          'SELECT "id", "inventoryId", "customerId", "reference", "quantity", "status", "expiresAt" FROM "InventoryReservation" WHERE "status" = $RESERVED$::"ReservationStatus" AND "expiresAt" <= NOW() ORDER BY "expiresAt", "id" LIMIT 100 FOR UPDATE SKIP LOCKED',
+          'SELECT "id", "inventoryId", "customerId", "reference", "quantity", "status", "expiresAt" FROM "InventoryReservation" WHERE "status" = $1::"ReservationStatus" AND "expiresAt" <= NOW() ORDER BY "expiresAt", "id" LIMIT 100 FOR UPDATE SKIP LOCKED',
+          'RESERVED',
         );
         for (const reservation of due) {
           const inventory = await this.lockInventory(tx, reservation.inventoryId);
