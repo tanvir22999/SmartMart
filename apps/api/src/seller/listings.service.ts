@@ -174,7 +174,7 @@ export class ListingsService {
           });
         }
         return { id: listing.id, status: listing.status, reason: wantsPublish ? reason : 'NOT_REQUESTED' };
-      }),
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }),
     );
 
     return {
@@ -264,7 +264,7 @@ export class ListingsService {
         data: { status: 'ACTIVE' },
       });
       if (updated.count !== 1) throw new ConflictException('This listing can no longer be activated.');
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return this.view(userId, id);
   }
 
@@ -414,6 +414,9 @@ export class ListingsService {
               ? 'This product variant already exists in the catalogue.'
               : 'You already list this product in this condition.',
         );
+      }
+      if (known?.code === 'P2034') {
+        throw new ConflictException('The listing changed concurrently. Please retry.');
       }
       throw error;
     }
