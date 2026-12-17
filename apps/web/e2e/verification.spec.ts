@@ -55,7 +55,12 @@ test.describe('SmartMart Onboarding & Verification E2E', () => {
       }
     });
 
+    let submittedDocTypes: string[] = [];
+    let submittedTinBin: string | undefined;
     await page.route('**/api/v1/seller/verification', async (route) => {
+      const body = route.request().postDataJSON();
+      submittedDocTypes = body.documents.map((document: { type: string }) => document.type);
+      submittedTinBin = body.tinBin;
       await route.fulfill({
         status: 201,
         contentType: 'application/json',
@@ -93,11 +98,27 @@ test.describe('SmartMart Onboarding & Verification E2E', () => {
         buffer: Buffer.from(`fake-document-${index}`),
       });
     }
+    await page.getByLabel('TIN / BIN number (optional)').fill('TIN-456');
+    await documentInputs.nth(3).setInputFiles({
+      name: 'tin-bin.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from('fake-tin-bin'),
+    });
+    await documentInputs.nth(4).setInputFiles(
+      Array.from({ length: 4 }, (_, index) => ({
+        name: `other-${index}.pdf`,
+        mimeType: 'application/pdf',
+        buffer: Buffer.from(`fake-other-${index}`),
+      })),
+    );
     await page.getByRole('button', { name: 'Submit' }).click();
 
     await expect(
       page.getByText('Documents uploaded. Pending verification review.'),
     ).toBeVisible();
+    expect(uploadCount).toBe(8);
+    expect(submittedDocTypes.filter((type) => type === 'OTHER')).toHaveLength(4);
+    expect(submittedTinBin).toBe('TIN-456');
   });
 
   test('approves pending submission in admin review queue', async ({ page }) => {
