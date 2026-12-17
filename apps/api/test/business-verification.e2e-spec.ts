@@ -186,14 +186,35 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
     const first = await seller();
     const second = await seller();
     const docs = await documents(first.auth);
+    const duplicate = await createUpload(first.auth);
+    await put(first.auth, duplicate.uploadUrl, pdf).expect(200);
 
     await submit(first.auth, docs.slice(0, 2)).expect(400);
+    await submit(first.auth, [...docs, { fileId: duplicate.fileId, type: 'TRADE_LICENCE' }]).expect(400);
     await submit(second.auth, docs).expect(400);
     expect(
       await prisma.businessVerification.count({
         where: { sellerId: second.id },
       }),
     ).toBe(0);
+  });
+
+  it('accepts up to eight documents with multiple OTHER attachments', async () => {
+    const owner = await seller();
+    const docs = await documents(owner.auth);
+    for (let index = 0; index < 5; index += 1) {
+      const upload = await createUpload(owner.auth);
+      await put(owner.auth, upload.uploadUrl, pdf).expect(200);
+      docs.push({ fileId: upload.fileId, type: 'OTHER' });
+    }
+
+    const submission = await submit(owner.auth, docs).expect(202);
+    const saved = await prisma.businessVerification.findUnique({
+      where: { id: submission.body.id },
+      include: { documents: true },
+    });
+    expect(saved?.documents).toHaveLength(8);
+    expect(saved?.documents.filter((document) => document.type === 'OTHER')).toHaveLength(5);
   });
 
   it('runs rejection, resubmission and approval with private documents', async () => {
