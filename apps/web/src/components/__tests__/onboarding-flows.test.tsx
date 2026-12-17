@@ -177,6 +177,9 @@ describe('SmartMart Onboarding & Verification UI Flows', () => {
     const [url, init] = fetchMock.mock.calls[1];
     expect(String(url)).toContain('/seller/business');
     expect(init?.method).toBe('POST');
+    const payload = JSON.parse(String(init?.body));
+    expect(payload.latitude).toBe(24.8949);
+    expect(payload.longitude).toBe(91.8687);
   });
 
   it('uploads three private files, then submits the verification', async () => {
