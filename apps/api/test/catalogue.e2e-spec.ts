@@ -288,8 +288,11 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     const queue = await http().get('/api/v1/admin/products').set('Authorization', admin.auth).expect(200);
     expect(JSON.stringify(queue.body)).toContain(productId);
     await http().post(`/api/v1/admin/products/${productId}/decision`).set('Authorization', admin.auth).send({ decision: 'REJECT' }).expect(400);
-    await http().post(`/api/v1/admin/products/${productId}/decision`).set('Authorization', admin.auth).send({ decision: 'APPROVE' }).expect(200);
-    await http().post(`/api/v1/admin/products/${productId}/decision`).set('Authorization', admin.auth).send({ decision: 'APPROVE' }).expect(409);
+    const concurrentDecisions = await Promise.all([
+      http().post(`/api/v1/admin/products/${productId}/decision`).set('Authorization', admin.auth).send({ decision: 'APPROVE' }),
+      http().post(`/api/v1/admin/products/${productId}/decision`).set('Authorization', admin.auth).send({ decision: 'APPROVE' }),
+    ]);
+    expect(concurrentDecisions.map((response) => response.status).sort()).toEqual([200, 409]);
     expect(await prisma.auditLog.count({ where: { entityId: productId, action: 'PRODUCT_ACTIVE' } })).toBe(1);
 
     await http().post(`/api/v1/seller/listings/${res.body.listing.id}/status`).set('Authorization', s.auth).send({ active: true }).expect(200);
