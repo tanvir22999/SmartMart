@@ -41,7 +41,7 @@ export class SessionCleanupService implements OnModuleInit, OnModuleDestroy {
       now.getTime() - REVOKED_SESSION_RETENTION_MS,
     );
     const loginAttemptCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    const [sessions, attempts] = await Promise.all([
+    const [sessions, attempts, verificationCodes] = await Promise.all([
       this.prisma.userSession.deleteMany({
         where: {
           OR: [
@@ -53,7 +53,11 @@ export class SessionCleanupService implements OnModuleInit, OnModuleDestroy {
       this.prisma.loginAttempt.deleteMany({
         where: { updatedAt: { lt: loginAttemptCutoff } },
       }),
+      // Keep one day of OTP rows so the five-per-hour resend limit remains accurate.
+      this.prisma.verificationCode.deleteMany({
+        where: { createdAt: { lt: loginAttemptCutoff } },
+      }),
     ]);
-    return sessions.count + attempts.count;
+    return sessions.count + attempts.count + verificationCodes.count;
   }
 }
