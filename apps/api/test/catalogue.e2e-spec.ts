@@ -361,6 +361,7 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     });
     const res = await http().post('/api/v1/seller/listings').set('Authorization', s.auth).send(body()).expect(422);
     expect(JSON.stringify(res.body)).toContain('storage');
+    await http().post('/api/v1/seller/listings').set('Authorization', s.auth).send(body({ storage: '128GB', unknown_attribute: 'not-defined' })).expect(422);
     await http().post('/api/v1/seller/listings').set('Authorization', s.auth).send(body({ storage: '128GB' })).expect(201);
   });
 });
