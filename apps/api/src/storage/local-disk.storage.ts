@@ -5,7 +5,7 @@ import {
   createHash,
   randomBytes,
 } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { StorageProvider } from './storage.provider.js';
 
@@ -63,8 +63,12 @@ export class LocalDiskStorage extends StorageProvider {
       ciphertext,
     ]);
 
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, payload);
+    await mkdir(this.root, { recursive: true, mode: 0o700 });
+    await chmod(this.root, 0o700);
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    await chmod(dirname(path), 0o700);
+    await writeFile(path, payload, { mode: 0o600 });
+    await chmod(path, 0o600);
   }
 
   async get(key: string) {
