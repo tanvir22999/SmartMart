@@ -70,6 +70,8 @@ test.describe('SmartMart Onboarding & Verification E2E', () => {
       });
     });
 
+    await page.context().grantPermissions(['geolocation']);
+    await page.context().setGeolocation({ latitude: 24.8949, longitude: 91.8687 });
     await page.goto('/onboarding');
     await page.getByRole('button', { name: 'English' }).click();
 
@@ -81,6 +83,9 @@ test.describe('SmartMart Onboarding & Verification E2E', () => {
     await page.getByPlaceholder('Street address').fill('12 Zindabazar');
     await page.getByPlaceholder('District').fill('Sylhet');
     await page.getByPlaceholder('Area').fill('Zindabazar');
+    await page.getByRole('button', { name: 'Use my location' }).click();
+    await expect(page.getByPlaceholder('Latitude')).toHaveValue('24.894900');
+    await expect(page.getByPlaceholder('Longitude')).toHaveValue('91.868700');
     await page.getByRole('checkbox').check();
     await page.getByRole('button', { name: 'Submit' }).click();
 
