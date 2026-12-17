@@ -3,6 +3,7 @@ import {
   accessLifetimeSeconds,
   refreshLifetimeMs,
   refreshLifetimeSeconds,
+  refreshCookieOptions,
 } from './refresh-cookie.js';
 
 const originalAccessTtl = process.env.JWT_ACCESS_TTL;
@@ -24,6 +25,14 @@ describe('authentication token lifetime configuration', () => {
     expect(accessLifetimeSeconds()).toBe(15 * 60);
     expect(refreshLifetimeSeconds()).toBe(30 * 24 * 60 * 60);
     expect(refreshLifetimeMs()).toBe(30 * 24 * 60 * 60 * 1000);
+  });
+
+  it('uses an HttpOnly Lax cookie restricted to the auth API path', () => {
+    expect(refreshCookieOptions()).toMatchObject({
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/api/v1/auth',
+    });
   });
 
   it('uses valid positive integer environment overrides', () => {
