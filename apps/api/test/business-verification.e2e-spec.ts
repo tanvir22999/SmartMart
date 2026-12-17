@@ -252,7 +252,11 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
     const again = await submit(owner.auth, await documents(owner.auth)).expect(
       202,
     );
-    await decide(again.body.id, { decision: 'APPROVE' }).expect(200);
+    const concurrentDecisions = await Promise.all([
+      decide(again.body.id, { decision: 'APPROVE' }),
+      decide(again.body.id, { decision: 'APPROVE' }),
+    ]);
+    expect(concurrentDecisions.map((response) => response.status).sort()).toEqual([200, 409]);
 
     const shop = await prisma.shop.findFirst({
       where: { sellerId: owner.id },
