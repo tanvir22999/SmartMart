@@ -289,8 +289,8 @@ export class ListingsService {
   }
 
   private blockedReason(shopStatus: string, sellerStatus: string, productStatus: string, stockRows: number) {
-    if (shopStatus !== 'ACTIVE') return 'SHOP_NOT_ACTIVE';
     if (sellerStatus !== 'APPROVED') return 'SELLER_NOT_VERIFIED';
+    if (shopStatus !== 'ACTIVE') return 'SHOP_NOT_ACTIVE';
     if (productStatus !== 'ACTIVE') return 'PRODUCT_PENDING_APPROVAL';
     if (stockRows === 0) return 'NO_STOCK_ENTERED';
     return null;
