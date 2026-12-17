@@ -30,6 +30,7 @@ export function VerificationUploadForm({
 }: VerificationUploadFormProps) {
   const [licenceNo, setLicenceNo] = useState('');
   const [tinBin, setTinBin] = useState('');
+  const [registrationNo, setRegistrationNo] = useState('');
   const [files, setFiles] = useState<Partial<Record<VerificationDocType, File>>>({});
   const [otherFiles, setOtherFiles] = useState<File[]>([]);
   const [loading, setLoading] = useState(false);
@@ -60,6 +61,7 @@ export function VerificationUploadForm({
       const res = await sellerApi.submitVerification({
         tradeLicenceNo: licenceNo.trim(),
         tinBin: tinBin.trim() || undefined,
+        registrationNo: registrationNo.trim() || undefined,
         documents,
       });
       setSubmitted(true);
@@ -99,6 +101,10 @@ export function VerificationUploadForm({
       <label className="block">
         {locale === 'bn' ? 'টিআইএন / বিআইএন নম্বর (ঐচ্ছিক)' : 'TIN / BIN number (optional)'}
         <input type="text" value={tinBin} maxLength={40} onChange={(e) => setTinBin(e.target.value)} />
+      </label>
+      <label className="block">
+        {locale === 'bn' ? 'ব্যবসা নিবন্ধন নম্বর (ঐচ্ছিক)' : 'Business registration number (optional)'}
+        <input type="text" value={registrationNo} maxLength={60} onChange={(e) => setRegistrationNo(e.target.value)} />
       </label>
       {SLOTS.map((slot) => (
         <label key={slot.type} className="block">
