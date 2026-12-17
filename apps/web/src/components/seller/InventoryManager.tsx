@@ -43,7 +43,7 @@ function InventoryContent() {
   const [sales, setSales] = useState<SellerOfflineSale[]>([]);
   const [voidingSaleId, setVoidingSaleId] = useState<string | null>(null);
   const [voidReason, setVoidReason] = useState('');
-  const [currentTime, setCurrentTime] = useState(0);
+  const [currentTime] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -76,12 +76,8 @@ function InventoryContent() {
   }, []);
 
   useEffect(() => {
-    void load();
+    void Promise.resolve().then(load);
   }, [load]);
-
-  useEffect(() => {
-    setCurrentTime(Date.now());
-  }, []);
 
   const selectedItem = useMemo(
     () => items?.find((item) => item.id === selected) ?? null,
