@@ -36,7 +36,7 @@ export interface SearchResult {
   items: ProductSummary[];
   page: number;
   pageSize: number;
-  total: number;
+  total: number | null;
 }
 
 export interface Offer {
