@@ -142,19 +142,36 @@ test.describe('SmartMart Onboarding & Verification E2E', () => {
   });
 
   test('approves pending submission in admin review queue', async ({ page }) => {
-    await page.route('**/api/v1/admin/verifications**', async (route) => {
+    await page.route(
+      (url) => url.pathname === '/api/v1/admin/verifications' && url.searchParams.get('status') === 'PENDING',
+      async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            data: {
+              items: [
+                {
+                  id: 'ver-1',
+                  createdAt: new Date().toISOString(),
+                  seller: { businessName: 'Sylhet Traders', nameFlagged: false },
+                },
+              ],
+            },
+          }),
+        });
+      },
+    );
+
+    await page.route('**/api/v1/admin/verifications/ver-1', async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          data: [
-            {
-              id: 'ver-1',
-              businessName: 'Sylhet Traders',
-              ownerName: 'Karim',
-              documents: [{ id: 'doc-1', docType: 'NID', fileName: 'nid.png' }],
-            },
-          ],
+          data: {
+            documents: [{ id: 'doc-1', type: 'OWNER_NID' }],
+            seller: { ownerName: 'Karim' },
+          },
         }),
       });
     });
