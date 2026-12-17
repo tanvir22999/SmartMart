@@ -20,6 +20,13 @@ const GCM_TAG_BYTES = 16;
  */
 @Injectable()
 export class LocalDiskStorage extends StorageProvider {
+  constructor() {
+    super();
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('LocalDiskStorage is development/test only; configure managed object storage for production.');
+    }
+  }
+
   private readonly root = resolve(process.env.STORAGE_DIR ?? '.storage');
 
   private path(key: string) {
