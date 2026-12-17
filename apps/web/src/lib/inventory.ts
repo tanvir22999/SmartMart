@@ -10,6 +10,8 @@ export interface SellerInventoryItem {
   onHand: number;
   reserved: number;
   available: number;
+  lowStockThreshold: number;
+  lowStockAlertActive: boolean;
   stockStatus: 'AVAILABLE' | 'LOW_STOCK' | 'OUT_OF_STOCK';
   updatedAt: string;
   branch: { id: string; name: string; area: string; district: string };
@@ -67,4 +69,10 @@ export const writeOffSellerStock = (input: {
 export const getSellerStockMovements = (inventoryId: string) =>
   apiRequest<{ inventoryId: string; items: StockMovement[]; page: number; pageSize: number; total: number }>(
     `/seller/inventory/${encodeURIComponent(inventoryId)}/movements`,
+  );
+
+export const updateSellerLowStockThreshold = (inventoryId: string, threshold: number) =>
+  apiRequest<{ inventoryId: string; lowStockThreshold: number; lowStockAlertActive: boolean }>(
+    `/seller/inventory/${encodeURIComponent(inventoryId)}/threshold`,
+    { method: 'PATCH', body: { threshold } },
   );
