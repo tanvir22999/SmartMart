@@ -56,7 +56,19 @@ function InventoryContent() {
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    listSellerInventory().then((response) => {
+      if (!active) return;
+      setItems(response.items);
+      setError(null);
+    }).catch((e: unknown) => {
+      if (!active) return;
+      setError(messageFor(e));
+      setItems([]);
+    });
+    return () => { active = false; };
+  }, []);
 
   const selectedItem = useMemo(
     () => items?.find((item) => item.id === selected) ?? null,
