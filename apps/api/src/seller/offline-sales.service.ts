@@ -1,0 +1,225 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { Prisma } from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { CreateOfflineSaleDto } from './dto/offline-sale.dto.js';
+
+function movementKey(sellerId: string, reference: string, inventoryId: string) {
+  const digest = createHash('sha256')
+    .update(sellerId + ':' + reference + ':' + inventoryId)
+    .digest('hex');
+  return 'offline-sale:' + digest;
+}
+
+@Injectable()
+export class OfflineSalesService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async record(sellerId: string, dto: CreateOfflineSaleDto) {
+    const normalized = this.normalize(dto);
+    const previous = await this.prisma.offlineSale.findUnique({
+      where: { sellerId_reference: { sellerId, reference: dto.reference } },
+      include: { lines: true },
+    });
+    if (previous) return this.assertReplay(previous, dto, normalized);
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const duplicate = await tx.offlineSale.findUnique({
+          where: { sellerId_reference: { sellerId, reference: dto.reference } },
+          include: { lines: true },
+        });
+        if (duplicate) return this.assertReplay(duplicate, dto, normalized);
+
+        const branch = await tx.shopBranch.findFirst({
+          where: {
+            id: dto.branchId,
+            status: 'ACTIVE',
+            shop: { sellerId, status: 'ACTIVE' },
+          },
+          select: { id: true },
+        });
+        if (!branch) throw new NotFoundException('Active shop branch not found.');
+
+        // Lock every inventory row in stable order. Reservation and offline-sale
+        // transactions use the same row lock, so they cannot sell the same unit.
+        const inventoryIds = normalized.map((line) => line.inventoryId).sort();
+        for (const inventoryId of inventoryIds) {
+          await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT "id" FROM "Inventory" WHERE "id" = ${inventoryId}::uuid FOR UPDATE
+          `;
+        }
+
+        const inventories = await tx.inventory.findMany({
+          where: {
+            id: { in: inventoryIds },
+            branchId: dto.branchId,
+            listing: {
+              deletedAt: null,
+              status: 'ACTIVE',
+              shop: { sellerId, status: 'ACTIVE' },
+            },
+            branch: { status: 'ACTIVE' },
+          },
+          select: {
+            id: true,
+            onHand: true,
+            reserved: true,
+            priceOverride: true,
+            lowStockThreshold: true,
+            listing: {
+              select: {
+                sku: true,
+                title: true,
+                salePrice: true,
+                regularPrice: true,
+                variant: { select: { product: { select: { nameEn: true, nameBn: true } } } },
+              },
+            },
+          },
+        });
+        if (inventories.length !== normalized.length) {
+          throw new NotFoundException('One or more products are not available at this branch.');
+        }
+        const byId = new Map(inventories.map((item) => [item.id, item]));
+        const prepared = normalized.map((line) => {
+          const inventory = byId.get(line.inventoryId);
+          if (!inventory) throw new NotFoundException('Inventory not found.');
+          const onHand = new Prisma.Decimal(inventory.onHand);
+          const reserved = new Prisma.Decimal(inventory.reserved);
+          const quantity = new Prisma.Decimal(line.quantity);
+          const available = onHand.minus(reserved);
+          if (available.lessThan(quantity)) {
+            throw new ConflictException({
+              code: 'STOCK_INSUFFICIENT',
+              message: 'Sale quantity exceeds available stock. Reserved units cannot be sold.',
+              inventoryId: inventory.id,
+              onHand: onHand.toNumber(),
+              reserved: reserved.toNumber(),
+              available: available.toNumber(),
+              requested: quantity.toNumber(),
+            });
+          }
+          const currentPrice = inventory.priceOverride
+            ?? inventory.listing.salePrice
+            ?? inventory.listing.regularPrice;
+          const unitPrice = line.unitPrice === undefined
+            ? new Prisma.Decimal(currentPrice)
+            : new Prisma.Decimal(line.unitPrice);
+          const lineTotal = quantity.mul(unitPrice).toDecimalPlaces(2);
+          const productName = inventory.listing.title
+            || inventory.listing.variant.product.nameEn
+            || inventory.listing.variant.product.nameBn
+            || 'Product';
+          return { inventory, onHand, reserved, quantity, unitPrice, lineTotal, productName };
+        });
+
+        const totalAmount = prepared.reduce(
+          (sum, line) => sum.plus(line.lineTotal),
+          new Prisma.Decimal(0),
+        ).toDecimalPlaces(2);
+        const sale = await tx.offlineSale.create({
+          data: {
+            sellerId,
+            branchId: dto.branchId,
+            reference: dto.reference,
+            totalAmount,
+            lines: {
+              create: prepared.map((line) => ({
+                inventoryId: line.inventory.id,
+                productName: line.productName,
+                sku: line.inventory.listing.sku,
+                quantity: line.quantity,
+                unitPrice: line.unitPrice,
+                lineTotal: line.lineTotal,
+              })),
+            },
+          },
+          include: { lines: true },
+        });
+
+        for (const line of prepared) {
+          const nextOnHand = line.onHand.minus(line.quantity);
+          const nextAvailable = nextOnHand.minus(line.reserved);
+          await tx.inventory.update({
+            where: { id: line.inventory.id },
+            data: {
+              onHand: nextOnHand,
+              lowStockAlertActive: nextAvailable.lessThanOrEqualTo(line.inventory.lowStockThreshold),
+            },
+          });
+          await tx.stockMovement.create({
+            data: {
+              inventoryId: line.inventory.id,
+              type: 'SALE_OFFLINE',
+              onHandDelta: line.quantity.negated(),
+              reservedDelta: 0,
+              onHandAfter: nextOnHand,
+              reason: 'Offline sale ' + sale.id,
+              source: 'OFFLINE',
+              opKey: movementKey(sellerId, dto.reference, line.inventory.id),
+              actorId: sellerId,
+            },
+          });
+        }
+
+        return {
+          sale,
+          replayed: false,
+          items: prepared.map((line) => ({
+            inventoryId: line.inventory.id,
+            onHandAfter: line.onHand.minus(line.quantity).toNumber(),
+            reserved: line.reserved.toNumber(),
+            availableAfter: line.onHand.minus(line.quantity).minus(line.reserved).toNumber(),
+          })),
+        };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+    } catch (error) {
+      const known = error as { code?: string };
+      if (known.code === 'P2002') {
+        const replay = await this.prisma.offlineSale.findUnique({
+          where: { sellerId_reference: { sellerId, reference: dto.reference } },
+          include: { lines: true },
+        });
+        if (replay) return this.assertReplay(replay, dto, normalized);
+      }
+      throw error;
+    }
+  }
+
+  private normalize(dto: CreateOfflineSaleDto) {
+    if (new Set(dto.items.map((item) => item.inventoryId)).size !== dto.items.length) {
+      throw new BadRequestException('Each inventory item may appear only once in a sale.');
+    }
+    return dto.items
+      .map((item) => ({
+        inventoryId: item.inventoryId,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+      }))
+      .sort((a, b) => a.inventoryId.localeCompare(b.inventoryId));
+  }
+
+  private assertReplay(
+    sale: { id: string; branchId: string; totalAmount: Prisma.Decimal; lines: Array<{ inventoryId: string; quantity: Prisma.Decimal; unitPrice: Prisma.Decimal }> },
+    dto: CreateOfflineSaleDto,
+    normalized: ReturnType<OfflineSalesService['normalize']>,
+  ) {
+    const lines = [...sale.lines].sort((a, b) => a.inventoryId.localeCompare(b.inventoryId));
+    const matches = sale.branchId === dto.branchId
+      && lines.length === normalized.length
+      && lines.every((line, index) => {
+        const requested = normalized[index];
+        return line.inventoryId === requested.inventoryId
+          && line.quantity.equals(requested.quantity)
+          && (requested.unitPrice === undefined || line.unitPrice.equals(requested.unitPrice));
+      });
+    if (!matches) throw new ConflictException('This sale reference was already used for a different request.');
+    return { sale, replayed: true };
+  }
+}
