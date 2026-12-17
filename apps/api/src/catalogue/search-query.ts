@@ -27,9 +27,10 @@ export function expandTokens(
   synonyms: SynonymRow[],
 ): string[][] {
   return tokens.map((token) => {
-    const canonicals = new Set(
-      synonyms.filter((row) => row.term === token).map((row) => row.canonical),
+    const matchingRows = synonyms.filter(
+      (row) => row.term === token || row.canonical === token,
     );
+    const canonicals = new Set(matchingRows.map((row) => row.canonical));
     const group = new Set([token, ...canonicals]);
     for (const row of synonyms) {
       if (canonicals.has(row.canonical)) group.add(row.term);
