@@ -1,0 +1,70 @@
+import { apiRequest } from './api-client';
+
+export type StockAdjustmentKind = 'PURCHASE' | 'COUNT_CORRECTION' | 'RETURN';
+export type StockMovementType = 'OPENING' | 'ADJUSTMENT' | 'WRITE_OFF' | 'SALE' | 'RETURN';
+
+export interface SellerInventoryItem {
+  id: string;
+  listingId: string;
+  branchId: string;
+  onHand: number;
+  reserved: number;
+  available: number;
+  stockStatus: 'AVAILABLE' | 'LOW_STOCK' | 'OUT_OF_STOCK';
+  updatedAt: string;
+  branch: { id: string; name: string; area: string; district: string };
+  listing: {
+    id: string;
+    sku: string;
+    title: string;
+    status: string;
+    regularPrice: number;
+    salePrice: number | null;
+    variant: { product: { nameEn: string; nameBn: string | null } };
+  };
+}
+
+export interface StockMovement {
+  id: string;
+  type: StockMovementType;
+  onHandDelta: number;
+  onHandBefore: number;
+  onHandAfter: number;
+  reason: string | null;
+  source: string;
+  actorId: string | null;
+  createdAt: string;
+}
+
+export const listSellerInventory = (branchId?: string) =>
+  apiRequest<{ items: SellerInventoryItem[]; lowStockThreshold: number; page: number; pageSize: number; total: number }>(
+    `/seller/inventory${branchId ? `?branchId=${encodeURIComponent(branchId)}` : ''}`,
+  );
+
+export const adjustSellerStock = (input: {
+  listingId: string;
+  branchId: string;
+  movement: StockAdjustmentKind;
+  quantityDelta: number;
+  reason: string;
+}) =>
+  apiRequest<{ inventory: SellerInventoryItem; movementId: string; replayed: boolean }>('/seller/inventory/adjust', {
+    method: 'POST',
+    body: { ...input, operationId: crypto.randomUUID() },
+  });
+
+export const writeOffSellerStock = (input: {
+  listingId: string;
+  branchId: string;
+  quantity: number;
+  reason: string;
+}) =>
+  apiRequest<{ inventory: SellerInventoryItem; movementId: string; replayed: boolean }>('/seller/inventory/write-off', {
+    method: 'POST',
+    body: { ...input, operationId: crypto.randomUUID() },
+  });
+
+export const getSellerStockMovements = (inventoryId: string) =>
+  apiRequest<{ inventoryId: string; items: StockMovement[]; page: number; pageSize: number; total: number }>(
+    `/seller/inventory/${encodeURIComponent(inventoryId)}/movements`,
+  );
