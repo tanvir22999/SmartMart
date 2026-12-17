@@ -305,6 +305,8 @@ describe.skipIf(!testDatabase)('Seller inventory and stock history (e2e)', () =>
     const replay = await http().post('/api/v1/inventory/reservations').set('Authorization', c.auth).send(payload).expect(201);
     expect(first.body.reservation.id).toBe(replay.body.reservation.id);
     expect(replay.body.replayed).toBe(true);
+    await http().post('/api/v1/inventory/reservations').set('Authorization', c.auth)
+      .send({ ...payload, quantity: 3 }).expect(409);
     let current = await prisma.inventory.findUnique({ where: { id: inventory.id } });
     expect(Number(current.reserved)).toBe(2);
 
