@@ -33,9 +33,18 @@ documents in one flow. If an upload expires or cannot be used, the API returns
 an error and the seller must select and upload the file again. The client must
 not treat an upload as permanent until the verification submission succeeds.
 
-## Storage limitation
+## Storage and encryption
 
-The current implementation uses private local-disk storage. Production object
-storage (for example S3 or R2), as required by the scalability requirement, is
-still a deployment/infrastructure task and is not claimed as completed by this
-lifecycle policy.
+The current local-disk adapter encrypts each stored object with AES-256-GCM.
+A unique 32-byte key is supplied through `FILE_STORAGE_ENCRYPTION_KEY` (64
+hex characters or base64) and must be backed up securely; losing the key makes
+stored documents unreadable. Production refuses to start an upload operation
+without this key. Development has a fixed non-production fallback only.
+
+Legacy plaintext files are transparently encrypted on their first authorised
+read. New files are encrypted before being written to disk.
+
+Production object storage (for example S3 or R2) with managed server-side
+encryption and durable backups remains a deployment/infrastructure task under
+NFR-SCAL-03; local-disk encryption does not satisfy the production storage
+scalability requirement.
