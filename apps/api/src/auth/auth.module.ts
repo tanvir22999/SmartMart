@@ -6,6 +6,7 @@ import { AuthGuard } from './auth.guard.js';
 import { RolesGuard } from './roles.guard.js';
 import { LoginAttemptService } from './login-attempt.service.js';
 import { EmailOtpService } from './email-otp.service.js';
+import { SessionCleanupService } from './session-cleanup.service.js';
 
 @Module({
   imports: [JwtModule.register({})],
@@ -16,6 +17,7 @@ import { EmailOtpService } from './email-otp.service.js';
     RolesGuard,
     LoginAttemptService,
     EmailOtpService,
+    SessionCleanupService,
   ],
   exports: [
     AuthGuard,
