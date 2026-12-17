@@ -241,6 +241,11 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     const out = await seller(true, 23.81031, 90.4125);
     await list(out, variantId, { regularPrice: 100, stock: [{ branchId: out.branchId, quantity: 0 }] }).expect(201);
 
+    await http()
+      .get(`/api/v1/products/${productId}/offers`)
+      .query({ sort: 'distance' })
+      .expect(400);
+
     const offers = (await http().get(`/api/v1/products/${productId}/offers`).query({ lat: 23.8103, lng: 90.4125 }).expect(200)).body;
     const rows: any[] = offers.items;
     const cheapest = rows.find((r) => r.labels?.includes('CHEAPEST'));
