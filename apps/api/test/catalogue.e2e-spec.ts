@@ -431,6 +431,11 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     expect(JSON.stringify(res.body)).toContain('storage');
     await http().post('/api/v1/seller/listings').set('Authorization', s.auth).send(body({ storage: '128GB', unknown_attribute: 'not-defined' })).expect(422);
     await http().post('/api/v1/seller/listings').set('Authorization', s.auth).send(body({ storage: '128GB' })).expect(201);
+
+    await http().put(`/api/v1/admin/categories/${cat.id}/attributes`)
+      .set('Authorization', admin.auth)
+      .send({ attributes: [] })
+      .expect(409);
   });
   it('hides restricted categories and prevents sellers from bypassing the restriction', async () => {
     const s = await seller();

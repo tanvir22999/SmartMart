@@ -140,6 +140,32 @@ export class AdminCatalogueService {
           key, labelEn, labelBn, dataType, unit, isRequired, isVariant,
         }));
 
+      // Refuse to remove keys still present in product or variant JSON. Otherwise
+      // the data would become invisible and could no longer be validated.
+      const removedKeys = beforeRows.map((row) => row.key).filter((key) => !keys.includes(key));
+      if (removedKeys.length) {
+        const keyArray = Prisma.join(removedKeys.map((key) => Prisma.sql`${key}`));
+        const usage = await tx.$queryRaw<Array<{ used: boolean }>>`
+          SELECT
+            EXISTS (
+              SELECT 1
+              FROM "Product" p
+              WHERE p."categoryId" = ${categoryId}::uuid
+                AND jsonb_exists_any(COALESCE(p."attributes", '{}'::jsonb), ARRAY[${keyArray}]::text[])
+            )
+            OR EXISTS (
+              SELECT 1
+              FROM "ProductVariant" v
+              INNER JOIN "Product" p ON p."id" = v."productId"
+              WHERE p."categoryId" = ${categoryId}::uuid
+                AND jsonb_exists_any(COALESCE(v."attributes", '{}'::jsonb), ARRAY[${keyArray}]::text[])
+            ) AS "used"
+        `;
+        if (usage[0]?.used) {
+          throw new ConflictException('Cannot remove category attributes used by existing products or variants.');
+        }
+      }
+
       // Definitions are upserted; keys no longer listed are removed.
       await tx.attribute.deleteMany({ where: { categoryId, key: { notIn: keys } } });
       for (const a of dto.attributes) {
