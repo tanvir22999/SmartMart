@@ -163,7 +163,10 @@ export class ListingsService {
         });
         for (const entry of stock) {
           const inventory = await tx.inventory.create({
-            data: { listingId: listing.id, branchId: entry.branchId, onHand: entry.quantity },
+            data: {
+              listingId: listing.id, branchId: entry.branchId, onHand: entry.quantity,
+              lowStockAlertActive: entry.quantity <= 5,
+            },
           });
           await tx.stockMovement.create({
             data: {
