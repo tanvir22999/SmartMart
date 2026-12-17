@@ -59,6 +59,16 @@ jobs:
             apps/api/package-lock.json
             apps/web/package-lock.json
 
+      - name: Refresh root lockfile for security overrides
+        run: npm install --package-lock-only --ignore-scripts
+
+      - name: Upload generated root lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: smartmart-root-lockfile
+          path: package-lock.json
+          if-no-files-found: error
+
       - name: Install root tools
         run: npm ci
 
@@ -70,9 +80,17 @@ jobs:
 
       - name: Dependency security audit
         run: |
+          set +e
           npm audit --audit-level=high
+          root_status=$?
           npm --prefix apps/api audit --audit-level=high
+          api_status=$?
           npm --prefix apps/web audit --audit-level=high
+          web_status=$?
+          set -e
+          if [ "$root_status" -ne 0 ] || [ "$api_status" -ne 0 ] || [ "$web_status" -ne 0 ]; then
+            exit 1
+          fi
 
       - name: Generate Prisma client
         run: npx prisma generate --schema prisma/schema.prisma
