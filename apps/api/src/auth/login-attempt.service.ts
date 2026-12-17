@@ -11,7 +11,7 @@ type LoginAttemptScope = 'ACCOUNT' | 'IP';
 export class LoginAttemptService {
   private readonly windowMs = 15 * 60 * 1000;
   private readonly accountLimit = 5;
-  private readonly ipLimit = 20;
+  private readonly ipLimit = 5;
 
   constructor(private readonly prisma: PrismaService) {}
 
