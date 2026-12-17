@@ -99,6 +99,40 @@ describe('seller inventory workspace', () => {
     expect(JSON.parse(String((call[1] as RequestInit).body))).toEqual({ threshold: 12 });
   });
 
+  it('reviews and confirms an offline sale with a stable reference', async () => {
+    fetchMock.mockImplementation(async (url) => {
+      const path = String(url);
+      if (path.includes('/seller/inventory/offline-sales')) {
+        return response({
+          sale: { id: 'sale-1', totalAmount: 300, soldAt: '2026-12-17T10:00:00.000Z', lines: [] },
+          replayed: false,
+          items: [{ inventoryId: 'inventory-1', onHandAfter: 2, reserved: 1, availableAfter: 1 }],
+        }, 201);
+      }
+      return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
+    });
+    render(<InventoryManager />);
+    await screen.findByText('Miniket Rice 5kg');
+    fireEvent.click(screen.getByRole('button', { name: 'স্টক পরিবর্তন' }));
+    fireEvent.change(screen.getByLabelText('বিক্রিত পরিমাণ'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('প্রতি পণ্যের বিক্রয়মূল্য'), { target: { value: '150' } });
+    expect(screen.getByText('৳৩০০')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'দোকানের বিক্রয় নিশ্চিত করুন' }));
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
+      String(url).includes('/seller/inventory/offline-sales'),
+    )).toBe(true));
+    const call = fetchMock.mock.calls.find(([url]) =>
+      String(url).includes('/seller/inventory/offline-sales'),
+    )!;
+    const body = JSON.parse(String((call[1] as RequestInit).body));
+    expect(body).toMatchObject({
+      branchId: 'branch-1',
+      items: [{ inventoryId: 'inventory-1', quantity: 2, unitPrice: 150 }],
+    });
+    expect(body.reference).toMatch(/^[0-9a-f-]{36}$/i);
+  });
+
   it('loads append-only stock movement history', async () => {
     fetchMock.mockImplementation(async (url) => {
       const path = String(url);

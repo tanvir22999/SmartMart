@@ -366,4 +366,96 @@ describe.skipIf(!testDatabase)('Seller inventory and stock history (e2e)', () =>
     const expired = await prisma.inventoryReservation.findUnique({ where: { id: reservationId } });
     expect(expired.status).toBe('EXPIRED');
   });
+
+  it('records an offline sale, snapshots price and immediately reduces public available stock', async () => {
+    const s = await seller();
+    await activateSeller(s);
+    const item = await listing(s);
+    await http().post('/api/v1/seller/inventory/adjust').set('Authorization', s.auth).send({
+      listingId: item.id, branchId: s.branchId, movement: 'PURCHASE',
+      quantityDelta: 15, reason: 'Opening shop stock', operationId: randomUUID(),
+    }).expect(201);
+    const inventory = await prisma.inventory.findFirst({ where: { listingId: item.id } });
+    const reference = randomUUID();
+    const payload = {
+      branchId: s.branchId,
+      reference,
+      items: [{ inventoryId: inventory.id, quantity: 2, unitPrice: 150 }],
+    };
+
+    const recorded = await http().post('/api/v1/seller/inventory/offline-sales')
+      .set('Authorization', s.auth).send(payload).expect(201);
+    expect(Number(recorded.body.sale.totalAmount)).toBe(300);
+    expect(recorded.body.sale.lines).toHaveLength(1);
+    expect(Number(recorded.body.sale.lines[0].unitPrice)).toBe(150);
+    expect(recorded.body.replayed).toBe(false);
+
+    const replay = await http().post('/api/v1/seller/inventory/offline-sales')
+      .set('Authorization', s.auth).send(payload).expect(201);
+    expect(replay.body.replayed).toBe(true);
+    expect(replay.body.sale.id).toBe(recorded.body.sale.id);
+
+    const current = await prisma.inventory.findUnique({ where: { id: inventory.id } });
+    expect(Number(current.onHand)).toBe(18);
+    expect(Number(current.reserved)).toBe(0);
+    expect(Number(current.onHand) - Number(current.reserved)).toBe(18);
+
+    const movement = await prisma.stockMovement.findFirst({
+      where: { inventoryId: inventory.id, type: 'SALE_OFFLINE' },
+    });
+    expect(movement).toMatchObject({ source: 'OFFLINE', actorId: s.id });
+    expect(Number(movement.onHandDelta)).toBe(-2);
+
+    const history = await http().get(`/api/v1/seller/inventory/${inventory.id}/movements?type=SALE_OFFLINE`)
+      .set('Authorization', s.auth).expect(200);
+    expect(history.body.total).toBe(1);
+  });
+
+  it('protects reserved stock and rejects duplicate offline-sale references with changed payloads', async () => {
+    const s = await seller();
+    await activateSeller(s);
+    const item = await listing(s);
+    const inventory = await prisma.inventory.findFirst({ where: { listingId: item.id } });
+    await prisma.inventory.update({ where: { id: inventory.id }, data: { reserved: 4 } });
+    const reference = randomUUID();
+    const payload = {
+      branchId: s.branchId,
+      reference,
+      items: [{ inventoryId: inventory.id, quantity: 1 }],
+    };
+    const first = await http().post('/api/v1/seller/inventory/offline-sales')
+      .set('Authorization', s.auth).send(payload).expect(201);
+    expect(first.body.replayed).toBe(false);
+
+    await http().post('/api/v1/seller/inventory/offline-sales')
+      .set('Authorization', s.auth)
+      .send({ ...payload, items: [{ inventoryId: inventory.id, quantity: 2 }] })
+      .expect(409);
+
+    await http().post('/api/v1/seller/inventory/offline-sales')
+      .set('Authorization', s.auth)
+      .send({ branchId: s.branchId, reference: randomUUID(), items: [{ inventoryId: inventory.id, quantity: 2 }] })
+      .expect(409);
+    const current = await prisma.inventory.findUnique({ where: { id: inventory.id } });
+    expect(Number(current.onHand)).toBe(4);
+    expect(Number(current.reserved)).toBe(4);
+  });
+
+  it('rejects offline sales from another seller and malformed sale requests', async () => {
+    const owner = await seller();
+    const other = await seller();
+    await activateSeller(owner);
+    await activateSeller(other);
+    const item = await listing(owner);
+    const inventory = await prisma.inventory.findFirst({ where: { listingId: item.id } });
+
+    await http().post('/api/v1/seller/inventory/offline-sales')
+      .set('Authorization', other.auth)
+      .send({ branchId: owner.branchId, reference: randomUUID(), items: [{ inventoryId: inventory.id, quantity: 1 }] })
+      .expect(404);
+    await http().post('/api/v1/seller/inventory/offline-sales')
+      .set('Authorization', owner.auth)
+      .send({ branchId: owner.branchId, reference: randomUUID(), items: [] })
+      .expect(400);
+  });
 });

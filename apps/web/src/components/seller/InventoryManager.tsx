@@ -7,6 +7,7 @@ import {
   getSellerStockMovements,
   exportSellerStockMovements,
   listSellerInventory,
+  recordOfflineSale,
   writeOffSellerStock,
   updateSellerLowStockThreshold,
   type SellerInventoryItem,
@@ -49,6 +50,9 @@ function InventoryContent() {
   const [adjustReason, setAdjustReason] = useState('');
   const [writeOffQuantity, setWriteOffQuantity] = useState('1');
   const [writeOffReason, setWriteOffReason] = useState('');
+  const [saleQuantity, setSaleQuantity] = useState('1');
+  const [saleUnitPrice, setSaleUnitPrice] = useState('');
+  const [pendingSaleReference, setPendingSaleReference] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [thresholdDrafts, setThresholdDrafts] = useState<Record<string, string>>({});
 
@@ -133,6 +137,47 @@ function InventoryContent() {
       });
       setNotice(tr('Write-off recorded. Stock has been reduced.', 'ক্ষতির হিসাব সংরক্ষিত হয়েছে এবং স্টক কমেছে।'));
       setWriteOffReason('');
+      await load();
+    } catch (e) {
+      setNotice(messageFor(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+
+  const runOfflineSale = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedItem) return;
+    const quantity = Number(saleQuantity);
+    const unitPrice = saleUnitPrice.trim() === ''
+      ? (selectedItem.listing.salePrice ?? selectedItem.listing.regularPrice)
+      : Number(saleUnitPrice);
+    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > selectedItem.available) {
+      setNotice(tr('Quantity must be positive and no greater than available stock.', 'পরিমাণ শূন্যের বেশি এবং ব্যবহারযোগ্য স্টকের মধ্যে হতে হবে।'));
+      return;
+    }
+    if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+      setNotice(tr('Enter a valid sale price.', 'সঠিক বিক্রয়মূল্য লিখুন।'));
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    const reference = pendingSaleReference ?? crypto.randomUUID();
+    setPendingSaleReference(reference);
+    try {
+      const result = await recordOfflineSale({
+        branchId: selectedItem.branchId,
+        reference,
+        items: [{ inventoryId: selectedItem.id, quantity, unitPrice }],
+      });
+      setNotice(tr(
+        'Offline sale saved. Total: ৳' + Number(result.sale.totalAmount).toLocaleString('en-BD'),
+        'দোকানের বিক্রয় সংরক্ষিত হয়েছে। মোট: ৳' + Number(result.sale.totalAmount).toLocaleString('bn-BD'),
+      ));
+      setPendingSaleReference(null);
+      setSaleQuantity('1');
+      setSaleUnitPrice('');
       await load();
     } catch (e) {
       setNotice(messageFor(e));
@@ -269,7 +314,7 @@ function InventoryContent() {
                   }} className={`${button} border border-amber-200 bg-white text-amber-900 hover:bg-amber-100`}>{tr('Save threshold', 'সীমা সংরক্ষণ')}</button>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <button type="button" onClick={() => { setSelected(selected === item.id ? null : item.id); setHistoryFor(null); setNotice(null); }} className={`${button} bg-[#102b52] text-white hover:bg-[#183d70]`}>
+                  <button type="button" onClick={() => { setSelected(selected === item.id ? null : item.id); setHistoryFor(null); setPendingSaleReference(null); setNotice(null); }} className={`${button} bg-[#102b52] text-white hover:bg-[#183d70]`}>
                     {selected === item.id ? tr('Close stock tools', 'স্টক টুল বন্ধ') : tr('Adjust stock', 'স্টক পরিবর্তন')}
                   </button>
                   <button type="button" onClick={() => void showHistory(item)} className={`${button} border border-slate-200 text-slate-700 hover:bg-slate-50`}>
@@ -308,6 +353,26 @@ function InventoryContent() {
                       <p className="text-xs text-slate-500">{tr('Reserved stock cannot be written off.', 'সংরক্ষিত স্টক বাদ দেওয়া যাবে না।')}</p>
                       <button disabled={busy} className={`${button} border border-rose-200 text-rose-700 hover:bg-rose-50`}>{tr('Confirm write-off', 'স্টক বাদ নিশ্চিত করুন')}</button>
                     </form>
+
+                    <form onSubmit={runOfflineSale} className="space-y-3 rounded-2xl border border-emerald-100 bg-emerald-50/50 p-4">
+                      <div>
+                        <h3 className="font-bold text-[#102b52]">{tr('Record an in-store sale', 'দোকানের সরাসরি বিক্রয়')}</h3>
+                        <p className="mt-1 text-xs text-slate-600">{tr('This sale immediately reduces online available stock. Reserved units are protected.', 'এই বিক্রয় অনলাইন স্টকও সঙ্গে সঙ্গে কমাবে। সংরক্ষিত স্টক সুরক্ষিত থাকবে।')}</p>
+                      </div>
+                      <label className="block"><span className="mb-1 block text-xs font-semibold text-slate-600">{tr('Quantity sold', 'বিক্রিত পরিমাণ')}</span>
+                        <input aria-label={tr('Quantity sold', 'বিক্রিত পরিমাণ')} type="number" min="0.001" max={item.available} step="0.001" value={saleQuantity} onChange={(e) => { setSaleQuantity(e.target.value); setPendingSaleReference(null); }} className={input} />
+                        <span className="mt-1 block text-xs text-slate-500">{tr('Available: ', 'ব্যবহারযোগ্য: ')}{number(item.available)}</span>
+                      </label>
+                      <label className="block"><span className="mb-1 block text-xs font-semibold text-slate-600">{tr('Unit sale price (৳)', 'প্রতি পণ্যের বিক্রয়মূল্য (৳)')}</span>
+                        <input aria-label={tr('Unit sale price', 'প্রতি পণ্যের বিক্রয়মূল্য')} type="number" min="0" step="0.01" placeholder={String(item.listing.salePrice ?? item.listing.regularPrice)} value={saleUnitPrice} onChange={(e) => { setSaleUnitPrice(e.target.value); setPendingSaleReference(null); }} className={input} />
+                        <span className="mt-1 block text-xs text-slate-500">{tr('Leave blank to use current price.', 'বর্তমান মূল্য ব্যবহার করতে খালি রাখুন।')}</span>
+                      </label>
+                      <div className="flex items-center justify-between rounded-xl bg-white p-3">
+                        <span className="text-sm font-semibold text-slate-600">{tr('Review total', 'মোট যাচাই করুন')}</span>
+                        <strong className="text-xl text-emerald-800">৳{number((Number(saleQuantity) || 0) * (saleUnitPrice.trim() === '' ? (item.listing.salePrice ?? item.listing.regularPrice) : (Number(saleUnitPrice) || 0)))}</strong>
+                      </div>
+                      <button disabled={busy || item.available <= 0} className={`${button} w-full bg-emerald-700 text-white hover:bg-emerald-800`}>{tr('Confirm offline sale', 'দোকানের বিক্রয় নিশ্চিত করুন')}</button>
+                    </form>
                   </div>
                 )}
 
@@ -321,7 +386,7 @@ function InventoryContent() {
                       <label className="text-xs font-semibold text-slate-600">{tr('Movement type', 'পরিবর্তনের ধরন')}
                         <select aria-label={tr('History movement type', 'ইতিহাসের পরিবর্তনের ধরন')} value={historyType} onChange={(e) => setHistoryType(e.target.value as StockMovementType | '')} className={input}>
                           <option value="">{tr('All types', 'সব ধরন')}</option>
-                          {['OPENING', 'ADJUSTMENT', 'WRITE_OFF', 'SALE', 'RETURN', 'RESERVE', 'RELEASE'].map((type) => <option key={type} value={type}>{type.replace('_', ' ')}</option>)}
+                          {['OPENING', 'ADJUSTMENT', 'WRITE_OFF', 'SALE', 'SALE_OFFLINE', 'RETURN', 'RESERVE', 'RELEASE'].map((type) => <option key={type} value={type}>{type.replace('_', ' ')}</option>)}
                         </select>
                       </label>
                       <label className="text-xs font-semibold text-slate-600">{tr('From date', 'শুরুর তারিখ')}<input aria-label={tr('History from date', 'ইতিহাস শুরুর তারিখ')} type="date" value={historyFrom} onChange={(e) => setHistoryFrom(e.target.value)} className={input} /></label>
