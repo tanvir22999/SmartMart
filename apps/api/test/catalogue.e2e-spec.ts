@@ -491,6 +491,31 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
       .expect(400);
   });
 
+  it('serializes child-category creation against parent restriction', async () => {
+    const admin = await user('ADMIN');
+    const slug = `${tag}-category-race`;
+    const parent = (await http().post('/api/v1/admin/categories')
+      .set('Authorization', admin.auth)
+      .send({ nameEn: 'Race parent', nameBn: 'রেস প্যারেন্ট', slug })
+      .expect(201)).body;
+
+    const [childResponse, restrictionResponse] = await Promise.all([
+      http().post('/api/v1/admin/categories')
+        .set('Authorization', admin.auth)
+        .send({ nameEn: 'Race child', nameBn: 'রেস চাইল্ড', slug: `${slug}-child`, parentId: parent.id }),
+      http().patch(`/api/v1/admin/categories/${parent.id}`)
+        .set('Authorization', admin.auth)
+        .send({ isRestricted: true }),
+    ]);
+
+    expect(childResponse.status === 201 && restrictionResponse.status === 200).toBe(false);
+    const [savedParent, children] = await Promise.all([
+      prisma.category.findUnique({ where: { id: parent.id } }),
+      prisma.category.findMany({ where: { parentId: parent.id } }),
+    ]);
+    expect(Boolean(savedParent?.isRestricted) && children.length > 0).toBe(false);
+  });
+
   it('does not publish listings from an inactive shop', async () => {
     const s = await seller();
     const { variantId } = await catalogProduct(`${tag} Inactive Shop Item`);
