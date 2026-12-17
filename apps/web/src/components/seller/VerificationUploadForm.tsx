@@ -29,7 +29,9 @@ export function VerificationUploadForm({
   onSuccess,
 }: VerificationUploadFormProps) {
   const [licenceNo, setLicenceNo] = useState('');
+  const [tinBin, setTinBin] = useState('');
   const [files, setFiles] = useState<Partial<Record<VerificationDocType, File>>>({});
+  const [otherFiles, setOtherFiles] = useState<File[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
@@ -37,15 +39,18 @@ export function VerificationUploadForm({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const documents = SLOTS.flatMap((slot) =>
-      files[slot.type] ? [{ type: slot.type, file: files[slot.type]! }] : [],
-    );
+    const documents = [
+      ...SLOTS.flatMap((slot) =>
+        files[slot.type] ? [{ type: slot.type, file: files[slot.type]! }] : [],
+      ),
+      ...otherFiles.map((file) => ({ type: 'OTHER' as const, file })),
+    ];
     const missing = SLOTS.filter((slot) => slot.required && !files[slot.type]);
-    if (!licenceNo.trim() || missing.length > 0) {
+    if (!licenceNo.trim() || missing.length > 0 || documents.length > 8) {
       setError(
         locale === 'bn'
-          ? 'ট্রেড লাইসেন্স নম্বর এবং সব প্রয়োজনীয় ফাইল দিন'
-          : 'Enter the trade licence number and all required files',
+          ? 'ট্রেড লাইসেন্স নম্বর এবং সব প্রয়োজনীয় ফাইল দিন (সর্বোচ্চ ৮টি ডকুমেন্ট)'
+          : 'Enter the trade licence number and all required files (maximum 8 documents)',
       );
       return;
     }
@@ -54,6 +59,7 @@ export function VerificationUploadForm({
     try {
       const res = await sellerApi.submitVerification({
         tradeLicenceNo: licenceNo.trim(),
+        tinBin: tinBin.trim() || undefined,
         documents,
       });
       setSubmitted(true);
@@ -90,6 +96,10 @@ export function VerificationUploadForm({
           required
         />
       </label>
+      <label className="block">
+        {locale === 'bn' ? 'টিআইএন / বিআইএন নম্বর (ঐচ্ছিক)' : 'TIN / BIN number (optional)'}
+        <input type="text" value={tinBin} maxLength={40} onChange={(e) => setTinBin(e.target.value)} />
+      </label>
       {SLOTS.map((slot) => (
         <label key={slot.type} className="block">
           {locale === 'bn' ? slot.bn : slot.en}
@@ -98,12 +108,37 @@ export function VerificationUploadForm({
             accept=".pdf,.jpg,.jpeg,.png,.webp"
             onChange={(e) => {
               const file = e.target.files?.[0];
-              setFiles((prev) => ({ ...prev, [slot.type]: file }));
+              const next = { ...files, [slot.type]: file };
+              if (Object.values(next).filter(Boolean).length + otherFiles.length > 8) {
+                setError(locale === 'bn' ? 'সর্বোচ্চ ৮টি ডকুমেন্ট জমা দেওয়া যাবে।' : 'You can submit a maximum of 8 documents.');
+                e.target.value = '';
+                return;
+              }
+              setFiles(next);
             }}
             required={slot.required}
           />
         </label>
       ))}
+      <label className="block">
+        {locale === 'bn' ? 'অন্যান্য সহায়ক ডকুমেন্ট (ঐচ্ছিক, সর্বোচ্চ ৮টি মোট)' : 'Other supporting documents (optional; maximum 8 documents total)'}
+        <input
+          type="file"
+          multiple
+          accept=".pdf,.jpg,.jpeg,.png,.webp"
+          onChange={(e) => {
+            const selected = Array.from(e.target.files ?? []);
+            const available = 8 - Object.values(files).filter(Boolean).length;
+            if (selected.length > available) {
+              setError(locale === 'bn' ? 'সর্বোচ্চ ৮টি ডকুমেন্ট জমা দেওয়া যাবে।' : 'You can submit a maximum of 8 documents.');
+              e.target.value = '';
+              return;
+            }
+            setOtherFiles(selected);
+          }}
+        />
+        {otherFiles.length > 0 && <span>{otherFiles.map((file) => file.name).join(', ')}</span>}
+      </label>
       <button type="submit" disabled={loading}>
         {loading ? messages.common.loading : messages.common.submit}
       </button>
