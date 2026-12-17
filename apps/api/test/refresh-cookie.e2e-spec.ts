@@ -115,7 +115,7 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
       .set('Origin', 'http://localhost:3000')
       .send({})
       .expect(401);
-    expect(invalidCookie.headers['set-cookie']).toContain(`${REFRESH_COOKIE}=;`);
+    expect(String(invalidCookie.headers['set-cookie'])).toContain(`${REFRESH_COOKIE}=;`);
     await http().post('/api/v1/auth/refresh').send({}).expect(401);
   });
 });
