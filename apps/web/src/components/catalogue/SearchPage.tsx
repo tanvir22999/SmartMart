@@ -5,7 +5,16 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import React, { useEffect, useState } from 'react';
 import { ApiError, type Locale } from '../../lib/api-client';
 import {
-  CategoryNode, Condition, ProductSummary, SearchResult, flattenCategories, getCategories, searchProducts, toQuery,
+  BrandOption,
+  CategoryNode,
+  Condition,
+  ProductSummary,
+  SearchResult,
+  flattenCategories,
+  getBrands,
+  getCategories,
+  searchProducts,
+  toQuery,
 } from '../../lib/catalogue';
 import { useLocale } from '../i18n/LocaleProvider';
 import { CatalogueShell, StatePanel, formatPrice, useTr } from './CatalogueShell';
@@ -21,6 +30,7 @@ export function parseFilters(params: URLSearchParams) {
   return {
     q: params.get('q') ?? '',
     categoryId: params.get('categoryId') ?? undefined,
+    brandId: params.get('brandId') ?? undefined,
     minPrice: num('minPrice'),
     maxPrice: num('maxPrice'),
     condition: condition && CONDITIONS.includes(condition) ? condition : undefined,
@@ -40,7 +50,10 @@ function SearchContent() {
   const tr = useTr();
   const filters = parseFilters(new URLSearchParams(params.toString()));
   const [draftQ, setDraftQ] = useState(filters.q);
+  const [minPriceDraft, setMinPriceDraft] = useState(filters.minPrice?.toString() ?? '');
+  const [maxPriceDraft, setMaxPriceDraft] = useState(filters.maxPrice?.toString() ?? '');
   const [categories, setCategories] = useState<CategoryNode[]>([]);
+  const [brands, setBrands] = useState<BrandOption[]>([]);
   const [loaded, setLoaded] = useState<{ key: string; result: SearchResult | null; error: string | null } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
@@ -53,6 +66,18 @@ function SearchContent() {
   useEffect(() => {
     getCategories(locale).then(setCategories).catch(() => setCategories([]));
   }, [locale]);
+
+  useEffect(() => {
+    let active = true;
+    getBrands()
+      .then((items) => active && setBrands(Array.isArray(items) ? items : []))
+      .catch(() => active && setBrands([]));
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => setDraftQ(filters.q), [filters.q]);
+  useEffect(() => setMinPriceDraft(filters.minPrice?.toString() ?? ''), [filters.minPrice]);
+  useEffect(() => setMaxPriceDraft(filters.maxPrice?.toString() ?? ''), [filters.maxPrice]);
 
   useEffect(() => {
     let cancelled = false;
@@ -111,14 +136,31 @@ function SearchContent() {
           </select>
         </label>
 
+        <label className="block">
+          <span className="mb-1 block font-semibold">{tr('Brand', 'ব্র্যান্ড')}</span>
+          <select
+            aria-label={tr('Brand', 'ব্র্যান্ড')}
+            value={filters.brandId ?? ''}
+            onChange={(e) => update({ brandId: e.target.value || undefined })}
+            className="w-full rounded-lg border border-slate-200 px-2 py-2"
+          >
+            <option value="">{tr('All brands', 'সব ব্র্যান্ড')}</option>
+            {brands.map((brand) => (
+              <option key={brand.id} value={brand.id}>
+                {locale === 'bn' && brand.nameBn ? brand.nameBn : brand.name}
+              </option>
+            ))}
+          </select>
+        </label>
+
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
             <span className="mb-1 block font-semibold">{tr('Min ৳', 'সর্বনিম্ন ৳')}</span>
-            <input type="number" min={0} defaultValue={filters.minPrice} onBlur={(e) => update({ minPrice: e.target.value || undefined })} className="w-full rounded-lg border border-slate-200 px-2 py-2" />
+            <input type="number" min={0} value={minPriceDraft} onChange={(e) => setMinPriceDraft(e.target.value)} onBlur={() => update({ minPrice: minPriceDraft ? Number(minPriceDraft) : undefined })} className="w-full rounded-lg border border-slate-200 px-2 py-2" />
           </label>
           <label className="block">
             <span className="mb-1 block font-semibold">{tr('Max ৳', 'সর্বোচ্চ ৳')}</span>
-            <input type="number" min={0} defaultValue={filters.maxPrice} onBlur={(e) => update({ maxPrice: e.target.value || undefined })} className="w-full rounded-lg border border-slate-200 px-2 py-2" />
+            <input type="number" min={0} value={maxPriceDraft} onChange={(e) => setMaxPriceDraft(e.target.value)} onBlur={() => update({ maxPrice: maxPriceDraft ? Number(maxPriceDraft) : undefined })} className="w-full rounded-lg border border-slate-200 px-2 py-2" />
           </label>
         </div>
 

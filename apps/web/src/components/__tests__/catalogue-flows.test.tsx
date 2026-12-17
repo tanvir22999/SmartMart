@@ -50,18 +50,19 @@ describe('catalogue screens', () => {
   it('builds queries without empty values and parses filters from the URL', () => {
     expect(toQuery({ q: 'rice', minPrice: undefined, inStock: true, page: '' })).toBe('?q=rice&inStock=true');
     expect(toQuery({})).toBe('');
-    const f = parseFilters(new URLSearchParams('q=চাল&minPrice=10&condition=BOGUS&sort=price&inStock=true'));
-    expect(f).toMatchObject({ q: 'চাল', minPrice: 10, condition: undefined, sort: 'price', inStock: true, page: 1 });
+    const f = parseFilters(new URLSearchParams('q=চাল&brandId=brand-1&minPrice=10&condition=BOGUS&sort=price&inStock=true'));
+    expect(f).toMatchObject({ q: 'চাল', brandId: 'brand-1', minPrice: 10, condition: undefined, sort: 'price', inStock: true, page: 1 });
     expect(parseFilters(new URLSearchParams('inStock=false')).inStock).toBe(false);
   });
 
   it('shows search results from the API using URL filters', async () => {
     currentParams = new URLSearchParams('q=rice&sort=price');
-    fetchMock.mockImplementation(async (url) =>
-      String(url).includes('/categories')
-        ? json([])
-        : json({ items: [{ productId: 'p1', nameEn: 'Miniket Rice', nameBn: 'মিনিকেট চাল', model: null, brand: 'Pran', category: { id: 'c', nameEn: 'Grocery', nameBn: 'মুদি' }, shopCount: 2, lowestPrice: 980, nearestDistanceKm: null, inStock: true }], page: 1, pageSize: 20, total: 1 }),
-    );
+    fetchMock.mockImplementation(async (url) => {
+      const u = String(url);
+      if (u.includes('/categories')) return json([]);
+      if (u.includes('/brands')) return json([{ id: 'brand1', name: 'Pran', nameBn: 'প্রাণ' }]);
+      return json({ items: [{ productId: 'p1', nameEn: 'Miniket Rice', nameBn: 'মিনিকেট চাল', model: null, brand: 'Pran', category: { id: 'c', nameEn: 'Grocery', nameBn: 'মুদি' }, shopCount: 2, lowestPrice: 980, nearestDistanceKm: null, inStock: true }], page: 1, pageSize: 20, total: 1 });
+    });
     render(<SearchPage initialLocale="en" />);
     expect(await screen.findByText('Miniket Rice')).toBeTruthy();
     const call = urls().find((u) => u.includes('/search/products'))!;
@@ -71,29 +72,48 @@ describe('catalogue screens', () => {
   });
 
   it('shows empty and error states for search', async () => {
-    fetchMock.mockImplementation(async (url) =>
-      String(url).includes('/categories') ? json([]) : json({ items: [], page: 1, pageSize: 20, total: 0 }),
-    );
+    fetchMock.mockImplementation(async (url) => {
+      const u = String(url);
+      if (u.includes('/categories') || u.includes('/brands')) return json([]);
+      return json({ items: [], page: 1, pageSize: 20, total: 0 });
+    });
     const { unmount } = render(<SearchPage initialLocale="en" />);
     expect(await screen.findByText('No products match your search.')).toBeTruthy();
     unmount();
 
     fetchMock.mockReset();
-    fetchMock.mockImplementation(async (url) =>
-      String(url).includes('/categories') ? json([]) : json({ message: 'Boom' }, 500),
-    );
+    fetchMock.mockImplementation(async (url) => {
+      const u = String(url);
+      if (u.includes('/categories') || u.includes('/brands')) return json([]);
+      return json({ message: 'Boom' }, 500);
+    });
     render(<SearchPage initialLocale="en" />);
     expect(await screen.findByRole('alert')).toBeTruthy();
   });
 
   it('pushes a new URL when a filter changes', async () => {
-    fetchMock.mockImplementation(async (url) =>
-      String(url).includes('/categories') ? json([]) : json({ items: [], page: 1, pageSize: 20, total: 0 }),
-    );
+    fetchMock.mockImplementation(async (url) => {
+      const u = String(url);
+      if (u.includes('/categories') || u.includes('/brands')) return json([]);
+      return json({ items: [], page: 1, pageSize: 20, total: 0 });
+    });
     render(<SearchPage initialLocale="en" />);
     await screen.findByText('No products match your search.');
     fireEvent.change(screen.getByLabelText('Stock availability'), { target: { value: 'true' } });
     expect(push).toHaveBeenCalledWith('/search?inStock=true&page=1');
+  });
+
+  it('filters search results by brand and keeps the selection in the URL', async () => {
+    fetchMock.mockImplementation(async (url) => {
+      const u = String(url);
+      if (u.includes('/categories')) return json([]);
+      if (u.includes('/brands')) return json([{ id: 'brand-1', name: 'Acme', nameBn: 'এক্মে' }]);
+      return json({ items: [], page: 1, pageSize: 20, total: 0 });
+    });
+    render(<SearchPage initialLocale="en" />);
+    await screen.findByRole('option', { name: 'Acme' });
+    fireEvent.change(screen.getByLabelText('Brand'), { target: { value: 'brand-1' } });
+    expect(push).toHaveBeenCalledWith('/search?brandId=brand-1&page=1');
   });
 
   it('lists offers with labels and links to compare after two are chosen', async () => {

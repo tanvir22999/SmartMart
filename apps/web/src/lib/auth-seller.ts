@@ -131,11 +131,26 @@ export const authApi = {
   },
 };
 
+type SellerCategoryNode = {
+  id: string;
+  nameEn: string;
+  nameBn: string;
+  children?: SellerCategoryNode[];
+};
+
 export const sellerApi = {
-  getCategories: (lang: 'bn' | 'en') =>
-    apiRequest<Array<{ id: string; nameEn: string; nameBn: string }>>(
-      `/categories?lang=${lang}`,
-    ),
+  getCategories: async (lang: 'bn' | 'en') => {
+    const tree = await apiRequest<SellerCategoryNode[]>(`/categories?lang=${lang}`);
+    const flattened: Array<{ id: string; nameEn: string; nameBn: string; depth: number }> = [];
+    const visit = (nodes: SellerCategoryNode[], depth: number) => {
+      for (const node of nodes) {
+        flattened.push({ id: node.id, nameEn: node.nameEn, nameBn: node.nameBn, depth });
+        visit(node.children ?? [], depth + 1);
+      }
+    };
+    visit(tree, 0);
+    return flattened;
+  },
 
   registerBusiness: (payload: RegisterBusinessPayload) =>
     apiRequest<{ id?: string; status?: string }>('/seller/business', {

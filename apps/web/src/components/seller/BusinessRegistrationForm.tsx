@@ -17,7 +17,7 @@ export function BusinessRegistrationForm({
   onSuccess,
 }: BusinessRegistrationFormProps) {
   const [categories, setCategories] = useState<
-    Array<{ id: string; nameEn: string; nameBn: string }>
+    Array<{ id: string; nameEn: string; nameBn: string; depth: number }>
   >([]);
   const [ownerName, setOwnerName] = useState('');
   const [businessName, setBusinessName] = useState('');
@@ -178,7 +178,7 @@ export function BusinessRegistrationForm({
         >
           {categories.map((cat) => (
             <option key={cat.id} value={cat.id}>
-              {locale === 'bn' ? cat.nameBn || cat.nameEn : cat.nameEn || cat.nameBn}
+              {`${'— '.repeat(cat.depth)}${locale === 'bn' ? cat.nameBn || cat.nameEn : cat.nameEn || cat.nameBn}`}
             </option>
           ))}
         </select>
