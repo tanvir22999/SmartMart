@@ -66,9 +66,9 @@ export const writeOffSellerStock = (input: {
     body: { ...input, operationId: crypto.randomUUID() },
   });
 
-export const getSellerStockMovements = (inventoryId: string) =>
+export const getSellerStockMovements = (inventoryId: string, filters: StockMovementFilters = {}) =>
   apiRequest<{ inventoryId: string; items: StockMovement[]; page: number; pageSize: number; total: number }>(
-    `/seller/inventory/${encodeURIComponent(inventoryId)}/movements`,
+    '/seller/inventory/' + encodeURIComponent(inventoryId) + '/movements' + stockMovementQuery(filters),
   );
 
 export const updateSellerLowStockThreshold = (inventoryId: string, threshold: number) =>
