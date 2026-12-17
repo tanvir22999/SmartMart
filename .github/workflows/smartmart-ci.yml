@@ -1,12 +1,10 @@
 name: SmartMart integration CI
 
 on:
-  push:
-    branches:
-      - integration/phase1-review-fixes
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
