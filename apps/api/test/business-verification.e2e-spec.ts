@@ -13,6 +13,7 @@ const testDatabase = process.env.TEST_DATABASE_URL;
 describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
   let app: INestApplication;
   let prisma: any;
+  let uploads: any;
   let storageDir: string;
   const password = 'Test-Password-123';
   const emails: string[] = [];
@@ -29,6 +30,7 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
     const { AppModule } = await import('../src/app.module.js');
     const { configureApp } = await import('../src/configure-app.js');
     const { PrismaService } = await import('../src/prisma/prisma.service.js');
+    const { UploadsService } = await import('../src/uploads/uploads.service.js');
 
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
@@ -37,6 +39,7 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
     configureApp(app);
     await app.init();
     prisma = app.get(PrismaService);
+    uploads = app.get(UploadsService);
   });
 
   afterAll(async () => {
@@ -141,6 +144,14 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
     ).expect(413);
     await put(owner.auth, upload.uploadUrl, pdf).expect(200);
     await put(owner.auth, upload.uploadUrl, pdf).expect(409);
+
+    const concurrent = await createUpload(owner.auth);
+    const concurrentResults = await Promise.all([
+      put(owner.auth, concurrent.uploadUrl, pdf),
+      put(owner.auth, concurrent.uploadUrl, pdf),
+    ]);
+    expect(concurrentResults.map((result) => result.status).sort((a, b) => a - b)).toEqual([200, 409]);
+
     await http()
       .post('/api/v1/uploads')
       .set('Authorization', owner.auth)
@@ -148,18 +159,62 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
       .expect(400);
   });
 
+  it('expires unattached uploads but preserves submitted verification evidence', async () => {
+    const owner = await signedInUser();
+    const unattached = await createUpload(owner.auth);
+    await put(owner.auth, unattached.uploadUrl, pdf).expect(200);
+    await prisma.storedFile.update({
+      where: { id: unattached.fileId },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+
+    await uploads.cleanupExpiredUploads();
+    expect(await prisma.storedFile.findUnique({ where: { id: unattached.fileId } })).toBeNull();
+    await put(owner.auth, unattached.uploadUrl, pdf).expect(404);
+
+    const sellerUser = await seller();
+    const docs = await documents(sellerUser.auth);
+    await submit(sellerUser.auth, docs).expect(202);
+    const attached = await prisma.storedFile.findMany({
+      where: { id: { in: docs.map((document) => document.fileId) } },
+    });
+    expect(attached).toHaveLength(3);
+    expect(attached.every((file: { expiresAt: Date | null }) => file.expiresAt === null)).toBe(true);
+  });
+
   it('refuses incomplete or borrowed documents', async () => {
     const first = await seller();
     const second = await seller();
     const docs = await documents(first.auth);
+    const duplicate = await createUpload(first.auth);
+    await put(first.auth, duplicate.uploadUrl, pdf).expect(200);
 
     await submit(first.auth, docs.slice(0, 2)).expect(400);
+    await submit(first.auth, [...docs, { fileId: duplicate.fileId, type: 'TRADE_LICENCE' }]).expect(400);
     await submit(second.auth, docs).expect(400);
     expect(
       await prisma.businessVerification.count({
         where: { sellerId: second.id },
       }),
     ).toBe(0);
+  });
+
+  it('accepts up to eight documents with multiple OTHER attachments', async () => {
+    const owner = await seller();
+    const docs = await documents(owner.auth);
+    for (let index = 0; index < 5; index += 1) {
+      const upload = await createUpload(owner.auth);
+      await put(owner.auth, upload.uploadUrl, pdf).expect(200);
+      docs.push({ fileId: upload.fileId, type: 'OTHER' });
+    }
+
+    const submission = await submit(owner.auth, docs).expect(202);
+    const saved = await prisma.businessVerification.findUnique({
+      where: { id: submission.body.id },
+      include: { documents: true },
+    });
+    expect(saved?.documents).toHaveLength(8);
+    expect(saved?.documents.filter((document: { type: string }) => document.type === 'OTHER')).toHaveLength(5);
   });
 
   it('runs rejection, resubmission and approval with private documents', async () => {
@@ -188,6 +243,21 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
       .expect(200);
     const file = await http().get(link.body.url).expect(200);
     expect(file.headers['content-type']).toBe('application/pdf');
+    const documentId = detail.body.documents[0].id;
+    expect(await prisma.auditLog.count({
+      where: {
+        entityId: documentId,
+        actorId: admin.id,
+        action: 'VERIFICATION_DOCUMENT_LINK_ISSUED',
+      },
+    })).toBe(1);
+    expect(await prisma.auditLog.count({
+      where: {
+        entityId: documentId,
+        actorId: admin.id,
+        action: 'VERIFICATION_DOCUMENT_VIEW',
+      },
+    })).toBe(1);
     await http().get(`${link.body.url}x`).expect(404);
     // A file link is not an access token.
     const token = link.body.url.split('/').pop();
@@ -215,10 +285,26 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
       (await prisma.shop.findFirst({ where: { sellerId: owner.id } })).status,
     ).toBe('DRAFT');
 
-    const again = await submit(owner.auth, await documents(owner.auth)).expect(
-      202,
-    );
-    await decide(again.body.id, { decision: 'APPROVE' }).expect(200);
+    const moreInfo = await submit(owner.auth, await documents(owner.auth)).expect(202);
+    await decide(moreInfo.body.id, {
+      decision: 'MORE_INFO',
+      reason: 'Please provide a clearer shop photo.',
+    }).expect(200);
+    const moreInfoStatus = await http()
+      .get('/api/v1/seller/verification')
+      .set('Authorization', owner.auth)
+      .expect(200);
+    expect(moreInfoStatus.body.status).toBe('MORE_INFO');
+    expect(
+      (await prisma.sellerProfile.findUnique({ where: { userId: owner.id } })).status,
+    ).toBe('REJECTED');
+
+    const again = await submit(owner.auth, await documents(owner.auth)).expect(202);
+    const concurrentDecisions = await Promise.all([
+      decide(again.body.id, { decision: 'APPROVE' }),
+      decide(again.body.id, { decision: 'APPROVE' }),
+    ]);
+    expect(concurrentDecisions.map((response) => response.status).sort((a, b) => a - b)).toEqual([200, 409]);
 
     const shop = await prisma.shop.findFirst({
       where: { sellerId: owner.id },

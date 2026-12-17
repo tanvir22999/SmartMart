@@ -81,17 +81,18 @@ export class AdminVerificationsService {
     });
     if (!document) throw new NotFoundException('Document not found.');
 
+    const link = await this.uploads.createLink(document.fileId, adminId, document.id);
     await this.prisma.auditLog.create({
       data: {
         actorId: adminId,
-        action: 'VERIFICATION_DOCUMENT_VIEW',
+        action: 'VERIFICATION_DOCUMENT_LINK_ISSUED',
         entityType: 'VerificationDocument',
         entityId: document.id,
         ipAddress,
       },
     });
 
-    return this.uploads.createLink(document.fileId);
+    return link;
   }
 
   async decide(

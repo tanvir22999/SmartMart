@@ -8,9 +8,17 @@
   UsePipes,
   ValidationPipe,
   Req,
+  Res,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
+import {
+  readRefreshCookie,
+  REFRESH_COOKIE,
+  refreshCookieOptions,
+  refreshLifetimeMs,
+} from './refresh-cookie.js';
 import { AuthService } from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { VerifyOtpDto } from './dto/verify-otp.dto.js';
@@ -66,11 +74,18 @@ export class AuthController {
     forbidNonWhitelisted: true,
     transform: true,
   }))
-  login(@Body() dto: LoginDto, @Req() request: Request) {
-    return this.authService.login(dto, {
+  async login(
+    @Body() dto: LoginDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.authService.login(dto, {
       userAgent: request.headers['user-agent'],
       ipAddress: request.ip,
     });
+    const { refreshToken, ...publicResult } = result;
+    this.setRefreshCookie(response, refreshToken);
+    return publicResult;
   }
   @Post('logout')
   @HttpCode(HttpStatus.OK)
@@ -79,8 +94,17 @@ export class AuthController {
     forbidNonWhitelisted: true,
     transform: true,
   }))
-  logout(@Body() dto: LogoutDto) {
-    return this.authService.logout(dto);
+  async logout(
+    @Body() dto: LogoutDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const refreshToken = readRefreshCookie(request) ?? dto?.refreshToken;
+    response.clearCookie(REFRESH_COOKIE, refreshCookieOptions());
+    if (!refreshToken) {
+      return { message: 'Logout successful. Session revoked.' };
+    }
+    return this.authService.logout({ refreshToken });
   }
   @Get('me')
   @HttpCode(HttpStatus.OK)
@@ -101,8 +125,33 @@ export class AuthController {
   }
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
-  refresh(@Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true })) dto: RefreshTokenDto) {
-    return this.authService.refresh(dto);
+  async refresh(
+    @Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
+    dto: RefreshTokenDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const incomingRefreshToken = readRefreshCookie(request) ?? dto?.refreshToken;
+    if (!incomingRefreshToken) {
+      throw new UnauthorizedException('Refresh token is required.');
+    }
+    try {
+      const result = await this.authService.refresh({ refreshToken: incomingRefreshToken });
+      const { refreshToken: rotatedRefreshToken, ...publicResult } = result;
+      this.setRefreshCookie(response, rotatedRefreshToken);
+      return publicResult;
+    } catch (error) {
+      if (error instanceof UnauthorizedException) {
+        response.clearCookie(REFRESH_COOKIE, refreshCookieOptions());
+      }
+      throw error;
+    }
+  }
+  private setRefreshCookie(response: Response, token: string) {
+    response.cookie(REFRESH_COOKIE, token, {
+      ...refreshCookieOptions(),
+      maxAge: refreshLifetimeMs(),
+    });
   }
   @Get('admin-test')
   @UseGuards(AuthGuard, RolesGuard)

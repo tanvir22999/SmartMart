@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { ApiError, Locale } from '../../lib/api-client';
-import { sellerApi, VerificationDocumentInput } from '../../lib/auth-seller';
+import { sellerApi, VerificationDocType } from '../../lib/auth-seller';
 import type { AppMessages } from '../i18n/LocaleProvider';
 
 interface VerificationUploadFormProps {
@@ -11,31 +11,30 @@ interface VerificationUploadFormProps {
   onSuccess?: (result: unknown) => void;
 }
 
-const DOC_TYPES: Array<VerificationDocumentInput['docType']> = [
-  'NID',
-  'TRADE_LICENSE',
-  'TIN',
-  'OTHER',
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+
+const SLOTS: Array<{
+  type: VerificationDocType;
+  bn: string;
+  en: string;
+  required: boolean;
+}> = [
+  { type: 'TRADE_LICENCE', bn: 'ট্রেড লাইসেন্স', en: 'Trade licence', required: true },
+  { type: 'OWNER_NID', bn: 'মালিকের এনআইডি', en: 'Owner NID', required: true },
+  { type: 'SHOP_PHOTO', bn: 'দোকানের ছবি', en: 'Shop photo', required: true },
+  { type: 'TIN_BIN', bn: 'টিআইএন / বিআইএন (ঐচ্ছিক)', en: 'TIN / BIN (optional)', required: false },
 ];
-
-let uploadKeyCounter = 0;
-
-function makeUploadKey(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  uploadKeyCounter += 1;
-  return `upload-${uploadKeyCounter}`;
-}
 
 export function VerificationUploadForm({
   locale,
   messages,
   onSuccess,
 }: VerificationUploadFormProps) {
-  const [docType, setDocType] =
-    useState<VerificationDocumentInput['docType']>('NID');
-  const [file, setFile] = useState<File | null>(null);
+  const [licenceNo, setLicenceNo] = useState('');
+  const [tinBin, setTinBin] = useState('');
+  const [registrationNo, setRegistrationNo] = useState('');
+  const [files, setFiles] = useState<Partial<Record<VerificationDocType, File>>>({});
+  const [otherFiles, setOtherFiles] = useState<File[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
@@ -43,21 +42,30 @@ export function VerificationUploadForm({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!file) {
+    const documents = [
+      ...SLOTS.flatMap((slot) =>
+        files[slot.type] ? [{ type: slot.type, file: files[slot.type]! }] : [],
+      ),
+      ...otherFiles.map((file) => ({ type: 'OTHER' as const, file })),
+    ];
+    const missing = SLOTS.filter((slot) => slot.required && !files[slot.type]);
+    if (!licenceNo.trim() || missing.length > 0 || documents.length > 8) {
       setError(
         locale === 'bn'
-          ? 'অনুগ্রহ করে একটি ডকুমেন্ট ফাইল নির্বাচন করুন'
-          : 'Please select a document file',
+          ? 'ট্রেড লাইসেন্স নম্বর এবং সব প্রয়োজনীয় ফাইল দিন (সর্বোচ্চ ৮টি ডকুমেন্ট)'
+          : 'Enter the trade licence number and all required files (maximum 8 documents)',
       );
       return;
     }
 
     setLoading(true);
     try {
-      const res = await sellerApi.uploadVerificationDocuments(
-        [{ docType, file }],
-        makeUploadKey(),
-      );
+      const res = await sellerApi.submitVerification({
+        tradeLicenceNo: licenceNo.trim(),
+        tinBin: tinBin.trim() || undefined,
+        registrationNo: registrationNo.trim() || undefined,
+        documents,
+      });
       setSubmitted(true);
       onSuccess?.(res);
     } catch (err) {
@@ -82,25 +90,82 @@ export function VerificationUploadForm({
             : 'Documents uploaded. Pending verification review.'}
         </p>
       )}
-      <select
-        aria-label={locale === 'bn' ? 'ডকুমেন্টের ধরন' : 'Document type'}
-        value={docType}
-        onChange={(e) =>
-          setDocType(e.target.value as VerificationDocumentInput['docType'])
-        }
-      >
-        {DOC_TYPES.map((t) => (
-          <option key={t} value={t}>
-            {t}
-          </option>
-        ))}
-      </select>
-      <input
-        type="file"
-        accept=".pdf,.jpg,.jpeg,.png"
-        onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-        required
-      />
+      <label className="block">
+        {locale === 'bn' ? 'ট্রেড লাইসেন্স নম্বর' : 'Trade licence number'}
+        <input
+          type="text"
+          value={licenceNo}
+          maxLength={60}
+          onChange={(e) => setLicenceNo(e.target.value)}
+          required
+        />
+      </label>
+      <label className="block">
+        {locale === 'bn' ? 'টিআইএন / বিআইএন নম্বর (ঐচ্ছিক)' : 'TIN / BIN number (optional)'}
+        <input type="text" value={tinBin} maxLength={40} onChange={(e) => setTinBin(e.target.value)} />
+      </label>
+      <label className="block">
+        {locale === 'bn' ? 'ব্যবসা নিবন্ধন নম্বর (ঐচ্ছিক)' : 'Business registration number (optional)'}
+        <input type="text" value={registrationNo} maxLength={60} onChange={(e) => setRegistrationNo(e.target.value)} />
+      </label>
+      {SLOTS.map((slot) => (
+        <label key={slot.type} className="block">
+          {locale === 'bn' ? slot.bn : slot.en}
+          <input
+            type="file"
+            accept=".pdf,.jpg,.jpeg,.png,.webp"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file && file.size > MAX_FILE_BYTES) {
+                const next = { ...files };
+                delete next[slot.type];
+                setFiles(next);
+                setError(locale === 'bn' ? 'প্রতিটি ফাইল সর্বোচ্চ ৫ MB হতে পারবে।' : 'Each file must be 5 MB or smaller.');
+                e.target.value = '';
+                return;
+              }
+              const next = { ...files, [slot.type]: file };
+              if (Object.values(next).filter(Boolean).length + otherFiles.length > 8) {
+                setError(locale === 'bn' ? 'সর্বোচ্চ ৮টি ডকুমেন্ট জমা দেওয়া যাবে।' : 'You can submit a maximum of 8 documents.');
+                e.target.value = '';
+                return;
+              }
+              setFiles(next);
+            }}
+            required={slot.required}
+          />
+          {files[slot.type] && (
+            <span role="status" aria-live="polite" className="block text-sm text-slate-600">
+              {locale === 'bn' ? 'নির্বাচিত ফাইল:' : 'Selected file:'} {files[slot.type]?.name}
+            </span>
+          )}
+        </label>
+      ))}
+      <label className="block">
+        {locale === 'bn' ? 'অন্যান্য সহায়ক ডকুমেন্ট (ঐচ্ছিক, সর্বোচ্চ ৮টি মোট)' : 'Other supporting documents (optional; maximum 8 documents total)'}
+        <input
+          type="file"
+          multiple
+          accept=".pdf,.jpg,.jpeg,.png,.webp"
+          onChange={(e) => {
+            const selected = Array.from(e.target.files ?? []);
+            const available = 8 - Object.values(files).filter(Boolean).length;
+            if (selected.some((file) => file.size > MAX_FILE_BYTES)) {
+              setOtherFiles([]);
+              setError(locale === 'bn' ? 'প্রতিটি ফাইল সর্বোচ্চ ৫ MB হতে পারবে।' : 'Each file must be 5 MB or smaller.');
+              e.target.value = '';
+              return;
+            }
+            if (selected.length > available) {
+              setError(locale === 'bn' ? 'সর্বোচ্চ ৮টি ডকুমেন্ট জমা দেওয়া যাবে।' : 'You can submit a maximum of 8 documents.');
+              e.target.value = '';
+              return;
+            }
+            setOtherFiles(selected);
+          }}
+        />
+        {otherFiles.length > 0 && <span>{otherFiles.map((file) => file.name).join(', ')}</span>}
+      </label>
       <button type="submit" disabled={loading}>
         {loading ? messages.common.loading : messages.common.submit}
       </button>

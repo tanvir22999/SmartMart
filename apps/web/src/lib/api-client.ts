@@ -27,10 +27,21 @@ let currentLocale: Locale = 'bn';
 
 export const tokenStore = {
   get: () => accessToken,
+  // SRS NFR-SEC: access tokens stay in memory and are never persisted in browser storage.
   set: (token: string | null) => {
     accessToken = token;
   },
 };
+
+// Remove the legacy localStorage token left by earlier client versions.
+if (typeof window !== 'undefined') {
+  try {
+    window.localStorage.removeItem('sm_access');
+    window.localStorage.removeItem('sm_refresh');
+  } catch {
+    // Storage may be unavailable in privacy-restricted browser contexts.
+  }
+}
 
 export const localeStore = {
   get: () => currentLocale,
@@ -45,24 +56,61 @@ interface RequestOptions extends Omit<RequestInit, 'body'> {
   skipAuthRefresh?: boolean;
 }
 
-const API_BASE =
-  (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_API_URL) ||
-  'http://localhost:3001';
+// Browser requests use the same-origin Next.js proxy by default. A direct API
+// origin remains available for deployments that intentionally opt out of it.
+const configuredApiBase =
+  (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_API_URL?.trim()) ||
+  '/api/v1';
+const normalizedApiBase = configuredApiBase.replace(/\/+$/, '');
+const API_BASE = normalizedApiBase.endsWith('/api/v1')
+  ? normalizedApiBase
+  : normalizedApiBase + '/api/v1';
+const browserOrigin =
+  typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+export const API_ORIGIN = new URL(API_BASE, browserOrigin).origin;
 
-async function refreshAccessToken(): Promise<boolean> {
-  const response = await fetch(`${API_BASE}/auth/refresh`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Accept-Language': currentLocale },
-  });
-  if (!response.ok) {
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function performRefresh(): Promise<boolean> {
+  try {
+    const response = await fetch(`${API_BASE}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Accept-Language': currentLocale },
+    });
+    if (!response.ok) {
+      tokenStore.set(null);
+      return false;
+    }
+    const data = await response.json().catch(() => null);
+    const nextToken = data?.data?.accessToken ?? data?.accessToken ?? null;
+    tokenStore.set(nextToken);
+    return Boolean(nextToken);
+  } catch {
     tokenStore.set(null);
     return false;
   }
-  const data = await response.json().catch(() => null);
-  const nextToken = data?.data?.accessToken ?? data?.accessToken ?? null;
-  tokenStore.set(nextToken);
-  return Boolean(nextToken);
+}
+
+/**
+ * Coordinate refreshes across tabs with the browser Web Locks API. Each tab
+ * refreshes after acquiring the lock, using the latest shared HttpOnly cookie;
+ * access tokens never need to be persisted or copied between tabs.
+ */
+function refreshAccessToken(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+        return navigator.locks.request('smartmart-auth-refresh', () => performRefresh());
+      }
+      return performRefresh();
+    })();
+  }
+
+  const pending = refreshInFlight;
+  return pending.finally(() => {
+    if (refreshInFlight === pending) refreshInFlight = null;
+  });
 }
 
 export async function apiRequest<T>(
@@ -80,14 +128,17 @@ export async function apiRequest<T>(
     if (idempotencyKey) {
       h.set('Idempotency-Key', idempotencyKey);
     }
-    if (body !== undefined && !(body instanceof FormData) && !h.has('Content-Type')) {
+    if (body instanceof Blob) {
+      // Raw file upload: send the file's own type, not JSON.
+      h.set('Content-Type', body.type || 'application/octet-stream');
+    } else if (body !== undefined && !(body instanceof FormData) && !h.has('Content-Type')) {
       h.set('Content-Type', 'application/json');
     }
     return h;
   };
 
   const serializedBody =
-    body === undefined || body instanceof FormData
+    body === undefined || body instanceof FormData || body instanceof Blob
       ? (body as BodyInit | undefined)
       : JSON.stringify(body);
 
@@ -116,7 +167,9 @@ export async function apiRequest<T>(
     const errObj = json?.error ?? json ?? {};
     throw new ApiError(response.status, {
       code: errObj.code,
-      message: errObj.message || `Request failed (${response.status})`,
+      message:
+        (Array.isArray(errObj.message) ? errObj.message.join(', ') : errObj.message) ||
+        `Request failed (${response.status})`,
       details: errObj.details,
       requestId: json?.requestId ?? response.headers.get('x-request-id') ?? undefined,
     });

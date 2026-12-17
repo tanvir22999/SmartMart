@@ -8,22 +8,32 @@ import { AdminModule } from './admin/admin.module.js';
 import { SellerModule } from './seller/seller.module.js';
 import { CategoriesModule } from './categories/categories.module.js';
 import { UploadsModule } from './uploads/uploads.module.js';
+import { CatalogueModule } from './catalogue/catalogue.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
+const observeConfigured = Boolean(
+  process.env.OBSERVE_APP_KEY && process.env.OBSERVE_APP_SECRET,
+);
+
 @Module({
   imports: [
-    ObserveModule.forRoot({
-      appKey: process.env.OBSERVE_APP_KEY ?? 'YOUR_APP_KEY',
-      appSecret: process.env.OBSERVE_APP_SECRET ?? 'YOUR_APP_SECRET',
-      serviceId: 'api',
-    }),
+    ...(observeConfigured
+      ? [
+          ObserveModule.forRoot({
+            appKey: process.env.OBSERVE_APP_KEY!,
+            appSecret: process.env.OBSERVE_APP_SECRET!,
+            serviceId: 'api',
+          }),
+        ]
+      : []),
     PrismaModule,
     AuthModule,
     AdminModule,
     CategoriesModule,
     SellerModule,
     UploadsModule,
+    CatalogueModule,
   ],
   controllers: [AppController],
   providers: [AppService],

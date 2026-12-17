@@ -78,17 +78,18 @@ export class SellerService {
       throw new BadRequestException('Choose an available business category.');
     }
 
-    // Duplicate names are allowed but flagged for administrator review.
-    const sameName = await this.prisma.sellerProfile.count({
-      where: {
-        businessName: { equals: dto.businessName, mode: 'insensitive' },
-      },
-    });
-
     const phone = normalizePhone(dto.businessPhone);
 
     try {
       await this.prisma.$transaction(async (tx) => {
+        // Serialize equal names so concurrent registrations cannot both bypass review.
+        await tx.$queryRaw`SELECT 1 AS locked WHERE pg_advisory_xact_lock(hashtextextended(lower(${dto.businessName}), 0)) IS NOT NULL`;
+        const sameName = await tx.sellerProfile.count({
+          where: {
+            businessName: { equals: dto.businessName, mode: 'insensitive' },
+          },
+        });
+
         await tx.sellerProfile.create({
           data: {
             userId,
