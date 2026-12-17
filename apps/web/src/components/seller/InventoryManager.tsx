@@ -1,0 +1,292 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ApiError } from '../../lib/api-client';
+import {
+  adjustSellerStock,
+  getSellerStockMovements,
+  listSellerInventory,
+  writeOffSellerStock,
+  type SellerInventoryItem,
+  type StockAdjustmentKind,
+  type StockMovement,
+} from '../../lib/inventory';
+import { CatalogueShell, StatePanel, useTr } from '../catalogue/CatalogueShell';
+import { useLocale } from '../i18n/LocaleProvider';
+
+function messageFor(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return 'Please sign in again to manage inventory.';
+    if (error.status === 403) return 'A verified business account is required to manage inventory.';
+    return error.message;
+  }
+  return 'Something went wrong. Please try again.';
+}
+
+function statusClass(status: SellerInventoryItem['stockStatus']) {
+  if (status === 'OUT_OF_STOCK') return 'bg-rose-50 text-rose-700';
+  if (status === 'LOW_STOCK') return 'bg-amber-50 text-amber-800';
+  return 'bg-emerald-50 text-emerald-700';
+}
+
+function InventoryContent() {
+  const tr = useTr();
+  const { locale } = useLocale();
+  const [items, setItems] = useState<SellerInventoryItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [historyFor, setHistoryFor] = useState<string | null>(null);
+  const [history, setHistory] = useState<StockMovement[] | null>(null);
+  const [movement, setMovement] = useState<StockAdjustmentKind>('PURCHASE');
+  const [delta, setDelta] = useState('1');
+  const [adjustReason, setAdjustReason] = useState('');
+  const [writeOffQuantity, setWriteOffQuantity] = useState('1');
+  const [writeOffReason, setWriteOffReason] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const response = await listSellerInventory();
+      setItems(response.items);
+      setError(null);
+    } catch (e) {
+      setError(messageFor(e));
+      setItems([]);
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const selectedItem = useMemo(
+    () => items?.find((item) => item.id === selected) ?? null,
+    [items, selected],
+  );
+
+  const runAdjustment = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedItem) return;
+    const quantityDelta = Number(delta);
+    if (!Number.isFinite(quantityDelta) || quantityDelta === 0) {
+      setNotice(tr('Enter a non-zero quantity change.', 'শূন্য ছাড়া পরিমাণ পরিবর্তন লিখুন।'));
+      return;
+    }
+    if (!adjustReason.trim()) {
+      setNotice(tr('Add a reason for this stock change.', 'স্টক পরিবর্তনের কারণ লিখুন।'));
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      await adjustSellerStock({
+        listingId: selectedItem.listingId,
+        branchId: selectedItem.branchId,
+        movement,
+        quantityDelta,
+        reason: adjustReason.trim(),
+      });
+      setNotice(tr('Stock updated successfully.', 'স্টক সফলভাবে আপডেট হয়েছে।'));
+      setAdjustReason('');
+      await load();
+    } catch (e) {
+      setNotice(messageFor(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runWriteOff = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedItem) return;
+    const quantity = Number(writeOffQuantity);
+    if (!Number.isFinite(quantity) || quantity <= 0 || !writeOffReason.trim()) {
+      setNotice(tr('Enter a positive quantity and a reason.', 'সঠিক পরিমাণ ও কারণ লিখুন।'));
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      await writeOffSellerStock({
+        listingId: selectedItem.listingId,
+        branchId: selectedItem.branchId,
+        quantity,
+        reason: writeOffReason.trim(),
+      });
+      setNotice(tr('Write-off recorded. Stock has been reduced.', 'ক্ষতির হিসাব সংরক্ষিত হয়েছে এবং স্টক কমেছে।'));
+      setWriteOffReason('');
+      await load();
+    } catch (e) {
+      setNotice(messageFor(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const showHistory = async (item: SellerInventoryItem) => {
+    setHistoryFor(item.id);
+    setHistory(null);
+    try {
+      const result = await getSellerStockMovements(item.id);
+      setHistory(result.items);
+    } catch (e) {
+      setNotice(messageFor(e));
+      setHistory([]);
+    }
+  };
+
+  const number = (value: number) => new Intl.NumberFormat(locale === 'bn' ? 'bn-BD' : 'en-BD', {
+    maximumFractionDigits: 3,
+  }).format(value);
+  const input = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100';
+  const button = 'rounded-xl px-3 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50';
+
+  if (items === null) return <StatePanel kind="loading">{tr('Loading inventory…', 'ইনভেন্টরি লোড হচ্ছে…')}</StatePanel>;
+
+  const low = items.filter((item) => item.stockStatus === 'LOW_STOCK').length;
+  const out = items.filter((item) => item.stockStatus === 'OUT_OF_STOCK').length;
+  const available = items.reduce((sum, item) => sum + item.available, 0);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-700">{tr('Seller workspace', 'বিক্রেতা ড্যাশবোর্ড')}</p>
+          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-[#102b52] sm:text-3xl">{tr('Inventory', 'ইনভেন্টরি')}</h1>
+          <p className="mt-1 text-sm text-slate-500">{tr('Track branch stock, record adjustments and review every movement.', 'শাখাভিত্তিক স্টক, পরিমাণ পরিবর্তন এবং প্রতিটি স্টক হিসাব দেখুন।')}</p>
+        </div>
+        <button type="button" onClick={() => void load()} className={`${button} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}>
+          {tr('Refresh', 'রিফ্রেশ')}
+        </button>
+      </div>
+
+      {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
+      {notice && <div role="status" className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-900">{notice}</div>}
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl border border-slate-100 bg-white p-4">
+          <p className="text-sm text-slate-500">{tr('Available units', 'মজুত আছে')}</p>
+          <p className="mt-1 text-2xl font-extrabold text-[#102b52]">{number(available)}</p>
+        </div>
+        <div className="rounded-2xl border border-amber-100 bg-white p-4">
+          <p className="text-sm text-slate-500">{tr('Low stock', 'কম স্টক')}</p>
+          <p className="mt-1 text-2xl font-extrabold text-amber-700">{number(low)}</p>
+          <p className="text-xs text-slate-400">{tr('Threshold: 5 available units', 'সীমা: ৫টি ব্যবহারযোগ্য পণ্য')}</p>
+        </div>
+        <div className="rounded-2xl border border-rose-100 bg-white p-4">
+          <p className="text-sm text-slate-500">{tr('Out of stock', 'স্টক শেষ')}</p>
+          <p className="mt-1 text-2xl font-extrabold text-rose-700">{number(out)}</p>
+        </div>
+      </div>
+
+      {items.length === 0 ? (
+        <StatePanel kind="empty">
+          {tr('No inventory records yet. Add opening stock when creating a listing, or use the stock tools after a listing has been created.', 'এখনো কোনো ইনভেন্টরি নেই। তালিকা তৈরির সময় প্রারম্ভিক স্টক যোগ করুন।')}
+          <div className="mt-3"><a href="/seller/listings" className="font-semibold text-blue-700 underline">{tr('Manage listings', 'পণ্যের তালিকা পরিচালনা')}</a></div>
+        </StatePanel>
+      ) : (
+        <div className="space-y-3">
+          {items.map((item) => {
+            const productName = locale === 'bn'
+              ? item.listing.variant.product.nameBn || item.listing.variant.product.nameEn
+              : item.listing.variant.product.nameEn;
+            return (
+              <article key={item.id} className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm shadow-slate-100/70">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="truncate font-bold text-[#102b52]">{item.listing.title || productName}</h2>
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusClass(item.stockStatus)}`}>
+                        {item.stockStatus === 'AVAILABLE' ? tr('Available', 'মজুত আছে') : item.stockStatus === 'LOW_STOCK' ? tr('Low stock', 'কম স্টক') : tr('Out of stock', 'স্টক শেষ')}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">SKU {item.listing.sku} · {item.branch.name} · {item.branch.area}, {item.branch.district}</p>
+                  </div>
+                  <p className="text-sm font-bold text-[#102b52]">৳{number(item.listing.salePrice ?? item.listing.regularPrice)}</p>
+                </div>
+                <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 text-center">
+                  <div><p className="text-xs text-slate-500">{tr('On hand', 'মোট')}</p><p className="mt-1 font-bold">{number(item.onHand)}</p></div>
+                  <div><p className="text-xs text-slate-500">{tr('Reserved', 'সংরক্ষিত')}</p><p className="mt-1 font-bold">{number(item.reserved)}</p></div>
+                  <div><p className="text-xs text-slate-500">{tr('Available', 'ব্যবহারযোগ্য')}</p><p className="mt-1 font-bold">{number(item.available)}</p></div>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => { setSelected(selected === item.id ? null : item.id); setHistoryFor(null); setNotice(null); }} className={`${button} bg-[#102b52] text-white hover:bg-[#183d70]`}>
+                    {selected === item.id ? tr('Close stock tools', 'স্টক টুল বন্ধ') : tr('Adjust stock', 'স্টক পরিবর্তন')}
+                  </button>
+                  <button type="button" onClick={() => void showHistory(item)} className={`${button} border border-slate-200 text-slate-700 hover:bg-slate-50`}>
+                    {tr('Movement history', 'স্টক ইতিহাস')}
+                  </button>
+                </div>
+
+                {selected === item.id && (
+                  <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 lg:grid-cols-2">
+                    <form onSubmit={runAdjustment} className="space-y-3">
+                      <h3 className="font-bold text-[#102b52]">{tr('Add or adjust quantity', 'স্টক যোগ বা সংশোধন')}</h3>
+                      <label className="block"><span className="mb-1 block text-xs font-semibold text-slate-600">{tr('Movement type', 'পরিবর্তনের ধরন')}</span>
+                        <select value={movement} onChange={(e) => setMovement(e.target.value as StockAdjustmentKind)} className={input}>
+                          <option value="PURCHASE">{tr('New purchase / restock', 'নতুন ক্রয় / স্টক যোগ')}</option>
+                          <option value="RETURN">{tr('Customer return', 'গ্রাহকের ফেরত')}</option>
+                          <option value="COUNT_CORRECTION">{tr('Physical count correction (+ or −)', 'হাতে গোনা স্টক সংশোধন (+ বা −)')}</option>
+                        </select>
+                      </label>
+                      <label className="block"><span className="mb-1 block text-xs font-semibold text-slate-600">{tr('Quantity change', 'পরিমাণ পরিবর্তন')}</span>
+                        <input aria-label={tr('Quantity change', 'পরিমাণ পরিবর্তন')} type="number" step="0.001" value={delta} onChange={(e) => setDelta(e.target.value)} className={input} />
+                      </label>
+                      <label className="block"><span className="mb-1 block text-xs font-semibold text-slate-600">{tr('Reason', 'কারণ')}</span>
+                        <input value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} maxLength={200} required className={input} placeholder={tr('e.g. Supplier invoice or stock count', 'যেমন: সরবরাহকারীর চালান বা স্টক গণনা')} />
+                      </label>
+                      <button disabled={busy} className={`${button} bg-blue-700 text-white hover:bg-blue-800`}>{tr('Save adjustment', 'পরিবর্তন সংরক্ষণ')}</button>
+                    </form>
+
+                    <form onSubmit={runWriteOff} className="space-y-3">
+                      <h3 className="font-bold text-[#102b52]">{tr('Write off damaged or expired stock', 'নষ্ট বা মেয়াদোত্তীর্ণ স্টক বাদ দিন')}</h3>
+                      <label className="block"><span className="mb-1 block text-xs font-semibold text-slate-600">{tr('Quantity to remove', 'বাদ দেওয়ার পরিমাণ')}</span>
+                        <input aria-label={tr('Quantity to remove', 'বাদ দেওয়ার পরিমাণ')} type="number" min="0.001" step="0.001" value={writeOffQuantity} onChange={(e) => setWriteOffQuantity(e.target.value)} className={input} />
+                      </label>
+                      <label className="block"><span className="mb-1 block text-xs font-semibold text-slate-600">{tr('Reason', 'কারণ')}</span>
+                        <input value={writeOffReason} onChange={(e) => setWriteOffReason(e.target.value)} maxLength={200} required className={input} placeholder={tr('e.g. Damaged, expired or lost', 'যেমন: নষ্ট, মেয়াদ শেষ বা হারিয়ে গেছে')} />
+                      </label>
+                      <p className="text-xs text-slate-500">{tr('Reserved stock cannot be written off.', 'সংরক্ষিত স্টক বাদ দেওয়া যাবে না।')}</p>
+                      <button disabled={busy} className={`${button} border border-rose-200 text-rose-700 hover:bg-rose-50`}>{tr('Confirm write-off', 'স্টক বাদ নিশ্চিত করুন')}</button>
+                    </form>
+                  </div>
+                )}
+
+                {historyFor === item.id && (
+                  <div className="mt-4 border-t border-slate-100 pt-4">
+                    <h3 className="font-bold text-[#102b52]">{tr('Stock movement history', 'স্টক পরিবর্তনের ইতিহাস')}</h3>
+                    {history === null ? <p className="py-4 text-sm text-slate-500">{tr('Loading history…', 'ইতিহাস লোড হচ্ছে…')}</p> : history.length === 0 ? (
+                      <p className="py-4 text-sm text-slate-500">{tr('No stock movements yet.', 'এখনো কোনো স্টক পরিবর্তন নেই।')}</p>
+                    ) : (
+                      <ol className="mt-3 divide-y divide-slate-100">
+                        {history.map((entry) => (
+                          <li key={entry.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                            <div>
+                              <p className="font-semibold text-slate-800">{entry.type.replace('_', ' ')}</p>
+                              <p className="text-xs text-slate-500">{entry.reason || tr('No reason supplied', 'কারণ দেওয়া হয়নি')} · {new Date(entry.createdAt).toLocaleString(locale === 'bn' ? 'bn-BD' : 'en-BD')}</p>
+                            </div>
+                            <div className="text-right">
+                              <p className={entry.onHandDelta < 0 ? 'font-bold text-rose-700' : 'font-bold text-emerald-700'}>{entry.onHandDelta > 0 ? '+' : ''}{number(entry.onHandDelta)}</p>
+                              <p className="text-xs text-slate-500">{number(entry.onHandBefore)} → {number(entry.onHandAfter)}</p>
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function InventoryManager() {
+  return (
+    <CatalogueShell>
+      <InventoryContent />
+    </CatalogueShell>
+  );
+}
