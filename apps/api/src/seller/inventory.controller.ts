@@ -4,8 +4,8 @@ import {
   Get,
   Param,
   ParseUUIDPipe,
-  Post,
   Patch,
+  Post,
   Query,
   Req,
   UseGuards,
@@ -18,8 +18,8 @@ import {
   AdjustStockDto,
   InventoryQueryDto,
   StockMovementQueryDto,
-  WriteOffStockDto,
   UpdateLowStockThresholdDto,
+  WriteOffStockDto,
 } from './dto/inventory.dto.js';
 import { InventoryService } from './inventory.service.js';
 
