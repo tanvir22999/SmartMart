@@ -22,6 +22,13 @@ const MAX_PENDING_UPLOADS = 20;
 const UNATTACHED_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 
+type VerificationFileLinkPayload = {
+  fid: string;
+  adminId: string;
+  documentId: string;
+  type: 'verification-document';
+};
+
 @Injectable()
 export class UploadsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(UploadsService.name);
@@ -218,28 +225,63 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** The caller must authorise access to the file before asking for a link. */
-  async createLink(fileId: string) {
+  async createLink(fileId: string, adminId: string, documentId: string) {
     const token = await this.jwt.signAsync(
-      { fid: fileId },
+      { fid: fileId, adminId, documentId, type: 'verification-document' },
       { secret: this.secret(), expiresIn: LINK_SECONDS },
     );
     return { url: `/api/v1/files/${token}`, expiresInSeconds: LINK_SECONDS };
   }
 
-  async readByLink(token: string) {
-    let fileId: string;
+  async readByLink(token: string, ipAddress?: string) {
+    let payload: VerificationFileLinkPayload;
     try {
-      ({ fid: fileId } = await this.jwt.verifyAsync<{ fid: string }>(token, {
+      payload = await this.jwt.verifyAsync<VerificationFileLinkPayload>(token, {
         secret: this.secret(),
-      }));
+      });
     } catch {
       throw new NotFoundException('This link is invalid or has expired.');
     }
 
-    const file = await this.prisma.storedFile.findFirst({
-      where: { id: fileId, status: 'UPLOADED', document: { isNot: null } },
+    if (
+      payload.type !== 'verification-document' ||
+      typeof payload.fid !== 'string' ||
+      typeof payload.adminId !== 'string' ||
+      typeof payload.documentId !== 'string'
+    ) {
+      throw new NotFoundException('This link is invalid or has expired.');
+    }
+
+    const [file, document, admin] = await Promise.all([
+      this.prisma.storedFile.findFirst({
+        where: { id: payload.fid, status: 'UPLOADED', document: { isNot: null } },
+      }),
+      this.prisma.verificationDocument.findFirst({
+        where: { id: payload.documentId, fileId: payload.fid },
+        select: { id: true },
+      }),
+      this.prisma.user.findFirst({
+        where: {
+          id: payload.adminId,
+          status: 'ACTIVE',
+          roles: { some: { role: 'ADMIN' } },
+        },
+        select: { id: true },
+      }),
+    ]);
+    if (!file || !document || !admin) {
+      throw new NotFoundException('File not found.');
+    }
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: admin.id,
+        action: 'VERIFICATION_DOCUMENT_VIEW',
+        entityType: 'VerificationDocument',
+        entityId: document.id,
+        ipAddress,
+      },
     });
-    if (!file) throw new NotFoundException('File not found.');
 
     return { mime: file.mime, data: await this.storage.get(file.objectKey) };
   }
