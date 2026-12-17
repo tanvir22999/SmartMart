@@ -60,6 +60,25 @@ describe('SmartMart Onboarding & Verification UI Flows', () => {
     expect((init?.headers as Headers).get('Accept-Language')).toBe('bn');
   });
 
+  it('warns when registration OTP delivery is unavailable', async () => {
+    fetchMock.mockResolvedValueOnce(mockJsonResponse({
+      userId: 'u-102',
+      emailDeliveryStatus: 'FAILED',
+      phoneDeliveryStatus: 'NOT_CONFIGURED',
+    }));
+
+    render(<RegisterForm locale="en" messages={enMessages} />);
+    fireEvent.change(screen.getByPlaceholderText(enMessages.auth.name), { target: { value: 'Test User' } });
+    fireEvent.change(screen.getByPlaceholderText(enMessages.auth.email), { target: { value: 'test@example.com' } });
+    fireEvent.change(screen.getByPlaceholderText(enMessages.auth.phone), { target: { value: '+8801711000001' } });
+    fireEvent.change(screen.getByPlaceholderText(enMessages.auth.password), { target: { value: 'SecretPass123' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: enMessages.common.submit }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Email OTP could not be delivered');
+    expect(screen.getByRole('alert')).toHaveTextContent('Phone OTP SMS delivery is not configured');
+  });
+
   it('stores access token on login', async () => {
     fetchMock.mockResolvedValueOnce(mockJsonResponse({ accessToken: 'tok-abc' }));
 
