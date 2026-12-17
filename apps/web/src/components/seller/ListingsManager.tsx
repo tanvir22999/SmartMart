@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ApiError, type Locale } from '../../lib/api-client';
 import {
-  CatalogCandidate, CategoryNode, Condition, MyBranch, MyListing, archiveListing, createListing, flattenCategories,
+  CatalogCandidate, CategoryAttribute, CategoryNode, Condition, MyBranch, MyListing, archiveListing, createListing, flattenCategories,
   getCategories, getMyBranches, listMyListings, matchCatalog, setListingActive, updateListingPrice,
 } from '../../lib/catalogue';
 import { CatalogueShell, StatePanel, formatPrice, useTr } from '../catalogue/CatalogueShell';
@@ -20,6 +20,37 @@ function errorText(e: unknown, fallback: string) {
   return fallback;
 }
 
+function findCategory(nodes: CategoryNode[], id: string): CategoryNode | undefined {
+  for (const node of nodes) {
+    if (node.id === id) return node;
+    const nested = findCategory(node.children, id);
+    if (nested) return nested;
+  }
+  return undefined;
+}
+
+function buildAttributeValues(
+  definitions: CategoryAttribute[],
+  values: Record<string, string>,
+  variant: boolean,
+): Record<string, string | number | boolean> {
+  const result: Record<string, string | number | boolean> = {};
+  for (const definition of definitions) {
+    if (definition.isVariant !== variant) continue;
+    const raw = values[definition.key];
+    if (raw === undefined || raw.trim() === '') continue;
+    if (definition.dataType === 'NUMBER') {
+      const number = Number(raw);
+      if (Number.isFinite(number)) result[definition.key] = number;
+    } else if (definition.dataType === 'BOOLEAN') {
+      result[definition.key] = raw === 'true';
+    } else {
+      result[definition.key] = raw.trim();
+    }
+  }
+  return result;
+}
+
 function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (message: string) => void }) {
   const tr = useTr();
   const { locale } = useLocale();
@@ -30,6 +61,8 @@ function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (messa
   const [nameBn, setNameBn] = useState('');
   const [categories, setCategories] = useState<CategoryNode[]>([]);
   const [categoryId, setCategoryId] = useState('');
+  const [productAttributeValues, setProductAttributeValues] = useState<Record<string, string>>({});
+  const [variantAttributeValues, setVariantAttributeValues] = useState<Record<string, string>>({});
   const [condition, setCondition] = useState<Condition>('NEW');
   const [price, setPrice] = useState('');
   const [sale, setSale] = useState('');
@@ -40,6 +73,8 @@ function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (messa
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => { getCategories(locale).then(setCategories).catch(() => undefined); }, [locale]);
+  const selectedCategory = findCategory(categories, categoryId);
+  const categoryAttributes = selectedCategory?.attributes ?? [];
 
   const search = async () => {
     setError(null);
@@ -58,10 +93,41 @@ function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (messa
     if (!(regularPrice > 0)) return setError(tr('Enter a price above 0.', '০-এর বেশি দাম দিন।'));
     if (!proposeNew && !variantId) return setError(tr('Choose a catalogue product or propose a new one.', 'ক্যাটালগের পণ্য বাছুন বা নতুন প্রস্তাব করুন।'));
     if (proposeNew && (!name.trim() || !categoryId)) return setError(tr('Product name and category are required.', 'পণ্যের নাম ও ক্যাটাগরি আবশ্যক।'));
+    if (proposeNew) {
+      const missing = categoryAttributes.filter((definition) => {
+        if (!definition.isRequired) return false;
+        const values = definition.isVariant ? variantAttributeValues : productAttributeValues;
+        return !values[definition.key]?.trim();
+      });
+      if (missing.length) {
+        return setError(tr(
+          `Complete required attributes: ${missing.map((item) => item.labelEn).join(', ')}.`,
+          `আবশ্যক বৈশিষ্ট্য পূরণ করুন: ${missing.map((item) => item.labelBn).join(', ')}।`,
+        ));
+      }
+      const invalidNumbers = categoryAttributes.filter((definition) => {
+        const values = definition.isVariant ? variantAttributeValues : productAttributeValues;
+        const raw = values[definition.key];
+        return definition.dataType === 'NUMBER' && raw !== undefined && raw.trim() !== '' && !Number.isFinite(Number(raw));
+      });
+      if (invalidNumbers.length) return setError(tr('Enter valid numbers for numeric attributes.', 'সংখ্যাসূচক বৈশিষ্ট্যে সঠিক সংখ্যা দিন।'));
+    }
     setBusy(true);
     try {
       const result = await createListing({
-        ...(proposeNew ? { newProduct: { nameEn: name.trim(), nameBn: nameBn.trim() || undefined, categoryId } } : { variantId }),
+        ...(proposeNew ? {
+          newProduct: {
+            nameEn: name.trim(),
+            nameBn: nameBn.trim() || undefined,
+            categoryId,
+            ...(Object.keys(buildAttributeValues(categoryAttributes, productAttributeValues, false)).length
+              ? { attributes: buildAttributeValues(categoryAttributes, productAttributeValues, false) }
+              : {}),
+            ...(Object.keys(buildAttributeValues(categoryAttributes, variantAttributeValues, true)).length
+              ? { variantAttributes: buildAttributeValues(categoryAttributes, variantAttributeValues, true) }
+              : {}),
+          },
+        } : { variantId }),
         condition,
         regularPrice,
         ...(sale ? { salePrice: Number(sale) } : {}),
@@ -109,10 +175,57 @@ function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (messa
           <label><span className="mb-1 block text-sm font-semibold">{tr('Name in Bangla (optional)', 'বাংলা নাম (ঐচ্ছিক)')}</span>
             <input value={nameBn} onChange={(e) => setNameBn(e.target.value)} className={input} /></label>
           <label><span className="mb-1 block text-sm font-semibold">{tr('Category', 'ক্যাটাগরি')}</span>
-            <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={input}>
+            <select value={categoryId} onChange={(e) => {
+              setCategoryId(e.target.value);
+              setProductAttributeValues({});
+              setVariantAttributeValues({});
+            }} className={input}>
               <option value="">—</option>
               {flattenCategories(categories).map((c) => <option key={c.id} value={c.id}>{`${'— '.repeat(c.depth)}${c.name}`}</option>)}
             </select></label>
+        </div>
+      )}
+
+      {proposeNew && categoryAttributes.length > 0 && (
+        <div className="space-y-3 rounded-xl border border-slate-200 p-3">
+          {([false, true] as const).map((isVariant) => {
+            const definitions = categoryAttributes.filter((definition) => definition.isVariant === isVariant);
+            if (definitions.length === 0) return null;
+            const values = isVariant ? variantAttributeValues : productAttributeValues;
+            const setValues = isVariant ? setVariantAttributeValues : setProductAttributeValues;
+            return (
+              <fieldset key={String(isVariant)} className="grid gap-3 sm:grid-cols-2">
+                <legend className="mb-2 text-sm font-bold text-[#102b52]">
+                  {isVariant ? tr('Variant attributes', 'ভ্যারিয়েন্টের বৈশিষ্ট্য') : tr('Product attributes', 'পণ্যের বৈশিষ্ট্য')}
+                </legend>
+                {definitions.map((definition) => {
+                  const label = locale === 'bn' ? definition.labelBn : definition.labelEn;
+                  const fieldLabel = `${label}${definition.unit ? ` (${definition.unit})` : ''}${definition.isRequired ? ' *' : ''}`;
+                  return (
+                    <label key={definition.key}>
+                      <span className="mb-1 block text-sm font-semibold">{fieldLabel}</span>
+                      {definition.dataType === 'BOOLEAN' ? (
+                        <select aria-label={label} value={values[definition.key] ?? ''} onChange={(event) => setValues((current) => ({ ...current, [definition.key]: event.target.value }))} className={input}>
+                          <option value="">—</option>
+                          <option value="true">{tr('Yes', 'হ্যাঁ')}</option>
+                          <option value="false">{tr('No', 'না')}</option>
+                        </select>
+                      ) : (
+                        <input
+                          aria-label={label}
+                          type={definition.dataType === 'NUMBER' ? 'number' : 'text'}
+                          step={definition.dataType === 'NUMBER' ? 'any' : undefined}
+                          value={values[definition.key] ?? ''}
+                          onChange={(event) => setValues((current) => ({ ...current, [definition.key]: event.target.value }))}
+                          className={input}
+                        />
+                      )}
+                    </label>
+                  );
+                })}
+              </fieldset>
+            );
+          })}
         </div>
       )}
 
