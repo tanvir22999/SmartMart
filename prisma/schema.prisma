@@ -535,6 +535,7 @@ model InventoryReservation {
   @@index([customerId, createdAt])
 }
 
+// Append-only: a database trigger rejects UPDATE or DELETE of single rows.
 model StockMovement {
   id            String            @id @default(uuid()) @db.Uuid
   inventoryId   String            @db.Uuid
