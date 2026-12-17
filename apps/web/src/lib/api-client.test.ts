@@ -69,5 +69,5 @@ describe('apiRequest token refresh coordination', () => {
     expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/auth/refresh'))).toHaveLength(1);
     expect(tokenStore.get()).toBe('new-access-token');
     expect(window.localStorage.getItem('sm_access')).toBeNull();
-  });;
+  });
 });
