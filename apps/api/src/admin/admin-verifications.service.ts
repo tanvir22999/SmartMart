@@ -84,14 +84,14 @@ export class AdminVerificationsService {
     await this.prisma.auditLog.create({
       data: {
         actorId: adminId,
-        action: 'VERIFICATION_DOCUMENT_VIEW',
+        action: 'VERIFICATION_DOCUMENT_LINK_ISSUED',
         entityType: 'VerificationDocument',
         entityId: document.id,
         ipAddress,
       },
     });
 
-    return this.uploads.createLink(document.fileId);
+    return this.uploads.createLink(document.fileId, adminId, document.id);
   }
 
   async decide(
