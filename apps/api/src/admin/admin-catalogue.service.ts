@@ -31,75 +31,93 @@ export class AdminCatalogueService {
   }
 
   async createCategory(adminId: string, dto: CreateCategoryDto, ip?: string) {
-    let depth = 1;
-    if (dto.parentId) {
-      let cursor: string | null = dto.parentId;
-      depth = 0;
-      while (cursor) {
-        const node: { parentId: string | null; isActive: boolean; isRestricted: boolean } | null = await this.prisma.category.findUnique({ where: { id: cursor }, select: { parentId: true, isActive: true, isRestricted: true } });
-        if (!node) throw new BadRequestException('Parent category not found.');
-        if (!node.isActive || node.isRestricted) {
-          throw new BadRequestException('Parent category is inactive or restricted.');
-        }
-        depth += 1;
-        cursor = node.parentId;
-      }
-      depth += 1;
-    }
-    if (depth > MAX_DEPTH) throw new BadRequestException(`Categories can be at most ${MAX_DEPTH} levels deep.`);
     try {
       return await this.prisma.$transaction(async (tx) => {
+        let depth = 1;
+        let cursor: string | null = dto.parentId ?? null;
+        while (cursor) {
+          const node = await tx.category.findUnique({
+            where: { id: cursor },
+            select: { parentId: true, isActive: true, isRestricted: true },
+          });
+          if (!node) throw new BadRequestException('Parent category not found.');
+          if (!node.isActive || node.isRestricted) {
+            throw new BadRequestException('Parent category is inactive or restricted.');
+          }
+          depth += 1;
+          if (depth > MAX_DEPTH) {
+            throw new BadRequestException(`Categories can be at most ${MAX_DEPTH} levels deep.`);
+          }
+          cursor = node.parentId;
+        }
+
         const category = await tx.category.create({ data: dto });
         await this.audit(tx, adminId, 'CATEGORY_CREATE', 'Category', category.id, undefined, { slug: category.slug }, ip);
         return category;
-      });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     } catch (e) {
-      if ((e as { code?: string }).code === 'P2002') throw new ConflictException('This slug is already used.');
+      const code = (e as { code?: string }).code;
+      if (code === 'P2002') throw new ConflictException('This slug is already used.');
+      if (code === 'P2034') throw new ConflictException('The category hierarchy changed. Please retry.');
       throw e;
     }
   }
 
   async updateCategory(adminId: string, id: string, dto: UpdateCategoryDto, ip?: string) {
-    const before = await this.prisma.category.findUnique({ where: { id } });
-    if (!before) throw new NotFoundException('Category not found.');
-    if (dto.isActive === false || dto.isRestricted === true) {
-      const children = await this.prisma.category.count({ where: { parentId: id } });
-      if (children > 0) {
-        throw new ConflictException('Deactivate or restrict child categories first.');
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const before = await tx.category.findUnique({ where: { id } });
+        if (!before) throw new NotFoundException('Category not found.');
+
+        if (dto.isActive === false || dto.isRestricted === true) {
+          const children = await tx.category.count({ where: { parentId: id } });
+          if (children > 0) {
+            throw new ConflictException('Deactivate or restrict child categories first.');
+          }
+        }
+
+        const after = await tx.category.update({ where: { id }, data: dto });
+        await this.audit(tx, adminId, 'CATEGORY_UPDATE', 'Category', id, before, after, ip);
+        return after;
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (e) {
+      if ((e as { code?: string }).code === 'P2034') {
+        throw new ConflictException('The category hierarchy changed. Please retry.');
       }
+      throw e;
     }
-    return this.prisma.$transaction(async (tx) => {
-      const after = await tx.category.update({ where: { id }, data: dto });
-      await this.audit(tx, adminId, 'CATEGORY_UPDATE', 'Category', id, before, after, ip);
-      return after;
-    });
   }
 
   /** Categories in use are deactivated rather than removed. */
   async removeCategory(adminId: string, id: string, ip?: string) {
-    const category = await this.prisma.category.findUnique({ where: { id }, select: { id: true, slug: true } });
-    if (!category) throw new NotFoundException('Category not found.');
-    const [products, children, sellers] = await Promise.all([
-      this.prisma.product.count({ where: { categoryId: id } }),
-      this.prisma.category.count({ where: { parentId: id } }),
-      this.prisma.sellerProfile.count({ where: { categoryId: id } }),
-    ]);
-    if (products + children + sellers > 0) {
-      throw new ConflictException('This category is in use. Deactivate it instead of deleting it.');
-    }
-    await this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
+      const category = await tx.category.findUnique({
+        where: { id },
+        select: { id: true, slug: true },
+      });
+      if (!category) throw new NotFoundException('Category not found.');
+
+      const [products, children, sellers] = await Promise.all([
+        tx.product.count({ where: { categoryId: id } }),
+        tx.category.count({ where: { parentId: id } }),
+        tx.sellerProfile.count({ where: { categoryId: id } }),
+      ]);
+      if (products + children + sellers > 0) {
+        throw new ConflictException('This category is in use. Deactivate it instead of deleting it.');
+      }
+
       await tx.category.delete({ where: { id } });
       await this.audit(tx, adminId, 'CATEGORY_DELETE', 'Category', id, { slug: category.slug }, undefined, ip);
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   async setAttributes(adminId: string, categoryId: string, dto: SetAttributesDto, ip?: string) {
-    if (!(await this.prisma.category.findUnique({ where: { id: categoryId }, select: { id: true } }))) {
-      throw new NotFoundException('Category not found.');
-    }
     const keys = dto.attributes.map((a) => a.key);
     if (new Set(keys).size !== keys.length) throw new BadRequestException('Attribute keys must be unique.');
     return this.prisma.$transaction(async (tx) => {
+      if (!(await tx.category.findUnique({ where: { id: categoryId }, select: { id: true } }))) {
+        throw new NotFoundException('Category not found.');
+      }
       const beforeRows = await tx.attribute.findMany({
         where: { categoryId },
         orderBy: { key: 'asc' },
@@ -131,7 +149,7 @@ export class AdminCatalogueService {
         ip,
       );
       return afterRows;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   products(status: 'PENDING' | 'ACTIVE' | 'REJECTED' = 'PENDING') {
