@@ -18,6 +18,7 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
     process.env.JWT_ACCESS_SECRET = 'e2e-access-secret-only';
     process.env.JWT_REFRESH_SECRET = 'e2e-refresh-secret-only';
     process.env.LOGIN_ATTEMPT_SECRET = 'e2e-login-attempt-secret-1234567890';
+    process.env.WEB_ORIGIN = 'http://localhost:3000';
 
     const { AppModule } = await import('../src/app.module.js');
     const { configureApp } = await import('../src/configure-app.js');
@@ -56,13 +57,20 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
     expect(login.body.accessToken).toBeDefined();
     const cookie = login.headers['set-cookie'][0];
     expect(cookie).toContain('HttpOnly');
-    expect(cookie).toContain('SameSite=Strict');
+    expect(cookie).toContain('SameSite=Lax');
     expect(cookie).toContain('Path=/api/v1/auth');
 
     const first = cookie.split(';')[0];
-    const refreshed = await http()
+    await http()
       .post('/api/v1/auth/refresh')
       .set('Cookie', first)
+      .set('Origin', 'https://attacker.example')
+      .send({})
+      .expect(403);
+
+    const refreshed = await http()
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', first).set('Origin', 'http://localhost:3000')
       .send({})
       .expect(200);
     expect(refreshed.body.refreshToken).toBeUndefined();
@@ -71,25 +79,25 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
     expect(second).not.toBe(first);
     await http()
       .post('/api/v1/auth/refresh')
-      .set('Cookie', first)
+      .set('Cookie', first).set('Origin', 'http://localhost:3000')
       .send({})
       .expect(401);
 
     // Reusing the old token must revoke the current token in the same session.
     await http()
       .post('/api/v1/auth/refresh')
-      .set('Cookie', second)
+      .set('Cookie', second).set('Origin', 'http://localhost:3000')
       .send({})
       .expect(401);
 
     await http()
       .post('/api/v1/auth/logout')
-      .set('Cookie', second)
+      .set('Cookie', second).set('Origin', 'http://localhost:3000')
       .send({})
       .expect(200);
     await http()
       .post('/api/v1/auth/refresh')
-      .set('Cookie', second)
+      .set('Cookie', second).set('Origin', 'http://localhost:3000')
       .send({})
       .expect(401);
     await http().post('/api/v1/auth/refresh').send({}).expect(401);
