@@ -298,6 +298,34 @@ describe('AuthService login security and email OTP', () => {
     });
   });
 
+  it('revokes only the user session represented by a valid refresh token on logout', async () => {
+    jwtService.verifyAsync.mockResolvedValue({
+      sub: 'user-123',
+      sid: 'session-123',
+      jti: 'refresh-token-id',
+      type: 'refresh',
+    });
+
+    await service.logout({ refreshToken: 'valid-refresh-token' });
+
+    expect(prisma.userSession.updateMany).toHaveBeenCalledWith({
+      where: { id: 'session-123', userId: 'user-123', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+  });
+
+  it('does not revoke a session for a non-refresh token payload on logout', async () => {
+    jwtService.verifyAsync.mockResolvedValue({
+      sub: 'user-123',
+      sid: 'session-123',
+      type: 'access',
+    });
+
+    await service.logout({ refreshToken: 'wrong-token-type' });
+
+    expect(prisma.userSession.updateMany).not.toHaveBeenCalled();
+  });
+
   it('should not count an unverified account as a wrong password', async () => {
     prisma.user.findFirst.mockResolvedValue({
       ...user,
