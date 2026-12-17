@@ -135,7 +135,7 @@ export class AuthService {
         },
       });
 
-      await this.emailOtpService.sendOtpEmail({
+      const emailSent = await this.emailOtpService.sendOtpEmail({
         to: email,
         name: user.name,
         otp: emailOtp,
@@ -153,6 +153,8 @@ export class AuthService {
 
       return {
         message: 'Registration successful. Please verify your email and phone.',
+        emailDeliveryStatus: emailSent ? 'SENT' : 'FAILED',
+        phoneDeliveryStatus: process.env.NODE_ENV === 'production' ? 'NOT_CONFIGURED' : 'DEV_LOG_ONLY',
         user,
       };
     } catch (error: unknown) {
@@ -253,13 +255,17 @@ export class AuthService {
       });
     });
 
+    let deliveryStatus: 'SENT' | 'FAILED' | 'NOT_CONFIGURED' | 'DEV_LOG_ONLY';
     if (purpose === 'EMAIL') {
-      await this.emailOtpService.sendOtpEmail({
+      const sent = await this.emailOtpService.sendOtpEmail({
         to: target,
         name: user.name,
         otp,
         expiresInMinutes: 5,
       });
+      deliveryStatus = sent ? 'SENT' : 'FAILED';
+    } else {
+      deliveryStatus = process.env.NODE_ENV === 'production' ? 'NOT_CONFIGURED' : 'DEV_LOG_ONLY';
     }
 
     if (process.env.NODE_ENV !== 'production') {
@@ -270,6 +276,7 @@ export class AuthService {
 
     return {
       message: `A new ${purpose === 'EMAIL' ? 'email' : 'phone'} verification OTP has been generated.`,
+      deliveryStatus,
       expiresInSeconds: 300,
       retryAfterSeconds: 60,
     };
