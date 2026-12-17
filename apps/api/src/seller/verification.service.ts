@@ -27,12 +27,14 @@ export class VerificationService {
       throw new BadRequestException('Each document needs its own file.');
     }
 
-    // Only the seller's own finished uploads that are not already evidence.
+    // Only the seller's own finished, unexpired uploads that are not evidence.
+    const now = new Date();
     const usable = await this.prisma.storedFile.count({
       where: {
         id: { in: fileIds },
         ownerUserId: userId,
         status: 'UPLOADED',
+        expiresAt: { gt: now },
         document: null,
       },
     });
@@ -55,6 +57,22 @@ export class VerificationService {
         throw new ConflictException(
           'Verification cannot be submitted in the current state.',
         );
+      }
+
+      // Clear expiry atomically before attaching evidence. Cleanup marks
+      // expired rows first, so an upload cannot be deleted during submission.
+      const attached = await tx.storedFile.updateMany({
+        where: {
+          id: { in: fileIds },
+          ownerUserId: userId,
+          status: 'UPLOADED',
+          expiresAt: { gt: now },
+          document: null,
+        },
+        data: { expiresAt: null },
+      });
+      if (attached.count !== fileIds.length) {
+        throw new BadRequestException('One or more files have expired or cannot be used.');
       }
 
       return tx.businessVerification.create({
