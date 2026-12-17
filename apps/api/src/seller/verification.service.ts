@@ -22,6 +22,13 @@ export class VerificationService {
       throw new BadRequestException(`Missing documents: ${missing.join(', ')}.`);
     }
 
+    const singleUseTypes = dto.documents
+      .filter((document) => document.type !== 'OTHER')
+      .map((document) => document.type);
+    if (new Set(singleUseTypes).size !== singleUseTypes.length) {
+      throw new BadRequestException('Each required or TIN/BIN document type can be submitted only once.');
+    }
+
     const fileIds = dto.documents.map((d) => d.fileId);
     if (new Set(fileIds).size !== fileIds.length) {
       throw new BadRequestException('Each document needs its own file.');
