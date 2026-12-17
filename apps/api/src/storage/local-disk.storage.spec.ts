@@ -29,6 +29,11 @@ describe('LocalDiskStorage', () => {
     await rm(root, { recursive: true, force: true });
   });
 
+  it('refuses to run as production storage', () => {
+    process.env.NODE_ENV = 'production';
+    expect(() => new LocalDiskStorage()).toThrow('LocalDiskStorage is development/test only');
+  });
+
   it('encrypts bytes at rest and decrypts them for authorised reads', async () => {
     const plaintext = Buffer.from('private seller verification evidence');
     const key = 'private/owner/file-1';
