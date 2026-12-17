@@ -57,6 +57,7 @@ test.describe('SmartMart catalogue routes', () => {
     });
 
     await page.goto('/');
+    await page.getByRole('button', { name: 'English' }).click();
     await page.getByRole('button', { name: 'Use my location' }).click();
     await expect(page.getByText('Your current location')).toBeVisible();
     await expect.poll(() => ({
