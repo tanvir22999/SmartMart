@@ -93,8 +93,9 @@ jobs:
           if [ "$diff_status" -eq 0 ]; then
             echo "No Prisma schema drift detected."
           elif [ "$diff_status" -eq 2 ]; then
-            echo "Prisma reports SQL differences; review the report below."
+            echo "Prisma schema drift detected; review the report below."
             cat schema-drift.sql
+            exit 1
           else
             exit "$diff_status"
           fi
