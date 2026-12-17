@@ -22,15 +22,39 @@ export class ApiError extends Error {
   }
 }
 
-let accessToken: string | null = null;
+const ACCESS_TOKEN_STORAGE_KEY = 'sm_access';
+
+function readStoredAccessToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+let accessToken: string | null = readStoredAccessToken();
 let currentLocale: Locale = 'bn';
 
 export const tokenStore = {
   get: () => accessToken,
   set: (token: string | null) => {
     accessToken = token;
+    if (typeof window === 'undefined') return;
+    try {
+      if (token) window.localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, token);
+      else window.localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+    } catch {
+      // Storage may be unavailable in privacy-restricted browser contexts.
+    }
   },
 };
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === ACCESS_TOKEN_STORAGE_KEY) accessToken = event.newValue;
+  });
+}
 
 export const localeStore = {
   get: () => currentLocale,
@@ -57,26 +81,49 @@ export const API_ORIGIN = new URL(API_BASE).origin;
 
 let refreshInFlight: Promise<boolean> | null = null;
 
-function refreshAccessToken(): Promise<boolean> {
-  if (!refreshInFlight) {
-    refreshInFlight = (async () => {
-      const response = await fetch(`${API_BASE}/auth/refresh`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Accept-Language': currentLocale },
-      });
-      if (!response.ok) {
-        tokenStore.set(null);
-        return false;
-      }
-      const data = await response.json().catch(() => null);
-      const nextToken = data?.data?.accessToken ?? data?.accessToken ?? null;
-      tokenStore.set(nextToken);
-      return Boolean(nextToken);
-    })().catch(() => {
+async function performRefresh(): Promise<boolean> {
+  try {
+    const response = await fetch(`${API_BASE}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Accept-Language': currentLocale },
+    });
+    if (!response.ok) {
       tokenStore.set(null);
       return false;
-    });
+    }
+    const data = await response.json().catch(() => null);
+    const nextToken = data?.data?.accessToken ?? data?.accessToken ?? null;
+    tokenStore.set(nextToken);
+    return Boolean(nextToken);
+  } catch {
+    tokenStore.set(null);
+    return false;
+  }
+}
+
+/**
+ * Coordinate refreshes across tabs as well as within this module instance.
+ * The Web Lock ensures only one tab rotates the shared HttpOnly refresh cookie;
+ * a waiting tab reuses the access token persisted by the tab that won the lock.
+ */
+function refreshAccessToken(observedToken: string | null): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      const refreshUnderLock = async () => {
+        const latestToken = readStoredAccessToken();
+        if (latestToken && latestToken !== observedToken) {
+          tokenStore.set(latestToken);
+          return true;
+        }
+        return performRefresh();
+      };
+
+      if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+        return navigator.locks.request('smartmart-auth-refresh', refreshUnderLock);
+      }
+      return refreshUnderLock();
+    })();
   }
 
   const pending = refreshInFlight;
@@ -122,7 +169,7 @@ export async function apiRequest<T>(
   });
 
   if (response.status === 401 && !skipAuthRefresh) {
-    const refreshed = await refreshAccessToken();
+    const refreshed = await refreshAccessToken(tokenStore.get());
     if (refreshed) {
       response = await fetch(`${API_BASE}${path}`, {
         ...rest,
