@@ -7,7 +7,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { hash, verify } from '@node-rs/argon2';
-import { randomInt, randomBytes, createHash } from 'node:crypto';
+import { randomInt, randomBytes, randomUUID, createHash } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LoginAttemptService } from './login-attempt.service.js';
 import { EmailOtpService } from './email-otp.service.js';
@@ -469,8 +469,28 @@ export class AuthService {
     const refreshTokenHash = this.hashToken(refreshRawToken);
     const expiresAt = new Date(Date.now() + refreshLifetimeMs());
 
-    const session = await this.prisma.userSession.create({
+    const sessionId = randomUUID();
+    // Sign both tokens before persisting the session so a signing failure cannot
+    // leave an unreachable active session row behind.
+    const [accessToken, refreshToken] = await Promise.all([
+      this.jwtService.signAsync(
+        { sub: user.id, sid: sessionId, roles },
+        { secret: accessSecret, expiresIn: accessLifetimeSeconds() },
+      ),
+      this.jwtService.signAsync(
+        {
+          sub: user.id,
+          sid: sessionId,
+          jti: refreshRawToken,
+          type: 'refresh',
+        },
+        { secret: refreshSecret, expiresIn: refreshLifetimeSeconds() },
+      ),
+    ]);
+
+    await this.prisma.userSession.create({
       data: {
+        id: sessionId,
         userId: user.id,
         refreshTokenHash,
         userAgent: meta.userAgent ?? null,
@@ -479,22 +499,6 @@ export class AuthService {
       },
       select: { id: true },
     });
-
-    const [accessToken, refreshToken] = await Promise.all([
-      this.jwtService.signAsync(
-        { sub: user.id, sid: session.id, roles },
-        { secret: accessSecret, expiresIn: accessLifetimeSeconds() },
-      ),
-      this.jwtService.signAsync(
-        {
-          sub: user.id,
-          sid: session.id,
-          jti: refreshRawToken,
-          type: 'refresh',
-        },
-        { secret: refreshSecret, expiresIn: refreshLifetimeSeconds() },
-      ),
-    ]);
 
     return {
       message: 'Login successful.',
