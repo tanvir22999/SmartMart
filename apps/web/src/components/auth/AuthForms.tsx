@@ -20,6 +20,7 @@ export function RegisterForm({ locale, messages, onSuccess }: AuthFormsProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [deliveryWarning, setDeliveryWarning] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,7 +31,7 @@ export function RegisterForm({ locale, messages, onSuccess }: AuthFormsProps) {
     }
     setLoading(true);
     try {
-      await authApi.register({
+      const result = await authApi.register({
         name,
         email,
         phone,
@@ -39,6 +40,22 @@ export function RegisterForm({ locale, messages, onSuccess }: AuthFormsProps) {
         acceptedTerms: acceptTerms,
         acceptedPrivacy: acceptTerms,
       });
+      const notices: string[] = [];
+      if (result.emailDeliveryStatus === 'FAILED') {
+        notices.push(locale === 'bn'
+          ? 'ইমেইল OTP পাঠানো যায়নি। Resend OTP ব্যবহার করুন।'
+          : 'Email OTP could not be delivered. Use Resend OTP.');
+      }
+      if (result.phoneDeliveryStatus === 'NOT_CONFIGURED') {
+        notices.push(locale === 'bn'
+          ? 'ফোন OTP-এর SMS delivery এখনো configure করা হয়নি।'
+          : 'Phone OTP SMS delivery is not configured yet.');
+      } else if (result.phoneDeliveryStatus === 'DEV_LOG_ONLY') {
+        notices.push(locale === 'bn'
+          ? 'ফোন OTP শুধু development log-এ আছে; SMS পাঠানো হয়নি।'
+          : 'Phone OTP is available only in development logs; no SMS was sent.');
+      }
+      setDeliveryWarning(notices.length ? notices.join(' ') : null);
       setDone(true);
       onSuccess?.('register');
     } catch (err) {
@@ -59,6 +76,7 @@ export function RegisterForm({ locale, messages, onSuccess }: AuthFormsProps) {
             : 'Registered successfully. Please verify your OTP.'}
         </p>
       )}
+      {deliveryWarning && <p role="alert">{deliveryWarning}</p>}
       <input
         type="text"
         placeholder={messages.auth.name}
@@ -112,6 +130,7 @@ export function VerifyOtpForm({ locale, messages, onSuccess }: AuthFormsProps) {
   const [error, setError] = useState<string | null>(null);
   const [verified, setVerified] = useState(false);
   const [resentMessage, setResentMessage] = useState<string | null>(null);
+  const [deliveryWarning, setDeliveryWarning] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,13 +159,23 @@ export function VerifyOtpForm({ locale, messages, onSuccess }: AuthFormsProps) {
     }
     setError(null);
     setResentMessage(null);
+    setDeliveryWarning(null);
     setResending(true);
     try {
       const res = await authApi.resendOtp({ purpose, target: target.trim() });
       setResentMessage(
         res?.message ||
-          (locale === 'bn' ? 'নতুন OTP পাঠানো হয়েছে।' : 'A new OTP has been sent.'),
+          (locale === 'bn' ? 'নতুন OTP তৈরি হয়েছে।' : 'A new OTP has been generated.'),
       );
+      if (res.deliveryStatus === 'FAILED') {
+        setDeliveryWarning(locale === 'bn'
+          ? 'ইমেইল OTP পাঠানো যায়নি। কিছুক্ষণ পর আবার চেষ্টা করুন।'
+          : 'Email OTP delivery failed. Please try again later.');
+      } else if (res.deliveryStatus === 'NOT_CONFIGURED' || res.deliveryStatus === 'DEV_LOG_ONLY') {
+        setDeliveryWarning(locale === 'bn'
+          ? 'ফোন OTP SMS-এর মাধ্যমে পাঠানো হয়নি; SMS integration configure করা বাকি।'
+          : 'Phone OTP was not sent by SMS; SMS integration is still pending.');
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : messages.common.required);
     } finally {
@@ -159,6 +188,7 @@ export function VerifyOtpForm({ locale, messages, onSuccess }: AuthFormsProps) {
       <h2>{messages.auth.verifyTitle}</h2>
       {error && <p role="alert">{error}</p>}
       {resentMessage && <p>{resentMessage}</p>}
+      {deliveryWarning && <p role="alert">{deliveryWarning}</p>}
       {verified && (
         <p>
           {locale === 'bn' ? 'অ্যাকাউন্ট যাচাই সফল হয়েছে।' : 'Account verified successfully.'}
