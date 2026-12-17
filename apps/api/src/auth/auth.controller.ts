@@ -131,13 +131,13 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const refreshToken = dto?.refreshToken ?? readRefreshCookie(request);
-    if (!refreshToken) {
+    const incomingRefreshToken = dto?.refreshToken ?? readRefreshCookie(request);
+    if (!incomingRefreshToken) {
       throw new UnauthorizedException('Refresh token is required.');
     }
-    const result = await this.authService.refresh({ refreshToken });
-    const { refreshToken, ...publicResult } = result;
-    this.setRefreshCookie(response, refreshToken);
+    const result = await this.authService.refresh({ refreshToken: incomingRefreshToken });
+    const { refreshToken: rotatedRefreshToken, ...publicResult } = result;
+    this.setRefreshCookie(response, rotatedRefreshToken);
     return publicResult;
   }
   private setRefreshCookie(response: Response, token: string) {
