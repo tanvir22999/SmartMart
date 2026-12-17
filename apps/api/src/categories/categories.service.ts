@@ -1,12 +1,23 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 
+export type CategoryAttribute = {
+  key: string;
+  labelEn: string;
+  labelBn: string;
+  dataType: 'TEXT' | 'NUMBER' | 'BOOLEAN';
+  unit: string | null;
+  isRequired: boolean;
+  isVariant: boolean;
+};
+
 export type CategoryNode = {
   id: string;
   name: string;
   nameEn: string;
   nameBn: string;
   slug: string;
+  attributes: CategoryAttribute[];
   children: CategoryNode[];
 };
 
@@ -14,11 +25,25 @@ export type CategoryNode = {
 export class CategoriesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Active categories as a tree. Children of an inactive parent are hidden. */
+  /** Active categories and their public attribute definitions as a tree. */
   async tree(lang: 'bn' | 'en'): Promise<CategoryNode[]> {
     const rows = await this.prisma.category.findMany({
       where: { isActive: true },
       orderBy: [{ sortOrder: 'asc' }, { nameEn: 'asc' }],
+      include: {
+        attributes: {
+          select: {
+            key: true,
+            labelEn: true,
+            labelBn: true,
+            dataType: true,
+            unit: true,
+            isRequired: true,
+            isVariant: true,
+          },
+          orderBy: { key: 'asc' },
+        },
+      },
     });
 
     const build = (parentId: string | null): CategoryNode[] =>
@@ -30,6 +55,7 @@ export class CategoriesService {
           nameEn: row.nameEn,
           nameBn: row.nameBn,
           slug: row.slug,
+          attributes: row.attributes,
           children: build(row.id),
         }));
 
