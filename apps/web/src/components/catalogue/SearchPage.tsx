@@ -49,9 +49,6 @@ function SearchContent() {
   const { locale } = useLocale();
   const tr = useTr();
   const filters = parseFilters(new URLSearchParams(params.toString()));
-  const [draftQ, setDraftQ] = useState(filters.q);
-  const [minPriceDraft, setMinPriceDraft] = useState(filters.minPrice?.toString() ?? '');
-  const [maxPriceDraft, setMaxPriceDraft] = useState(filters.maxPrice?.toString() ?? '');
   const [categories, setCategories] = useState<CategoryNode[]>([]);
   const [brands, setBrands] = useState<BrandOption[]>([]);
   const [loaded, setLoaded] = useState<{ key: string; result: SearchResult | null; error: string | null } | null>(null);
@@ -74,10 +71,6 @@ function SearchContent() {
       .catch(() => active && setBrands([]));
     return () => { active = false; };
   }, []);
-
-  useEffect(() => setDraftQ(filters.q), [filters.q]);
-  useEffect(() => setMinPriceDraft(filters.minPrice?.toString() ?? ''), [filters.minPrice]);
-  useEffect(() => setMaxPriceDraft(filters.maxPrice?.toString() ?? ''), [filters.maxPrice]);
 
   useEffect(() => {
     let cancelled = false;
@@ -112,13 +105,18 @@ function SearchContent() {
     <div className="grid gap-6 md:grid-cols-[260px_1fr]">
       <aside className="space-y-4 rounded-2xl border border-slate-100 bg-white p-4 text-sm" aria-label={tr('Filters', 'ফিল্টার')}>
         <form
-          onSubmit={(e) => { e.preventDefault(); update({ q: draftQ.trim() || undefined }); }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const q = String(new FormData(e.currentTarget).get('q') ?? '').trim();
+            update({ q: q || undefined });
+          }}
           className="flex gap-2"
           role="search"
         >
           <input
-            value={draftQ}
-            onChange={(e) => setDraftQ(e.target.value)}
+            key={filters.q ?? ''}
+            name="q"
+            defaultValue={filters.q}
             aria-label={tr('Search products', 'পণ্য খুঁজুন')}
             placeholder={tr('Search products...', 'পণ্য খুঁজুন...')}
             className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2"
@@ -156,11 +154,11 @@ function SearchContent() {
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
             <span className="mb-1 block font-semibold">{tr('Min ৳', 'সর্বনিম্ন ৳')}</span>
-            <input type="number" min={0} value={minPriceDraft} onChange={(e) => setMinPriceDraft(e.target.value)} onBlur={() => update({ minPrice: minPriceDraft ? Number(minPriceDraft) : undefined })} className="w-full rounded-lg border border-slate-200 px-2 py-2" />
+            <input key={filters.minPrice ?? ''} type="number" min={0} defaultValue={filters.minPrice} onBlur={(e) => update({ minPrice: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} className="w-full rounded-lg border border-slate-200 px-2 py-2" />
           </label>
           <label className="block">
             <span className="mb-1 block font-semibold">{tr('Max ৳', 'সর্বোচ্চ ৳')}</span>
-            <input type="number" min={0} value={maxPriceDraft} onChange={(e) => setMaxPriceDraft(e.target.value)} onBlur={() => update({ maxPrice: maxPriceDraft ? Number(maxPriceDraft) : undefined })} className="w-full rounded-lg border border-slate-200 px-2 py-2" />
+            <input key={filters.maxPrice ?? ''} type="number" min={0} defaultValue={filters.maxPrice} onBlur={(e) => update({ maxPrice: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} className="w-full rounded-lg border border-slate-200 px-2 py-2" />
           </label>
         </div>
 
