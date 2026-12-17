@@ -8,10 +8,13 @@ import { VerificationController } from './verification.controller.js';
 import { VerificationService } from './verification.service.js';
 import { InventoryController } from './inventory.controller.js';
 import { InventoryService } from './inventory.service.js';
+import { InventoryReservationService } from './reservation.service.js';
+import { InventoryReservationController } from './reservation.controller.js';
+import { SellerReservationController } from './seller-reservation.controller.js';
 
 @Module({
   imports: [AuthModule],
-  controllers: [SellerController, VerificationController, ListingsController, InventoryController],
-  providers: [SellerService, VerificationService, ListingsService, InventoryService],
+  controllers: [SellerController, VerificationController, ListingsController, InventoryController, InventoryReservationController, SellerReservationController],
+  providers: [SellerService, VerificationService, ListingsService, InventoryService, InventoryReservationService],
 })
 export class SellerModule {}
