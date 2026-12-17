@@ -124,6 +124,31 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     expect(JSON.stringify(product.body)).not.toContain('purchaseCost');
   });
 
+  it('keeps stock movements append-only and restricts inventory deletion', async () => {
+    const s = await seller();
+    const { variantId } = await catalogProduct(`${tag} Immutable Stock Item`);
+    const listing = (await list(s, variantId).expect(201)).body.listing;
+    const movement = await prisma.stockMovement.findFirst({
+      where: { inventory: { listingId: listing.id } },
+    });
+    const inventory = await prisma.inventory.findFirst({
+      where: { listingId: listing.id },
+    });
+
+    await expect(
+      prisma.stockMovement.update({
+        where: { id: movement.id },
+        data: { onHandDelta: 999 },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      prisma.stockMovement.delete({ where: { id: movement.id } }),
+    ).rejects.toThrow();
+    await expect(
+      prisma.inventory.delete({ where: { id: inventory.id } }),
+    ).rejects.toThrow();
+  });
+
   it('validates input and rejects duplicates, foreign branches and bad prices', async () => {
     const s = await seller();
     const other = await seller();
