@@ -2,7 +2,10 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
   PayloadTooLargeException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -16,48 +19,135 @@ import { detectMime, MAX_UPLOAD_BYTES } from './file-type.js';
 
 const LINK_SECONDS = 300;
 const MAX_PENDING_UPLOADS = 20;
+const UNATTACHED_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
+const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 
 @Injectable()
-export class UploadsService {
+export class UploadsService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(UploadsService.name);
+  private cleanupTimer?: ReturnType<typeof setInterval>;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageProvider,
     private readonly jwt: JwtService,
   ) {}
 
-  /** All uploads are private. Public media will need its own purpose. */
-  async create(userId: string, dto: CreateUploadDto) {
-    const pending = await this.prisma.storedFile.count({
-      where: { ownerUserId: userId, status: 'PENDING' },
-    });
-    if (pending >= MAX_PENDING_UPLOADS) {
-      throw new ConflictException('Too many unfinished uploads.');
+  async onModuleInit() {
+    try {
+      const removed = await this.cleanupExpiredUploads();
+      if (removed > 0) this.logger.log(`Removed ${removed} expired private uploads.`);
+    } catch {
+      this.logger.error('Initial expired-upload cleanup failed; it will retry hourly.');
     }
 
-    const id = randomUUID();
-    await this.prisma.storedFile.create({
-      data: {
-        id,
-        ownerUserId: userId,
-        objectKey: `private/${userId}/${id}`,
-        mime: dto.mime,
-        sizeBytes: dto.size,
+    this.cleanupTimer = setInterval(() => {
+      void this.cleanupExpiredUploads().catch(() => {
+        this.logger.error('Expired-upload cleanup failed; it will retry on the next cycle.');
+      });
+    }, CLEANUP_INTERVAL_MS);
+    this.cleanupTimer.unref?.();
+  }
+
+  onModuleDestroy() {
+    if (this.cleanupTimer) clearInterval(this.cleanupTimer);
+  }
+
+  /**
+   * Expire only unattached uploads. Mark rows first so a concurrent verification
+   * submission cannot attach a file while its storage object is being removed.
+   */
+  async cleanupExpiredUploads(now = new Date()): Promise<number> {
+    await this.prisma.storedFile.updateMany({
+      where: {
+        status: { in: ['PENDING', 'UPLOADED'] },
+        expiresAt: { lte: now },
+        document: null,
       },
+      data: { status: 'EXPIRED' },
     });
 
-    return { fileId: id, uploadUrl: `/api/v1/uploads/${id}/content` };
+    const expired = await this.prisma.storedFile.findMany({
+      where: { status: 'EXPIRED', document: null },
+      select: { id: true, objectKey: true },
+    });
+    const removedIds: string[] = [];
+
+    for (const file of expired) {
+      try {
+        await this.storage.delete(file.objectKey);
+        removedIds.push(file.id);
+      } catch {
+        // Keep the EXPIRED row so the next cleanup cycle can retry safely.
+        this.logger.error('Could not remove an expired private upload object.');
+      }
+    }
+
+    if (removedIds.length > 0) {
+      await this.prisma.storedFile.deleteMany({
+        where: {
+          id: { in: removedIds },
+          status: 'EXPIRED',
+          document: null,
+        },
+      });
+    }
+
+    return removedIds.length;
+  }
+
+  /** All uploads are private. Public media will need its own purpose. */
+  async create(userId: string, dto: CreateUploadDto) {
+    await this.cleanupExpiredUploads();
+    const id = randomUUID();
+    const now = new Date();
+
+    await this.prisma.$transaction(async (tx) => {
+      // Serialize per-account creation so parallel requests cannot exceed the cap.
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+      const pending = await tx.storedFile.count({
+        where: {
+          ownerUserId: userId,
+          status: { in: ['PENDING', 'UPLOADED'] },
+          expiresAt: { gt: now },
+          document: null,
+        },
+      });
+      if (pending >= MAX_PENDING_UPLOADS) {
+        throw new ConflictException('Too many unfinished uploads.');
+      }
+
+      await tx.storedFile.create({
+        data: {
+          id,
+          ownerUserId: userId,
+          objectKey: `private/${userId}/${id}`,
+          mime: dto.mime,
+          sizeBytes: dto.size,
+          expiresAt: new Date(now.getTime() + UNATTACHED_UPLOAD_TTL_MS),
+        },
+      });
+    });
+
+    return {
+      fileId: id,
+      uploadUrl: `/api/v1/uploads/${id}/content`,
+      expiresInSeconds: UNATTACHED_UPLOAD_TTL_MS / 1000,
+    };
   }
 
   async receive(userId: string, fileId: string, body: Readable) {
     const file = await this.prisma.storedFile.findFirst({
-      where: { id: fileId, ownerUserId: userId },
+      where: {
+        id: fileId,
+        ownerUserId: userId,
+        status: 'PENDING',
+        expiresAt: { gt: new Date() },
+      },
     });
-    if (!file) throw new NotFoundException('Upload not found.');
-    // An uploaded file is never replaced, so reviewed evidence cannot change.
-    if (file.status !== 'PENDING') {
-      throw new ConflictException('This file was already uploaded.');
-    }
+    if (!file) throw new NotFoundException('Upload not found or expired.');
 
+    // An uploaded file is never replaced, so reviewed evidence cannot change.
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of body) {
@@ -78,11 +168,16 @@ export class UploadsService {
 
     await this.storage.put(file.objectKey, data);
     const updated = await this.prisma.storedFile.updateMany({
-      where: { id: file.id, status: 'PENDING' },
+      where: {
+        id: file.id,
+        status: 'PENDING',
+        expiresAt: { gt: new Date() },
+      },
       data: { status: 'UPLOADED', sizeBytes: size },
     });
     if (updated.count !== 1) {
-      throw new ConflictException('This file was already uploaded.');
+      await this.storage.delete(file.objectKey);
+      throw new ConflictException('This file was already uploaded or expired.');
     }
 
     return { fileId: file.id, status: 'UPLOADED' };
@@ -115,7 +210,7 @@ export class UploadsService {
     }
 
     const file = await this.prisma.storedFile.findFirst({
-      where: { id: fileId, status: 'UPLOADED' },
+      where: { id: fileId, status: 'UPLOADED', document: { isNot: null } },
     });
     if (!file) throw new NotFoundException('File not found.');
 
