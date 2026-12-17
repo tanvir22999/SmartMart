@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiRequest, tokenStore } from './api-client';
 
+const originalLocksDescriptor = Object.getOwnPropertyDescriptor(navigator, 'locks');
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
@@ -11,6 +13,8 @@ afterEach(() => {
   tokenStore.set(null);
   window.localStorage.clear();
   vi.unstubAllGlobals();
+  if (originalLocksDescriptor) Object.defineProperty(navigator, 'locks', originalLocksDescriptor);
+  else Reflect.deleteProperty(navigator, 'locks');
 });
 
 describe('apiRequest token refresh coordination', () => {
