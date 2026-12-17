@@ -6,7 +6,7 @@ const DEFAULT_ACCESS_TTL_SECONDS = 15 * 60;
 const DEFAULT_REFRESH_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 function readPositiveTtl(value: string | undefined, fallback: number): number {
-  if (!value || !/^\\d+$/.test(value)) return fallback;
+  if (!value || !/^[0-9]+$/.test(value)) return fallback;
   const seconds = Number(value);
   return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : fallback;
 }
