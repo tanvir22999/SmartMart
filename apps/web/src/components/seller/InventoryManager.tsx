@@ -5,6 +5,7 @@ import { ApiError } from '../../lib/api-client';
 import {
   adjustSellerStock,
   getSellerStockMovements,
+  exportSellerStockMovements,
   listSellerInventory,
   writeOffSellerStock,
   updateSellerLowStockThreshold,
@@ -39,6 +40,9 @@ function InventoryContent() {
   const [selected, setSelected] = useState<string | null>(null);
   const [historyFor, setHistoryFor] = useState<string | null>(null);
   const [history, setHistory] = useState<StockMovement[] | null>(null);
+  const [historyType, setHistoryType] = useState('');
+  const [historyFrom, setHistoryFrom] = useState('');
+  const [historyTo, setHistoryTo] = useState('');
   const [movement, setMovement] = useState<StockAdjustmentKind>('PURCHASE');
   const [delta, setDelta] = useState('1');
   const [adjustReason, setAdjustReason] = useState('');
@@ -140,7 +144,8 @@ function InventoryContent() {
     setHistoryFor(item.id);
     setHistory(null);
     try {
-      const result = await getSellerStockMovements(item.id);
+      const filters = { type: historyType || undefined, from: historyFrom || undefined, to: historyTo || undefined };
+      const result = await getSellerStockMovements(item.id, filters);
       setHistory(result.items);
     } catch (e) {
       setNotice(messageFor(e));
@@ -148,6 +153,24 @@ function InventoryContent() {
     }
   };
 
+  const exportHistory = async (inventoryId: string) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await exportSellerStockMovements(inventoryId, { type: historyType || undefined, from: historyFrom || undefined, to: historyTo || undefined });
+      const blob = new Blob(['\\uFEFF', result.csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = result.filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setNotice(tr('Exported ' + result.count + ' stock movements.', result.count + 'টি স্টক পরিবর্তন CSV-তে export হয়েছে।'));
+    } catch (e) { setNotice(messageFor(e)); }
+    finally { setBusy(false); }
+  };
   const number = (value: number) => new Intl.NumberFormat(locale === 'bn' ? 'bn-BD' : 'en-BD', {
     maximumFractionDigits: 3,
   }).format(value);
@@ -283,7 +306,21 @@ function InventoryContent() {
 
                 {historyFor === item.id && (
                   <div className="mt-4 border-t border-slate-100 pt-4">
-                    <h3 className="font-bold text-[#102b52]">{tr('Stock movement history', 'স্টক পরিবর্তনের ইতিহাস')}</h3>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <h3 className="font-bold text-[#102b52]">{tr('Stock movement history', 'স্টক পরিবর্তনের ইতিহাস')}</h3>
+                      <button type="button" disabled={busy} onClick={() => void exportHistory(item.id)} className={`${button} border border-blue-200 bg-white text-blue-800 hover:bg-blue-50`}>{tr('Export CSV', 'CSV ডাউনলোড')}</button>
+                    </div>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                      <label className="text-xs font-semibold text-slate-600">{tr('Movement type', 'পরিবর্তনের ধরন')}
+                        <select aria-label={tr('History movement type', 'ইতিহাসের পরিবর্তনের ধরন')} value={historyType} onChange={(e) => setHistoryType(e.target.value)} className={input}>
+                          <option value="">{tr('All types', 'সব ধরন')}</option>
+                          {['OPENING', 'ADJUSTMENT', 'WRITE_OFF', 'SALE', 'RETURN'].map((type) => <option key={type} value={type}>{type.replace('_', ' ')}</option>)}
+                        </select>
+                      </label>
+                      <label className="text-xs font-semibold text-slate-600">{tr('From date', 'শুরুর তারিখ')}<input aria-label={tr('History from date', 'ইতিহাস শুরুর তারিখ')} type="date" value={historyFrom} onChange={(e) => setHistoryFrom(e.target.value)} className={input} /></label>
+                      <label className="text-xs font-semibold text-slate-600">{tr('To date', 'শেষ তারিখ')}<input aria-label={tr('History to date', 'ইতিহাস শেষ তারিখ')} type="date" value={historyTo} onChange={(e) => setHistoryTo(e.target.value)} className={input} /></label>
+                    </div>
+                    <button type="button" disabled={busy} onClick={() => void showHistory(item)} className={`${button} mt-2 border border-slate-200 text-slate-700 hover:bg-slate-50`}>{tr('Apply filters', 'ফিল্টার প্রয়োগ')}</button>
                     {history === null ? <p className="py-4 text-sm text-slate-500">{tr('Loading history…', 'ইতিহাস লোড হচ্ছে…')}</p> : history.length === 0 ? (
                       <p className="py-4 text-sm text-slate-500">{tr('No stock movements yet.', 'এখনো কোনো স্টক পরিবর্তন নেই।')}</p>
                     ) : (
