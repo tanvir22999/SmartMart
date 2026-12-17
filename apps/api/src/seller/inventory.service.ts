@@ -146,7 +146,7 @@ export class InventoryService {
       inventoryId: inventory.id,
       ...(query.type ? { type: query.type } : {}),
       ...(query.from || query.to
-        ? { createdAt: { ...(query.from ? { gte: query.from } : {}), ...(query.to ? { lte: query.to } : {}) } }
+        ? { createdAt: { ...(query.from ? { gte: query.from } : {}), ...(query.to ? { lte: query.to.toISOString().endsWith('T00:00:00.000Z') ? new Date(query.to.getTime() + 86_399_999) : query.to } : {}) } }
         : {}),
     };
     const [rows, total] = await Promise.all([
@@ -196,7 +196,7 @@ export class InventoryService {
       inventoryId: inventory.id,
       ...(query.type ? { type: query.type } : {}),
       ...(query.from || query.to
-        ? { createdAt: { ...(query.from ? { gte: query.from } : {}), ...(query.to ? { lte: query.to } : {}) } }
+        ? { createdAt: { ...(query.from ? { gte: query.from } : {}), ...(query.to ? { lte: query.to.toISOString().endsWith('T00:00:00.000Z') ? new Date(query.to.getTime() + 86_399_999) : query.to } : {}) } }
         : {}),
     };
     const rows = await this.prisma.stockMovement.findMany({
@@ -205,7 +205,7 @@ export class InventoryService {
     });
     const quote = (value: unknown) => {
       let cell = value === null || value === undefined ? '' : String(value);
-      if (/^[=+@\\-\\t\\r]/.test(cell)) cell = "'" + cell;
+      if (['=', '+', '-', '@', '\\t', '\\r'].includes(cell[0] ?? '')) cell = "'" + cell;
       return '"' + cell.replace(/"/g, '""') + '"';
     };
     const header = ['created_at', 'movement_type', 'quantity_before', 'quantity_delta', 'quantity_after', 'source', 'actor_id', 'reason'];
