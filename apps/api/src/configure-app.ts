@@ -13,6 +13,30 @@ export function configureApp(app: INestApplication) {
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
+
+  // Cookie-authenticated state changes must originate from an explicitly
+  // allowed web origin (SRS §12.4 CSRF requirement). Non-browser clients that
+  // send a refresh token in the request body are not relying on this cookie.
+  const cookieUsingAuthPaths = new Set(['/auth/refresh', '/auth/logout']);
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    if (request.method !== 'POST' || !cookieUsingAuthPaths.has(request.path)) {
+      return next();
+    }
+    const hasRefreshCookie = (request.headers.cookie ?? '')
+      .split(';')
+      .some((part) => part.trim().startsWith('smartmart_refresh='));
+    if (!hasRefreshCookie) return next();
+
+    const origin = request.headers.origin;
+    if (!origin || !allowedOrigins.includes(origin)) {
+      return response.status(403).json({
+        statusCode: 403,
+        message: 'Request origin is not allowed.',
+      });
+    }
+    return next();
+  });
+
   app.enableCors({
     origin: allowedOrigins,
     credentials: true,
