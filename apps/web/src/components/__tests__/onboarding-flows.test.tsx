@@ -161,6 +161,12 @@ describe('SmartMart Onboarding & Verification UI Flows', () => {
     fireEvent.change(screen.getByPlaceholderText(enMessages.seller.area), {
       target: { value: 'Zindabazar' },
     });
+    fireEvent.change(screen.getByPlaceholderText('Latitude'), {
+      target: { value: '24.8949' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Longitude'), {
+      target: { value: '91.8687' },
+    });
     screen.getAllByRole('checkbox').forEach((checkbox) => fireEvent.click(checkbox));
     fireEvent.click(screen.getByRole('button', { name: enMessages.common.submit }));
 
