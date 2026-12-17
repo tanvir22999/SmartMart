@@ -13,6 +13,7 @@ const testDatabase = process.env.TEST_DATABASE_URL;
 describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
   let app: INestApplication;
   let prisma: any;
+  let uploads: any;
   let storageDir: string;
   const password = 'Test-Password-123';
   const emails: string[] = [];
@@ -29,6 +30,7 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
     const { AppModule } = await import('../src/app.module.js');
     const { configureApp } = await import('../src/configure-app.js');
     const { PrismaService } = await import('../src/prisma/prisma.service.js');
+    const { UploadsService } = await import('../src/uploads/uploads.service.js');
 
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
@@ -37,6 +39,7 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
     configureApp(app);
     await app.init();
     prisma = app.get(PrismaService);
+    uploads = app.get(UploadsService);
   });
 
   afterAll(async () => {
@@ -141,11 +144,42 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
     ).expect(413);
     await put(owner.auth, upload.uploadUrl, pdf).expect(200);
     await put(owner.auth, upload.uploadUrl, pdf).expect(409);
+
+    const concurrent = await createUpload(owner.auth);
+    const concurrentResults = await Promise.all([
+      put(owner.auth, concurrent.uploadUrl, pdf),
+      put(owner.auth, concurrent.uploadUrl, pdf),
+    ]);
+    expect(concurrentResults.map((result) => result.status).sort()).toEqual([200, 409]);
+
     await http()
       .post('/api/v1/uploads')
       .set('Authorization', owner.auth)
       .send({ mime: 'text/html', size: 10 })
       .expect(400);
+  });
+
+  it('expires unattached uploads but preserves submitted verification evidence', async () => {
+    const owner = await signedInUser();
+    const unattached = await createUpload(owner.auth);
+    await put(owner.auth, unattached.uploadUrl, pdf).expect(200);
+    await prisma.storedFile.update({
+      where: { id: unattached.fileId },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+
+    await uploads.cleanupExpiredUploads();
+    expect(await prisma.storedFile.findUnique({ where: { id: unattached.fileId } })).toBeNull();
+    await put(owner.auth, unattached.uploadUrl, pdf).expect(404);
+
+    const sellerUser = await seller();
+    const docs = await documents(sellerUser.auth);
+    await submit(sellerUser.auth, docs).expect(202);
+    const attached = await prisma.storedFile.findMany({
+      where: { id: { in: docs.map((document) => document.fileId) } },
+    });
+    expect(attached).toHaveLength(3);
+    expect(attached.every((file: { expiresAt: Date | null }) => file.expiresAt === null)).toBe(true);
   });
 
   it('refuses incomplete or borrowed documents', async () => {
