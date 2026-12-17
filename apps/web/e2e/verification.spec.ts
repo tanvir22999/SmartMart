@@ -43,8 +43,11 @@ test.describe('SmartMart Onboarding & Verification E2E', () => {
       });
     });
 
+    let submittedBusinessCoordinates: { latitude: number; longitude: number } | undefined;
     await page.route('**/api/v1/seller/business', async (route) => {
       if (route.request().method() === 'POST') {
+        const body = route.request().postDataJSON();
+        submittedBusinessCoordinates = { latitude: body.latitude, longitude: body.longitude };
         await route.fulfill({
           status: 201,
           contentType: 'application/json',
@@ -92,6 +95,10 @@ test.describe('SmartMart Onboarding & Verification E2E', () => {
     await expect(
       page.getByText('Business details submitted successfully.'),
     ).toBeVisible();
+    expect(submittedBusinessCoordinates).toEqual({
+      latitude: 24.8949,
+      longitude: 91.8687,
+    });
 
     await page.getByRole('button', { name: 'Upload Docs' }).click();
     await page.getByLabel('Trade licence number').fill('TL-123');
