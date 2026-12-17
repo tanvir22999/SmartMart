@@ -64,10 +64,12 @@ test.describe('SmartMart Onboarding & Verification E2E', () => {
 
     let submittedDocTypes: string[] = [];
     let submittedTinBin: string | undefined;
+    let submittedRegistrationNo: string | undefined;
     await page.route('**/api/v1/seller/verification', async (route) => {
       const body = route.request().postDataJSON();
       submittedDocTypes = body.documents.map((document: { type: string }) => document.type);
       submittedTinBin = body.tinBin;
+      submittedRegistrationNo = body.registrationNo;
       await route.fulfill({
         status: 201,
         contentType: 'application/json',
@@ -115,6 +117,7 @@ test.describe('SmartMart Onboarding & Verification E2E', () => {
       });
     }
     await page.getByLabel('TIN / BIN number (optional)').fill('TIN-456');
+    await page.getByLabel('Business registration number (optional)').fill('REG-789');
     await documentInputs.nth(3).setInputFiles({
       name: 'tin-bin.png',
       mimeType: 'image/png',
@@ -135,6 +138,7 @@ test.describe('SmartMart Onboarding & Verification E2E', () => {
     expect(uploadCount).toBe(8);
     expect(submittedDocTypes.filter((type) => type === 'OTHER')).toHaveLength(4);
     expect(submittedTinBin).toBe('TIN-456');
+    expect(submittedRegistrationNo).toBe('REG-789');
   });
 
   test('approves pending submission in admin review queue', async ({ page }) => {
