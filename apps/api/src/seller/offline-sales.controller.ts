@@ -14,7 +14,12 @@ type SignedInRequest = Request & { user: { id: string } };
 export class OfflineSalesController {
   constructor(private readonly sales: OfflineSalesService) {}
 
-  @Get()\n  list(@Req() req: SignedInRequest) {\n    return this.sales.list(req.user.id);\n  }\n\n  @Patch(':saleId/void')
+  @Get()
+  list(@Req() req: SignedInRequest) {
+    return this.sales.list(req.user.id);
+  }
+
+  @Patch(':saleId/void')
   voidSale(@Req() req: SignedInRequest, @Param('saleId', ParseUUIDPipe) saleId: string, @Body() dto: VoidOfflineSaleDto) {
     return this.sales.voidSale(req.user.id, saleId, dto.reason);
   }
