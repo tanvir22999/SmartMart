@@ -3,6 +3,7 @@ import { INestApplication } from '@nestjs/common';
 import { hash } from '@node-rs/argon2';
 import { randomInt } from 'node:crypto';
 import request from 'supertest';
+import { REFRESH_COOKIE } from '../src/auth/refresh-cookie.js';
 
 // Runs only against a throwaway database, never against DATABASE_URL.
 const testDatabase = process.env.TEST_DATABASE_URL;
@@ -110,11 +111,11 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
 
     const invalidCookie = await http()
       .post('/api/v1/auth/refresh')
-      .set('Cookie', 'sm_refresh=invalid')
+      .set('Cookie', `${REFRESH_COOKIE}=invalid`)
       .set('Origin', 'http://localhost:3000')
       .send({})
       .expect(401);
-    expect(invalidCookie.headers['set-cookie']).toContain('sm_refresh=;');
+    expect(invalidCookie.headers['set-cookie']).toContain(`${REFRESH_COOKIE}=;`);
     await http().post('/api/v1/auth/refresh').send({}).expect(401);
   });
 });
