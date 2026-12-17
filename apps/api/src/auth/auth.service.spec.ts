@@ -15,6 +15,7 @@ describe('AuthService login security and email OTP', () => {
   let loginAttempts: any;
   let emailOtpService: any;
   let passwordHash: string;
+  let transaction: any;
 
   const user = {
     id: 'user-123',
@@ -31,6 +32,21 @@ describe('AuthService login security and email OTP', () => {
     process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-only';
     passwordHash = await hash('CorrectPassword123!');
 
+    transaction = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      verificationCode: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        count: vi.fn().mockResolvedValue(0),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        create: vi.fn().mockResolvedValue({}),
+        update: vi.fn(),
+      },
+      user: {
+        findUnique: vi.fn(),
+        update: vi.fn(),
+      },
+    };
+
     prisma = {
       user: {
         findFirst: vi.fn(),
@@ -39,9 +55,7 @@ describe('AuthService login security and email OTP', () => {
         create: vi.fn(),
       },
       userSession: {
-        create: vi.fn().mockResolvedValue({
-          id: 'session-123',
-        }),
+        create: vi.fn().mockResolvedValue({ id: 'session-123' }),
         findFirst: vi.fn(),
         update: vi.fn(),
         updateMany: vi.fn(),
@@ -52,19 +66,7 @@ describe('AuthService login security and email OTP', () => {
         updateMany: vi.fn(),
         create: vi.fn(),
       },
-      $transaction: vi.fn(async (callback) =>
-        callback({
-          verificationCode: {
-            updateMany: vi.fn(),
-            create: vi.fn(),
-            update: vi.fn(),
-          },
-          user: {
-            findUnique: vi.fn(),
-            update: vi.fn(),
-          },
-        }),
-      ),
+      $transaction: vi.fn(async (callback) => callback(transaction)),
     };
 
     jwtService = {
@@ -279,6 +281,43 @@ describe('AuthService login security and email OTP', () => {
     expect(result.message).toBe(
       'Registration successful. Please verify your email and phone.',
     );
+  });
+
+  it('serializes OTP resends and enforces the hourly request cap', async () => {
+    prisma.user.findFirst.mockResolvedValue({
+      id: 'user-123',
+      name: 'Test Customer',
+      emailVerifiedAt: null,
+      phoneVerifiedAt: null,
+    });
+    transaction.verificationCode.count.mockResolvedValue(5);
+
+    await expect(service.resendOtp({
+      purpose: 'EMAIL',
+      target: 'customer@example.com',
+    })).rejects.toThrow('The OTP request limit has been reached. Try again later.');
+
+    expect(transaction.$queryRaw).toHaveBeenCalled();
+    expect(transaction.verificationCode.create).not.toHaveBeenCalled();
+  });
+
+  it('enforces the 60-second OTP resend cooldown', async () => {
+    prisma.user.findFirst.mockResolvedValue({
+      id: 'user-123',
+      name: 'Test Customer',
+      emailVerifiedAt: null,
+      phoneVerifiedAt: null,
+    });
+    transaction.verificationCode.findFirst.mockResolvedValue({
+      createdAt: new Date(Date.now() - 30_000),
+    });
+
+    await expect(service.resendOtp({
+      purpose: 'EMAIL',
+      target: 'customer@example.com',
+    })).rejects.toThrow('Please wait 60 seconds before requesting another OTP.');
+
+    expect(transaction.verificationCode.create).not.toHaveBeenCalled();
   });
 
   it('should send a new email OTP when resending for unverified email', async () => {
