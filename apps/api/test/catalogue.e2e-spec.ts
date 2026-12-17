@@ -312,6 +312,12 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     await http().post('/api/v1/admin/categories').set('Authorization', admin.auth).send({ nameEn: 'W', nameBn: 'ডব্লিউ', slug: `${slug}-4`, parentId: l3.id }).expect(400);
     await http().delete(`/api/v1/admin/categories/${cat.id}`).set('Authorization', admin.auth).expect(409);
     await http().put(`/api/v1/admin/categories/${l3.id}/attributes`).set('Authorization', admin.auth).send({
+      attributes: [
+        { key: 'storage', labelEn: 'Storage', labelBn: 'স্টোরেজ', dataType: 'TEXT', isRequired: true },
+        { key: 'storage', labelEn: 'Duplicate', labelBn: 'ডুপ্লিকেট', dataType: 'TEXT' },
+      ],
+    }).expect(400);
+    await http().put(`/api/v1/admin/categories/${l3.id}/attributes`).set('Authorization', admin.auth).send({
       attributes: [{ key: 'storage', labelEn: 'Storage', labelBn: 'স্টোরেজ', dataType: 'TEXT', isRequired: true }],
     }).expect(200);
     await http().put(`/api/v1/admin/categories/${l3.id}/attributes`).set('Authorization', admin.auth).send({
