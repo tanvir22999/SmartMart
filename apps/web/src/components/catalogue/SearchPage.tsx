@@ -100,7 +100,7 @@ function SearchContent() {
   const update = (changes: Record<string, string | number | boolean | undefined>) => {
     setActionError(null);
     const next = { ...filters, page: 1, ...changes } as Record<string, string | number | boolean | undefined>;
-    router.push(\`/search\${toQuery(next)}\`);
+    router.push(`/search${toQuery(next)}`);
   };
 
   const submitSearch = (event: React.FormEvent<HTMLFormElement>) => {
@@ -175,7 +175,7 @@ function SearchContent() {
                 defaultValue={filters.q}
                 aria-label={tr('Search by name or description', 'নাম বা বর্ণনা দিয়ে খুঁজুন')}
                 placeholder={tr('e.g. Samsung A15, fresh rice, চাল ৫ কেজি…', 'যেমন: Samsung A15, fresh rice, চাল ৫ কেজি…')}
-                className={\`w-full rounded-2xl border border-slate-200 bg-slate-50 py-3.5 pl-10 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-teal-600 focus:bg-white focus:ring-4 focus:ring-teal-600/10\`}
+                className={`w-full rounded-2xl border border-slate-200 bg-slate-50 py-3.5 pl-10 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-teal-600 focus:bg-white focus:ring-4 focus:ring-teal-600/10`}
               />
             </label>
             <button type="submit" className="rounded-2xl bg-teal-800 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-900 focus:outline-none focus:ring-4 focus:ring-teal-700/20">
@@ -229,7 +229,7 @@ function SearchContent() {
             <span className="mb-1.5 block text-sm font-semibold text-slate-700">{tr('Category', 'ক্যাটাগরি')}</span>
             <select value={filters.categoryId ?? ''} onChange={(e) => update({ categoryId: e.target.value || undefined })} className={inputClass}>
               <option value="">{tr('All categories', 'সব ক্যাটাগরি')}</option>
-              {flattenCategories(categories).map((c) => <option key={c.id} value={c.id}>{\`\${'— '.repeat(c.depth)}\${c.name}\`}</option>)}
+              {flattenCategories(categories).map((c) => <option key={c.id} value={c.id}>{`${'— '.repeat(c.depth)}${c.name}`}</option>)}
             </select>
           </label>
 
@@ -294,7 +294,7 @@ function SearchContent() {
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white px-4 py-3 shadow-sm">
             <div>
               <h2 className="font-bold text-slate-900">{tr('Products near you', 'আপনার কাছের পণ্য')}</h2>
-              <p className="mt-0.5 text-xs text-slate-500">{loading ? tr('Finding matching products…', 'মিল থাকা পণ্য খোঁজা হচ্ছে…') : result ? tr(\`\${result.total} matching products\`, \`\${result.total}টি পণ্য পাওয়া গেছে\`) : tr('Browse verified shop listings', 'যাচাইকৃত দোকানের পণ্য দেখুন')}</p>
+              <p className="mt-0.5 text-xs text-slate-500">{loading ? tr('Finding matching products…', 'মিল থাকা পণ্য খোঁজা হচ্ছে…') : result ? tr(`${result.total} matching products`, `${result.total}টি পণ্য পাওয়া গেছে`) : tr('Browse verified shop listings', 'যাচাইকৃত দোকানের পণ্য দেখুন')}</p>
             </div>
             <label className="flex items-center gap-2 text-sm">
               <span className="whitespace-nowrap text-slate-500">{tr('Sort by', 'সাজান')}</span>
@@ -316,7 +316,7 @@ function SearchContent() {
               <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {result.items.map((p) => (
                   <li key={p.productId} className="group overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-teal-100 hover:shadow-md">
-                    <Link href={\`/products/\${p.productId}\${toQuery(compareBase)}\`} className="block focus:outline-none focus:ring-2 focus:ring-inset focus:ring-teal-700">
+                    <Link href={`/products/${p.productId}${toQuery(compareBase)}`} className="block focus:outline-none focus:ring-2 focus:ring-inset focus:ring-teal-700">
                       <div className="relative flex h-40 items-center justify-center bg-gradient-to-br from-slate-50 via-white to-teal-50/60">
                         <div className="flex h-20 w-20 items-center justify-center rounded-3xl border border-white bg-white/90 text-3xl font-bold text-teal-800 shadow-sm" aria-hidden="true">
                           {(locale === 'bn' && p.category.nameBn ? p.category.nameBn : p.category.nameEn).slice(0, 1)}
@@ -335,15 +335,15 @@ function SearchContent() {
                           <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">{tr('Starting from', 'দাম শুরু')}</p>
                           <p className="mt-0.5 text-xl font-extrabold tracking-tight text-slate-900">{formatPrice(p.lowestPrice, locale)}</p>
                         </div>
-                        <span className={\`rounded-full px-2.5 py-1 text-[11px] font-semibold \${p.inStock ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}\`}>
+                        <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${p.inStock ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
                           {p.inStock ? tr('In stock', 'স্টকে আছে') : tr('Out of stock', 'স্টক নেই')}
                         </span>
                       </div>
                       <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
-                        <span>{tr(\`\${p.shopCount} verified shop(s)\`, \`\${p.shopCount}টি যাচাইকৃত দোকান\`)}</span>
+                        <span>{tr(`${p.shopCount} verified shop(s)`, `${p.shopCount}টি যাচাইকৃত দোকান`)}</span>
                         {p.nearestDistanceKm !== null && <span>{p.nearestDistanceKm} km {tr('away', 'দূরে')}</span>}
                       </div>
-                      <Link href={\`/products/\${p.productId}\${toQuery(compareBase)}\`} className="mt-3 flex w-full items-center justify-center rounded-xl bg-teal-800 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-900">
+                      <Link href={`/products/${p.productId}${toQuery(compareBase)}`} className="mt-3 flex w-full items-center justify-center rounded-xl bg-teal-800 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-900">
                         {tr('View shop offers', 'দোকানের অফার দেখুন')}
                       </Link>
                     </div>
