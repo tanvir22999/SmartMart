@@ -257,14 +257,16 @@ export class ListingsService {
     const shop = await this.myShop(userId);
     const reason = this.blockedReason(shop.status, shop.seller.status, listing.variant.product.status, listing.inventories.length);
     if (reason) throw new ConflictException({ message: 'The listing cannot be activated yet.', reason });
-    await this.prisma.$transaction(async (tx) => {
-      await this.assertRequiredAttributes(tx, listing.variant.product.categoryId, listing.variant);
-      const updated = await tx.listing.updateMany({
-        where: { id, shopId: shop.id, deletedAt: null },
-        data: { status: 'ACTIVE' },
-      });
-      if (updated.count !== 1) throw new ConflictException('This listing can no longer be activated.');
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    await this.run(() =>
+      this.prisma.$transaction(async (tx) => {
+        await this.assertRequiredAttributes(tx, listing.variant.product.categoryId, listing.variant);
+        const updated = await tx.listing.updateMany({
+          where: { id, shopId: shop.id, deletedAt: null },
+          data: { status: 'ACTIVE' },
+        });
+        if (updated.count !== 1) throw new ConflictException('This listing can no longer be activated.');
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }),
+    );
     return this.view(userId, id);
   }
 
