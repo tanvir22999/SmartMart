@@ -15,7 +15,8 @@ import {
   type SellerInventoryItem,
   type StockAdjustmentKind,
   type StockMovement,
-  type StockMovementType,\n  type SellerOfflineSale,
+  type StockMovementType,
+  type SellerOfflineSale,
 } from '../../lib/inventory';
 import { CatalogueShell, StatePanel, useTr } from '../catalogue/CatalogueShell';
 import { useLocale } from '../i18n/LocaleProvider';
@@ -38,7 +39,10 @@ function statusClass(status: SellerInventoryItem['stockStatus']) {
 function InventoryContent() {
   const tr = useTr();
   const { locale } = useLocale();
-  const [items, setItems] = useState<SellerInventoryItem[] | null>(null);\n  const [sales, setSales] = useState<SellerOfflineSale[]>([]);\n  const [voidingSaleId, setVoidingSaleId] = useState<string | null>(null);\n  const [voidReason, setVoidReason] = useState('');
+  const [items, setItems] = useState<SellerInventoryItem[] | null>(null);
+  const [sales, setSales] = useState<SellerOfflineSale[]>([]);
+  const [voidingSaleId, setVoidingSaleId] = useState<string | null>(null);
+  const [voidReason, setVoidReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -60,8 +64,9 @@ function InventoryContent() {
 
   const load = useCallback(async () => {
     try {
-      const response = await listSellerInventory();
+      const [response, recentSales] = await Promise.all([listSellerInventory(), listSellerOfflineSales()]);
       setItems(response.items);
+      setSales(recentSales);
       setError(null);
     } catch (e) {
       setError(messageFor(e));
@@ -70,18 +75,8 @@ function InventoryContent() {
   }, []);
 
   useEffect(() => {
-    let active = true;
-    listSellerInventory().then((response) => {
-      if (!active) return;
-      setItems(response.items);
-      setError(null);
-    }).catch((e: unknown) => {
-      if (!active) return;
-      setError(messageFor(e));
-      setItems([]);
-    });
-    return () => { active = false; };
-  }, []);
+    void load();
+  }, [load]);
 
   const selectedItem = useMemo(
     () => items?.find((item) => item.id === selected) ?? null,
