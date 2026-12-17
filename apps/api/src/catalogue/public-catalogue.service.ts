@@ -176,7 +176,13 @@ export class PublicCatalogueService {
         count(DISTINCT o."shopId")::int AS shop_count,
         COALESCE(min(o.price) FILTER (WHERE o.avail > 0), min(o.price))::float8 AS min_price,
         min(o.dist)::float8 AS nearest_km,
-        bool_or(o.avail > 0) AS in_stock,
+        CASE
+          WHEN ${dto.inStock === false} THEN EXISTS (
+            SELECT 1 FROM o AS all_o
+            WHERE all_o."productId" = p."id" AND all_o.avail > 0
+          )
+          ELSE bool_or(o.avail > 0)
+        END AS in_stock,
         ${relevance}::float8 AS relevance,
         count(*) OVER() AS total
       FROM "Product" p

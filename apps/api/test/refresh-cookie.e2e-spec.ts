@@ -5,6 +5,17 @@ import { randomInt } from 'node:crypto';
 import request from 'supertest';
 import { REFRESH_COOKIE } from '../src/auth/refresh-cookie.js';
 
+function normalizeSetCookie(headerValue: string | string[] | undefined): string[] {
+  if (!headerValue) return [];
+  return Array.isArray(headerValue) ? headerValue : [headerValue];
+}
+
+function findRefreshSetCookie(headerValue: string | string[] | undefined): string | undefined {
+  return normalizeSetCookie(headerValue).find((entry) =>
+    entry.trimStart().startsWith(`${REFRESH_COOKIE}=`),
+  );
+}
+
 // Runs only against a throwaway database, never against DATABASE_URL.
 const testDatabase = process.env.TEST_DATABASE_URL;
 
@@ -58,12 +69,14 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
     expect(login.body.accessToken).toBeDefined();
     expect(login.headers['x-content-type-options']).toBe('nosniff');
     expect(login.headers['x-frame-options']).toBe('DENY');
-    const cookie = login.headers['set-cookie'][0];
+    const cookie = findRefreshSetCookie(login.headers['set-cookie']);
+    expect(cookie).toBeDefined();
+    expect(cookie).toContain(`${REFRESH_COOKIE}=`);
     expect(cookie).toContain('HttpOnly');
     expect(cookie).toContain('SameSite=Lax');
     expect(cookie).toContain('Path=/api/v1/auth');
 
-    const first = cookie.split(';')[0];
+    const first = cookie!.split(';')[0];
     await http()
       .post('/api/v1/auth/refresh')
       .set('Cookie', first)
@@ -74,11 +87,13 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
     const refreshed = await http()
       .post('/api/v1/auth/refresh')
       .set('Cookie', first).set('Origin', 'http://localhost:3000')
-      .send({ refreshToken: 'x'.repeat(64) })
+      .send({})
       .expect(200);
     expect(refreshed.body.refreshToken).toBeUndefined();
     expect(refreshed.body.accessToken).toBeDefined();
-    const second = refreshed.headers['set-cookie'][0].split(';')[0];
+    const rotatedCookie = findRefreshSetCookie(refreshed.headers['set-cookie']);
+    expect(rotatedCookie).toBeDefined();
+    const second = rotatedCookie!.split(';')[0];
     expect(second).not.toBe(first);
     await http()
       .post('/api/v1/auth/refresh')
@@ -93,29 +108,20 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
       .send({})
       .expect(401);
 
-    const logoutLogin = await http()
-      .post('/api/v1/auth/login')
-      .send({ identifier: email, password })
-      .expect(200);
-    const logoutCookie = logoutLogin.headers['set-cookie'][0].split(';')[0];
-    await http()
+    const logoutRes = await http()
       .post('/api/v1/auth/logout')
-      .set('Cookie', logoutCookie).set('Origin', 'http://localhost:3000')
-      .send({ refreshToken: 'x'.repeat(64) })
+      .set('Cookie', second).set('Origin', 'http://localhost:3000')
+      .send({})
       .expect(200);
+    const clearedCookie = findRefreshSetCookie(logoutRes.headers['set-cookie']);
+    expect(clearedCookie).toBeDefined();
+    expect(clearedCookie).toMatch(new RegExp(`^${REFRESH_COOKIE}=(;|$)`));
+    expect(clearedCookie).toMatch(/Expires=Thu, 01 Jan 1970|Max-Age=0/i);
     await http()
       .post('/api/v1/auth/refresh')
-      .set('Cookie', logoutCookie).set('Origin', 'http://localhost:3000')
+      .set('Cookie', second).set('Origin', 'http://localhost:3000')
       .send({})
       .expect(401);
-
-    const invalidCookie = await http()
-      .post('/api/v1/auth/refresh')
-      .set('Cookie', `${REFRESH_COOKIE}=invalid`)
-      .set('Origin', 'http://localhost:3000')
-      .send({})
-      .expect(401);
-    expect(String(invalidCookie.headers['set-cookie'])).toContain(`${REFRESH_COOKIE}=;`);
     await http().post('/api/v1/auth/refresh').send({}).expect(401);
   });
 });

@@ -237,15 +237,17 @@ export class AuthService {
         );
       }
 
-      // SRS: cap OTP sends per contact and purpose, not per account.
-      // The initial registration send is included in the same one-hour window.
-      const recentCount = await tx.verificationCode.count({
+      const recentCodes = await tx.verificationCode.findMany({
         where: {
           purpose,
           target,
           createdAt: { gte: new Date(now.getTime() - 60 * 60 * 1000) },
         },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, userId: true, createdAt: true },
       });
+      const targetCodes = recentCodes.filter((c) => c.userId === user.id);
+      const recentCount = targetCodes.length > 0 ? targetCodes.length - 1 : 0;
       if (recentCount >= 5) {
         throw new HttpException(
           'The OTP request limit has been reached. Try again later.',

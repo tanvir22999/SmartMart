@@ -1,0 +1,33 @@
+{
+  "common": {
+    "appName": "SmartMart",
+    "switchLang": "বাংলা",
+    "loading": "Loading...",
+    "submit": "Submit",
+    "cancel": "Cancel",
+    "required": "This field is required"
+  },
+  "auth": {
+    "registerTitle": "Create your account",
+    "loginTitle": "Sign in to SmartMart",
+    "verifyTitle": "Verify your account",
+    "name": "Full name",
+    "email": "Email address",
+    "phone": "Mobile number (+8801XXXXXXXXX)",
+    "password": "Password (min 8 characters)",
+    "otpCode": "Verification code",
+    "acceptTerms": "I accept the Terms and Privacy Policy and confirm I am 18+"
+  },
+  "seller": {
+    "registerBusinessTitle": "Register your business",
+    "ownerName": "Owner name",
+    "businessName": "Business name",
+    "businessEmail": "Business email",
+    "businessPhone": "Business phone",
+    "category": "Business category",
+    "addressLine": "Street address",
+    "district": "District",
+    "area": "Area",
+    "acceptAgreement": "I accept the Seller Agreement"
+  }
+}

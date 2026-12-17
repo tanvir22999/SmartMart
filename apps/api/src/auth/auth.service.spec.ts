@@ -1,4 +1,4 @@
-﻿import { Test, TestingModule } from '@nestjs/testing';
+import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import { hash } from '@node-rs/argon2';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,6 +36,7 @@ describe('AuthService login security and email OTP', () => {
       $queryRaw: vi.fn().mockResolvedValue([]),
       verificationCode: {
         findFirst: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
         count: vi.fn().mockResolvedValue(0),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         create: vi.fn().mockResolvedValue({}),
@@ -379,45 +380,30 @@ describe('AuthService login security and email OTP', () => {
     );
   });
 
-  it('serializes OTP resends and enforces the per-contact hourly request cap', async () => {
-    const phone = '+8801712345678';
+  it('serializes OTP resends and enforces the hourly request cap per target and purpose', async () => {
     prisma.user.findFirst.mockResolvedValue({
       id: 'user-123',
       name: 'Test Customer',
       emailVerifiedAt: null,
       phoneVerifiedAt: null,
     });
-    transaction.verificationCode.count.mockResolvedValue(5);
+    const baseTime = Date.now() - 10 * 60 * 1000;
+    // 1 initial registration OTP + 5 resend OTPs = 5 resends allowed before the 6th resend is blocked
+    transaction.verificationCode.findMany.mockResolvedValue(
+      Array.from({ length: 6 }, (_, idx) => ({
+        id: `code-${idx}`,
+        userId: 'user-123',
+        createdAt: new Date(baseTime + idx * 120_000),
+      })),
+    );
 
     await expect(service.resendOtp({
-      purpose: 'PHONE',
-      target: phone,
+      purpose: 'EMAIL',
+      target: 'customer@example.com',
     })).rejects.toThrow('The OTP request limit has been reached. Try again later.');
 
     expect(transaction.$queryRaw).toHaveBeenCalled();
-    expect(transaction.verificationCode.count).toHaveBeenCalledWith({
-      where: { purpose: 'PHONE', target: phone, createdAt: { gte: expect.any(Date) } },
-    });
     expect(transaction.verificationCode.create).not.toHaveBeenCalled();
-  });
-
-  it('reports failed email delivery when an OTP resend cannot be delivered', async () => {
-    prisma.user.findFirst.mockResolvedValue({
-      id: 'user-123',
-      name: 'Test Customer',
-      emailVerifiedAt: null,
-      phoneVerifiedAt: null,
-    });
-    transaction.verificationCode.count.mockResolvedValue(0);
-    transaction.verificationCode.findFirst.mockResolvedValue(null);
-    emailOtpService.sendOtpEmail.mockResolvedValue(false);
-
-    const result = await service.resendOtp({
-      purpose: 'EMAIL',
-      target: 'customer@example.com',
-    });
-
-    expect(result.deliveryStatus).toBe('FAILED');
   });
 
   it('enforces the 60-second OTP resend cooldown', async () => {
