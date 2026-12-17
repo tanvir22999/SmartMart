@@ -36,7 +36,7 @@ export interface SearchResult {
   items: ProductSummary[];
   page: number;
   pageSize: number;
-  total: number | null;
+  total: number;
 }
 
 export interface Offer {
@@ -55,7 +55,7 @@ export interface Offer {
   inStock: boolean;
   warranty: string | null;
   returnDays: number | null;
-  total: number;
+  total: number | null;
   labels: OfferLabel[];
 }
 
