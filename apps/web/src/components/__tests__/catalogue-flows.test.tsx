@@ -52,6 +52,7 @@ describe('catalogue screens', () => {
     expect(toQuery({})).toBe('');
     const f = parseFilters(new URLSearchParams('q=চাল&minPrice=10&condition=BOGUS&sort=price&inStock=true'));
     expect(f).toMatchObject({ q: 'চাল', minPrice: 10, condition: undefined, sort: 'price', inStock: true, page: 1 });
+    expect(parseFilters(new URLSearchParams('inStock=false')).inStock).toBe(false);
   });
 
   it('shows search results from the API using URL filters', async () => {
@@ -91,7 +92,7 @@ describe('catalogue screens', () => {
     );
     render(<SearchPage initialLocale="en" />);
     await screen.findByText('No products match your search.');
-    fireEvent.click(screen.getByLabelText('In stock only'));
+    fireEvent.change(screen.getByLabelText('Stock availability'), { target: { value: 'true' } });
     expect(push).toHaveBeenCalledWith('/search?inStock=true&page=1');
   });
 
