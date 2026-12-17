@@ -42,7 +42,7 @@ function CompareContent() {
     [tr('Product', 'পণ্য'), (o) => (locale === 'bn' && o.productName.nameBn ? o.productName.nameBn : o.productName.nameEn)],
     [tr('Shop', 'দোকান'), (o) => o.shop.name],
     [tr('Price', 'দাম'), (o) => formatPrice(o.price, locale)],
-    [tr('Total', 'মোট'), (o) => formatPrice(o.total, locale)],
+    [tr('Total', 'মোট'), (o) => o.total === null ? tr('Delivery charge unavailable', 'ডেলিভারি চার্জ জানা নেই') : formatPrice(o.total, locale)],
     [tr('Condition', 'অবস্থা'), (o) => o.condition.replace('_', ' ')],
     [tr('Stock', 'স্টক'), (o) => (o.inStock ? tr('In stock', 'স্টকে আছে') : tr('Out of stock', 'স্টক নেই'))],
     [tr('Distance', 'দূরত্ব'), (o) => (o.branch?.distanceKm != null ? `${o.branch.distanceKm} km` : '—')],
