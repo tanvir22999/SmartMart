@@ -72,7 +72,7 @@ jobs:
 
       - name: Seed required test category
         run: |
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'INSERT INTO "Category" ("id", "nameEn", "nameBn", "slug") VALUES (gen_random_uuid(), ''Grocery'', ''মুদি'', ''grocery'') ON CONFLICT ("slug") DO NOTHING;'
+          psql "postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_ci" -v ON_ERROR_STOP=1 -c "INSERT INTO \"Category\" (\"id\", \"nameEn\", \"nameBn\", \"slug\") VALUES (gen_random_uuid(), 'Grocery', 'মুদি', 'grocery') ON CONFLICT (\"slug\") DO NOTHING;"
 
       - name: Verify Prisma migration status
         run: npx prisma migrate status --schema prisma/schema.prisma
@@ -80,7 +80,7 @@ jobs:
       - name: Capture Prisma schema drift
         continue-on-error: true
         run: |
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE smartmart_shadow;'
+          psql "postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_ci" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE smartmart_shadow;'
           npx prisma migrate diff \
             --from-migrations prisma/migrations \
             --to-schema-datamodel prisma/schema.prisma \
