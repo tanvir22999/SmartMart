@@ -84,7 +84,6 @@ jobs:
           npx prisma migrate diff \
             --from-migrations prisma/migrations \
             --to-schema-datamodel prisma/schema.prisma \
-            --shadow-database-url "$SHADOW_DATABASE_URL" \
             > schema-drift.sql
           if [ -s schema-drift.sql ]; then
             echo "Prisma reports SQL differences; review schema-drift.sql (some SQL-only constraints may be intentional)."
