@@ -124,6 +124,34 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     expect(JSON.stringify(product.body)).not.toContain('purchaseCost');
   });
 
+  it('records price history when a scheduled sale window changes', async () => {
+    const s = await seller();
+    const { variantId } = await catalogProduct(`${tag} Scheduled Sale Item`);
+    const saleStarts = new Date(Date.now() + 60 * 60 * 1000);
+    const saleEnds = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    const created = await list(s, variantId, {
+      regularPrice: 1000,
+      salePrice: 900,
+      saleStarts: saleStarts.toISOString(),
+      saleEnds: saleEnds.toISOString(),
+    }).expect(201);
+    const listingId = created.body.listing.id;
+    expect(created.body.listing.effectivePrice).toBe(1000);
+
+    await http()
+      .patch(`/api/v1/seller/listings/${listingId}`)
+      .set('Authorization', s.auth)
+      .send({ saleStarts: new Date(Date.now() - 60 * 1000).toISOString() })
+      .expect(200);
+
+    const history = await prisma.priceHistory.findMany({
+      where: { listingId },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(history).toHaveLength(2);
+    expect(Number(history[1].price)).toBe(900);
+  });
+
   it('keeps stock movements append-only and restricts inventory deletion', async () => {
     const s = await seller();
     const { variantId } = await catalogProduct(`${tag} Immutable Stock Item`);
