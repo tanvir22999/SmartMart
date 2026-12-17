@@ -152,6 +152,21 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     expect(Number(history[1].price)).toBe(900);
   });
 
+  it('rejects inventory assigned to a branch owned by another shop', async () => {
+    const owner = await seller();
+    const other = await seller();
+    const { variantId } = await catalogProduct(`${tag} Branch Ownership Item`);
+    const listing = (await list(owner, variantId).expect(201)).body.listing;
+
+    await expect(prisma.inventory.create({
+      data: {
+        listingId: listing.id,
+        branchId: other.branchId,
+        onHand: 1,
+      },
+    })).rejects.toThrow();
+  });
+
   it('keeps stock movements append-only and restricts inventory deletion', async () => {
     const s = await seller();
     const { variantId } = await catalogProduct(`${tag} Immutable Stock Item`);
