@@ -88,6 +88,15 @@ enum StockMovementType {
   WRITE_OFF
   SALE
   RETURN
+  RESERVE
+  RELEASE
+}
+
+enum ReservationStatus {
+  RESERVED
+  RELEASED
+  FULFILLED
+  EXPIRED
 }
 
 enum VerificationPurpose {
@@ -124,6 +133,7 @@ model User {
   verificationCodes VerificationCode[]
   consents          ConsentRecord[]
   files             StoredFile[]
+  reservations      InventoryReservation[]
 
   @@index([status])
   @@index([createdAt])
@@ -495,13 +505,36 @@ model Inventory {
 
   listing   Listing         @relation(fields: [listingId], references: [id], onDelete: Cascade)
   branch    ShopBranch      @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  movements StockMovement[]
+  movements    StockMovement[]
+  reservations InventoryReservation[]
 
   @@unique([listingId, branchId])
   @@index([branchId])
 }
 
 // Append-only: a database trigger rejects UPDATE and DELETE of single rows.
+// Durable reservation records provide an idempotent stock hold per customer reference.
+model InventoryReservation {
+  id          String            @id @default(uuid()) @db.Uuid
+  inventoryId String            @db.Uuid
+  customerId  String            @db.Uuid
+  reference   String            @db.Uuid
+  quantity    Decimal           @db.Decimal(12, 3)
+  status      ReservationStatus @default(RESERVED)
+  expiresAt   DateTime          @db.Timestamptz(6)
+  releasedAt  DateTime?         @db.Timestamptz(6)
+  fulfilledAt DateTime?         @db.Timestamptz(6)
+  createdAt   DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime          @updatedAt @db.Timestamptz(6)
+
+  inventory Inventory @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
+  customer  User      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@unique([customerId, reference])
+  @@index([inventoryId, status, expiresAt])
+  @@index([customerId, createdAt])
+}
+
 model StockMovement {
   id            String            @id @default(uuid()) @db.Uuid
   inventoryId   String            @db.Uuid
