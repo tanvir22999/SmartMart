@@ -24,6 +24,25 @@ test.describe('SmartMart Onboarding & Verification E2E', () => {
       });
     });
 
+    let uploadCount = 0;
+    await page.route('**/api/v1/uploads', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      uploadCount += 1;
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { fileId: `file-${uploadCount}` } }),
+      });
+    });
+    await page.route('**/api/v1/uploads/**', async (route) => {
+      if (route.request().method() !== 'PUT') return route.continue();
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { status: 'UPLOADED' } }),
+      });
+    });
+
     await page.route('**/api/v1/seller/business', async (route) => {
       if (route.request().method() === 'POST') {
         await route.fulfill({
@@ -65,11 +84,15 @@ test.describe('SmartMart Onboarding & Verification E2E', () => {
     ).toBeVisible();
 
     await page.getByRole('button', { name: 'Upload Docs' }).click();
-    await page.locator('input[type="file"]').setInputFiles({
-      name: 'nid.png',
-      mimeType: 'image/png',
-      buffer: Buffer.from('fake-nid-image'),
-    });
+    await page.getByLabel('Trade licence number').fill('TL-123');
+    const documentInputs = page.locator('input[type="file"]');
+    for (let index = 0; index < 3; index += 1) {
+      await documentInputs.nth(index).setInputFiles({
+        name: `document-${index}.png`,
+        mimeType: 'image/png',
+        buffer: Buffer.from(`fake-document-${index}`),
+      });
+    }
     await page.getByRole('button', { name: 'Submit' }).click();
 
     await expect(
