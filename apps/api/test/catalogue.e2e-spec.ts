@@ -213,13 +213,15 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     const { variantId, productId } = await catalogProduct(`${tag} Compare Phone`);
     await list(near, variantId, { regularPrice: 1000 }).expect(201);
     await list(far, variantId, { regularPrice: 900 }).expect(201);
-    const out = await seller();
+    const out = await seller(true, 23.81031, 90.4125);
     await list(out, variantId, { regularPrice: 100, stock: [{ branchId: out.branchId, quantity: 0 }] }).expect(201);
 
     const offers = (await http().get(`/api/v1/products/${productId}/offers`).query({ lat: 23.8103, lng: 90.4125 }).expect(200)).body;
     const rows: any[] = offers.items;
     const cheapest = rows.find((r) => r.labels?.includes('CHEAPEST'));
     expect(cheapest.price ?? cheapest.effectivePrice).toBe(900);
+    const outOfStock = rows.find((r) => r.inStock === false);
+    expect(outOfStock.branch).toBeNull();
 
     const priced = await http().get('/api/v1/search/products').query({ q: `${tag} compare`, minPrice: 950 }).expect(200);
     expect(JSON.stringify(priced.body)).toContain(productId);
