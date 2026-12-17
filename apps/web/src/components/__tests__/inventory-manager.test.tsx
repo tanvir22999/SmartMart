@@ -56,8 +56,7 @@ describe('seller inventory workspace', () => {
         return response([]);
       }
       if (path.includes('/seller/inventory')) {
-        if (path.endsWith('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) return response([]);
-      return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
+        return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
       }
       return response({});
     });
@@ -106,7 +105,7 @@ describe('seller inventory workspace', () => {
   it('reviews and confirms an offline sale with a stable reference', async () => {
     fetchMock.mockImplementation(async (url, init) => {
       const path = String(url);
-      if (path.includes('/seller/inventory/offline-sales')) {
+      if (path.endsWith('/seller/inventory/offline-sales') && init?.method === 'POST') {
         return response({
           sale: { id: 'sale-1', totalAmount: 300, soldAt: '2026-12-17T10:00:00.000Z', lines: [] },
           replayed: false,
