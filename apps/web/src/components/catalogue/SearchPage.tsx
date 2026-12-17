@@ -17,13 +17,14 @@ export function parseFilters(params: URLSearchParams) {
   const num = (key: string) => (params.get(key) ? Number(params.get(key)) : undefined);
   const condition = params.get('condition') as Condition | null;
   const sort = params.get('sort');
+  const stock = params.get('inStock');
   return {
     q: params.get('q') ?? '',
     categoryId: params.get('categoryId') ?? undefined,
     minPrice: num('minPrice'),
     maxPrice: num('maxPrice'),
     condition: condition && CONDITIONS.includes(condition) ? condition : undefined,
-    inStock: params.get('inStock') === 'true' ? true : undefined,
+    inStock: stock === 'true' ? true : stock === 'false' ? false : undefined,
     sort: (sort === 'price' || sort === 'distance' || sort === 'relevance' ? sort : undefined) as
       | 'price' | 'distance' | 'relevance' | undefined,
     lat: num('lat'),
@@ -129,9 +130,18 @@ function SearchContent() {
           </select>
         </label>
 
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={Boolean(filters.inStock)} onChange={(e) => update({ inStock: e.target.checked || undefined })} />
-          {tr('In stock only', 'শুধু স্টকে আছে')}
+        <label className="block">
+          <span className="mb-1 block font-semibold">{tr('Stock availability', 'স্টকের অবস্থা')}</span>
+          <select
+            aria-label={tr('Stock availability', 'স্টকের অবস্থা')}
+            value={filters.inStock === true ? 'true' : filters.inStock === false ? 'false' : ''}
+            onChange={(e) => update({ inStock: e.target.value === 'true' ? true : e.target.value === 'false' ? false : undefined })}
+            className="w-full rounded-lg border border-slate-200 px-2 py-2"
+          >
+            <option value="">{tr('Any', 'যেকোনো')}</option>
+            <option value="true">{tr('In stock only', 'শুধু স্টকে আছে')}</option>
+            <option value="false">{tr('Out of stock', 'স্টক নেই')}</option>
+          </select>
         </label>
 
         <label className="block">
