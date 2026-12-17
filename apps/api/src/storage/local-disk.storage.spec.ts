@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { LocalDiskStorage } from './local-disk.storage.js';
@@ -45,7 +45,7 @@ describe('LocalDiskStorage', () => {
     const plaintext = Buffer.from('%PDF-1.7 legacy document');
     const key = 'private/owner/legacy';
     const path = join(root, key);
-    await import('node:fs/promises').then(({ mkdir }) => mkdir(join(root, 'private/owner'), { recursive: true }));
+    await mkdir(join(root, 'private/owner'), { recursive: true });
     await writeFile(path, plaintext);
 
     await expect(storage.get(key)).resolves.toEqual(plaintext);
