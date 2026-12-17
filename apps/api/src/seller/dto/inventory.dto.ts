@@ -68,6 +68,11 @@ export class InventoryQueryDto {
   pageSize?: number;
 }
 
+export class UpdateLowStockThresholdDto {
+  @Type(() => Number) @IsInt() @Min(0) @Max(1_000_000)
+  threshold!: number;
+}
+
 export class StockMovementQueryDto {
   @IsOptional() @IsIn(['OPENING', 'ADJUSTMENT', 'WRITE_OFF', 'SALE', 'RETURN'])
   type?: 'OPENING' | 'ADJUSTMENT' | 'WRITE_OFF' | 'SALE' | 'RETURN';
