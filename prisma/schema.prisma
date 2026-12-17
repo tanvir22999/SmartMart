@@ -488,8 +488,10 @@ model Inventory {
   branchId      String   @db.Uuid
   onHand        Decimal  @db.Decimal(12, 3)
   reserved      Decimal  @default(0) @db.Decimal(12, 3)
-  priceOverride Decimal? @db.Decimal(12, 2)
-  updatedAt     DateTime @updatedAt @db.Timestamptz(6)
+  priceOverride       Decimal? @db.Decimal(12, 2)
+  lowStockThreshold   Int      @default(5)
+  lowStockAlertActive Boolean  @default(false)
+  updatedAt           DateTime @updatedAt @db.Timestamptz(6)
 
   listing   Listing         @relation(fields: [listingId], references: [id], onDelete: Cascade)
   branch    ShopBranch      @relation(fields: [branchId], references: [id], onDelete: Cascade)
