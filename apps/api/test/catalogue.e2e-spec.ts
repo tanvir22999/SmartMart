@@ -403,4 +403,78 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     await http().post('/api/v1/seller/listings').set('Authorization', s.auth).send(body({ storage: '128GB', unknown_attribute: 'not-defined' })).expect(422);
     await http().post('/api/v1/seller/listings').set('Authorization', s.auth).send(body({ storage: '128GB' })).expect(201);
   });
+  it('hides restricted categories and prevents sellers from bypassing the restriction', async () => {
+    const s = await seller();
+    const admin = await user('ADMIN');
+    const slug = `${tag}-restricted`;
+    const parent = (await http().post('/api/v1/admin/categories')
+      .set('Authorization', admin.auth)
+      .send({ nameEn: 'Restricted parent', nameBn: 'সীমাবদ্ধ', slug })
+      .expect(201)).body;
+    const child = (await http().post('/api/v1/admin/categories')
+      .set('Authorization', admin.auth)
+      .send({ nameEn: 'Restricted child', nameBn: 'সীমাবদ্ধ শিশু', slug: `${slug}-child`, parentId: parent.id })
+      .expect(201)).body;
+
+    await http().patch(`/api/v1/admin/categories/${parent.id}`)
+      .set('Authorization', admin.auth)
+      .send({ isRestricted: true })
+      .expect(409);
+
+    const product = await prisma.product.create({
+      data: {
+        categoryId: child.id,
+        nameEn: `${tag} Restricted Item`,
+        status: 'ACTIVE',
+        variants: { create: { variantKey: 'default', attributes: {} } },
+      },
+      include: { variants: true },
+    });
+    const listing = await http().post('/api/v1/seller/listings')
+      .set('Authorization', s.auth)
+      .send({
+        variantId: product.variants[0].id,
+        condition: 'NEW',
+        regularPrice: 100,
+        stock: [{ branchId: s.branchId, quantity: 2 }],
+      })
+      .expect(201);
+    expect(listing.body.published).toBe(true);
+
+    await http().patch(`/api/v1/admin/categories/${child.id}`)
+      .set('Authorization', admin.auth)
+      .send({ isRestricted: true })
+      .expect(200);
+
+    await http().get(`/api/v1/products/${product.id}`).expect(404);
+    await http().get(`/api/v1/products/${product.id}/offers`).expect(404);
+    await http().post('/api/v1/seller/listings')
+      .set('Authorization', s.auth)
+      .send({
+        variantId: product.variants[0].id,
+        condition: 'NEW',
+        regularPrice: 100,
+        stock: [{ branchId: s.branchId, quantity: 2 }],
+      })
+      .expect(404);
+    await http().post(`/api/v1/seller/listings/${listing.body.listing.id}/status`)
+      .set('Authorization', s.auth)
+      .send({ active: true })
+      .expect(409);
+    await http().post('/api/v1/admin/categories')
+      .set('Authorization', admin.auth)
+      .send({ nameEn: 'Nested restricted', nameBn: 'সীমাবদ্ধ', slug: `${slug}-nested`, parentId: child.id })
+      .expect(400);
+  });
+
+  it('does not publish listings from an inactive shop', async () => {
+    const s = await seller();
+    const { variantId } = await catalogProduct(`${tag} Inactive Shop Item`);
+    await prisma.shop.update({ where: { id: s.shopId }, data: { status: 'DRAFT' } });
+
+    const response = await list(s, variantId).expect(201);
+    expect(response.body.published).toBe(false);
+    expect(response.body.notPublishedReason).toBe('SHOP_NOT_ACTIVE');
+  });
+
 });
