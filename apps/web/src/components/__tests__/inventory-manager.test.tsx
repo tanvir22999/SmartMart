@@ -63,7 +63,7 @@ describe('seller inventory workspace', () => {
   it('shows branch stock and submits an adjustment with a unique operation ID', async () => {
     render(<InventoryManager />);
     expect(await screen.findByText('Miniket Rice 5kg')).toBeTruthy();
-    expect(screen.getByText('কম স্টক')).toBeTruthy();
+    expect(screen.getAllByText('কম স্টক')).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'স্টক পরিবর্তন' }));
 
     fireEvent.change(screen.getByLabelText('পরিমাণ পরিবর্তন'), { target: { value: '3' } });
