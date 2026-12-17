@@ -123,11 +123,11 @@ describe('seller inventory workspace', () => {
     expect(screen.getByText('৳৩০০')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'দোকানের বিক্রয় নিশ্চিত করুন' }));
 
-    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
-      String(url).includes('/seller/inventory/offline-sales'),
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) =>
+      String(url).includes('/seller/inventory/offline-sales') && init?.method === 'POST',
     )).toBe(true));
-    const call = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes('/seller/inventory/offline-sales'),
+    const call = fetchMock.mock.calls.find(([url, init]) =>
+      String(url).includes('/seller/inventory/offline-sales') && init?.method === 'POST',
     )!;
     const body = JSON.parse(String((call[1] as RequestInit).body));
     expect(body).toMatchObject({
