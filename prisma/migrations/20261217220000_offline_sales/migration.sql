@@ -24,6 +24,7 @@ CREATE TABLE "OfflineSaleLine" (
   "sku" VARCHAR(80) NOT NULL,
   "quantity" DECIMAL(12,3) NOT NULL,
   "unitPrice" DECIMAL(12,2) NOT NULL,
+  "requestedUnitPrice" DECIMAL(12,2),
   "lineTotal" DECIMAL(14,2) NOT NULL,
   CONSTRAINT "OfflineSaleLine_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "OfflineSaleLine_quantity_positive" CHECK ("quantity" > 0),
