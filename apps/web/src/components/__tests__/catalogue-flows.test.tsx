@@ -17,6 +17,10 @@ vi.mock('next/link', () => ({
   ),
 }));
 
+vi.mock('next/image', () => ({
+  default: ({ unoptimized: _unoptimized, ...props }: React.ImgHTMLAttributes<HTMLImageElement> & { unoptimized?: boolean }) => <img {...props} />,
+}));
+
 import { SearchPage, parseFilters } from '../catalogue/SearchPage';
 import { ProductPage } from '../catalogue/ProductPage';
 import { ComparePage } from '../catalogue/ComparePage';
@@ -44,6 +48,11 @@ describe('catalogue screens', () => {
     currentParams = new URLSearchParams();
     fetchMock.mockReset();
     vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: vi.fn(() => 'blob:test-image'),
+      revokeObjectURL: vi.fn(),
+    });
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -52,6 +61,7 @@ describe('catalogue screens', () => {
     expect(toQuery({})).toBe('');
     const f = parseFilters(new URLSearchParams('q=চাল&brandId=brand-1&minPrice=10&condition=BOGUS&sort=price&inStock=true'));
     expect(f).toMatchObject({ q: 'চাল', brandId: 'brand-1', minPrice: 10, condition: undefined, sort: 'price', inStock: true, page: 1 });
+    expect(parseFilters(new URLSearchParams('lat=23.8&lng=90.4&radiusKm=10'))).toMatchObject({ lat: 23.8, lng: 90.4, radiusKm: 10 });
     expect(parseFilters(new URLSearchParams('inStock=false')).inStock).toBe(false);
   });
 
@@ -68,7 +78,21 @@ describe('catalogue screens', () => {
     const call = urls().find((u) => u.includes('/search/products'))!;
     expect(call).toContain('q=rice');
     expect(call).toContain('sort=price');
-    expect(screen.getByText('In stock')).toBeTruthy();
+    expect(screen.getAllByText('In stock').length).toBeGreaterThan(0);
+  });
+
+  it('previews an image locally and explains that catalogue matching currently uses text', async () => {
+    fetchMock.mockImplementation(async (url) => {
+      const u = String(url);
+      if (u.includes('/categories') || u.includes('/brands')) return json([]);
+      return json({ items: [], page: 1, pageSize: 20, total: 0 });
+    });
+    render(<SearchPage initialLocale="en" />);
+    const file = new File(['image-bytes'], 'rice.jpg', { type: 'image/jpeg' });
+    fireEvent.change(screen.getByLabelText('Add product image'), { target: { files: [file] } });
+    expect(await screen.findByAltText('Selected product reference')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Search products' }));
+    expect((await screen.findAllByText(/Image matching is planned for the AI search phase/)).length).toBeGreaterThan(0);
   });
 
   it('shows empty and error states for search', async () => {
@@ -78,7 +102,7 @@ describe('catalogue screens', () => {
       return json({ items: [], page: 1, pageSize: 20, total: 0 });
     });
     const { unmount } = render(<SearchPage initialLocale="en" />);
-    expect(await screen.findByText('No products match your search.')).toBeTruthy();
+    expect(await screen.findByText(/No products match your search/)).toBeTruthy();
     unmount();
 
     fetchMock.mockReset();
@@ -98,7 +122,7 @@ describe('catalogue screens', () => {
       return json({ items: [], page: 1, pageSize: 20, total: 0 });
     });
     render(<SearchPage initialLocale="en" />);
-    await screen.findByText('No products match your search.');
+    await screen.findByText(/No products match your search/);
     fireEvent.change(screen.getByLabelText('Stock availability'), { target: { value: 'true' } });
     expect(push).toHaveBeenCalledWith('/search?inStock=true&page=1');
   });
