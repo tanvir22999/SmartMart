@@ -168,7 +168,8 @@ describe('catalogue screens', () => {
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Test laptop' } });
     fireEvent.click(screen.getByText('Find in catalogue'));
 
-    fireEvent.change(await screen.findByLabelText('Category'), { target: { value: 'cat1' } });
+    await screen.findByRole('option', { name: 'Electronics' });
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'cat1' } });
     fireEvent.change(screen.getByLabelText('Storage'), { target: { value: '512GB' } });
     fireEvent.change(screen.getByLabelText('RAM'), { target: { value: '8' } });
     fireEvent.change(screen.getByLabelText('Price ৳'), { target: { value: '50000' } });
