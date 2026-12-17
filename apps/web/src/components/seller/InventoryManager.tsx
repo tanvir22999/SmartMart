@@ -158,7 +158,7 @@ function InventoryContent() {
     setNotice(null);
     try {
       const result = await exportSellerStockMovements(inventoryId, { type: historyType || undefined, from: historyFrom || undefined, to: historyTo || undefined });
-      const blob = new Blob(['\\uFEFF', result.csv], { type: 'text/csv;charset=utf-8' });
+      const blob = new Blob(['\uFEFF', result.csv], { type: 'text/csv;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
