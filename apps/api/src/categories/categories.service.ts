@@ -28,7 +28,7 @@ export class CategoriesService {
   /** Active categories and their public attribute definitions as a tree. */
   async tree(lang: 'bn' | 'en'): Promise<CategoryNode[]> {
     const rows = await this.prisma.category.findMany({
-      where: { isActive: true },
+      where: { isActive: true, isRestricted: false },
       orderBy: [{ sortOrder: 'asc' }, { nameEn: 'asc' }],
       include: {
         attributes: {
