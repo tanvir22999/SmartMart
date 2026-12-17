@@ -60,7 +60,7 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
   async cleanupExpiredUploads(now = new Date()): Promise<number> {
     await this.prisma.storedFile.updateMany({
       where: {
-        status: { in: ['PENDING', 'UPLOADED'] },
+        status: { in: ['PENDING', 'UPLOADING', 'UPLOADED'] },
         expiresAt: { lte: now },
         document: null,
       },
@@ -138,49 +138,71 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
 
   async receive(userId: string, fileId: string, body: Readable) {
     const file = await this.prisma.storedFile.findFirst({
+      where: { id: fileId, ownerUserId: userId },
+    });
+    if (!file) throw new NotFoundException('Upload not found.');
+    if (file.status !== 'PENDING') {
+      throw new ConflictException('This file was already uploaded or is being uploaded.');
+    }
+    if (!file.expiresAt || file.expiresAt <= new Date()) {
+      throw new NotFoundException('Upload has expired.');
+    }
+
+    // Claim the file before writing bytes so concurrent PUTs cannot overwrite it.
+    const claimed = await this.prisma.storedFile.updateMany({
       where: {
-        id: fileId,
+        id: file.id,
         ownerUserId: userId,
         status: 'PENDING',
         expiresAt: { gt: new Date() },
       },
+      data: { status: 'UPLOADING' },
     });
-    if (!file) throw new NotFoundException('Upload not found or expired.');
+    if (claimed.count !== 1) {
+      throw new ConflictException('This file was already uploaded or is being uploaded.');
+    }
 
-    // An uploaded file is never replaced, so reviewed evidence cannot change.
-    const chunks: Buffer[] = [];
-    let size = 0;
-    for await (const chunk of body) {
-      size += (chunk as Buffer).length;
-      if (size > MAX_UPLOAD_BYTES) {
-        throw new PayloadTooLargeException('The file is larger than 5 MB.');
+    try {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of body) {
+        size += (chunk as Buffer).length;
+        if (size > MAX_UPLOAD_BYTES) {
+          throw new PayloadTooLargeException('The file is larger than 5 MB.');
+        }
+        chunks.push(chunk as Buffer);
       }
-      chunks.push(chunk as Buffer);
-    }
-    if (size === 0) throw new BadRequestException('The file is empty.');
+      if (size === 0) throw new BadRequestException('The file is empty.');
 
-    const data = Buffer.concat(chunks);
-    if (detectMime(data) !== file.mime) {
-      throw new UnprocessableEntityException(
-        'The file content does not match an allowed type.',
-      );
-    }
+      const data = Buffer.concat(chunks);
+      if (detectMime(data) !== file.mime) {
+        throw new UnprocessableEntityException(
+          'The file content does not match an allowed type.',
+        );
+      }
 
-    await this.storage.put(file.objectKey, data);
-    const updated = await this.prisma.storedFile.updateMany({
-      where: {
-        id: file.id,
-        status: 'PENDING',
-        expiresAt: { gt: new Date() },
-      },
-      data: { status: 'UPLOADED', sizeBytes: size },
-    });
-    if (updated.count !== 1) {
-      await this.storage.delete(file.objectKey);
-      throw new ConflictException('This file was already uploaded or expired.');
-    }
+      await this.storage.put(file.objectKey, data);
+      const updated = await this.prisma.storedFile.updateMany({
+        where: {
+          id: file.id,
+          status: 'UPLOADING',
+          expiresAt: { gt: new Date() },
+        },
+        data: { status: 'UPLOADED', sizeBytes: size },
+      });
+      if (updated.count !== 1) {
+        await this.storage.delete(file.objectKey);
+        throw new ConflictException('This file has expired.');
+      }
 
-    return { fileId: file.id, status: 'UPLOADED' };
+      return { fileId: file.id, status: 'UPLOADED' };
+    } catch (error) {
+      await this.prisma.storedFile.updateMany({
+        where: { id: file.id, status: 'UPLOADING' },
+        data: { status: 'PENDING' },
+      });
+      throw error;
+    }
   }
 
   private secret() {
