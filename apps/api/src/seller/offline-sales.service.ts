@@ -194,6 +194,19 @@ export class OfflineSalesService {
   }
 
 
+
+  async list(sellerId: string) {
+    return this.prisma.offlineSale.findMany({
+      where: { sellerId },
+      orderBy: [{ soldAt: 'desc' }, { id: 'desc' }],
+      take: 50,
+      include: {
+        branch: { select: { name: true } },
+        lines: { select: { id: true, productName: true, sku: true, quantity: true, unitPrice: true, lineTotal: true } },
+      },
+    });
+  }
+
   async voidSale(sellerId: string, saleId: string, reason: string) {
     const normalizedReason = reason.trim();
     if (!normalizedReason) throw new BadRequestException('A void reason is required.');
