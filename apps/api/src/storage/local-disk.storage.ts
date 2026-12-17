@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { StorageProvider } from './storage.provider.js';
 
@@ -27,5 +27,9 @@ export class LocalDiskStorage extends StorageProvider {
 
   get(key: string) {
     return readFile(this.path(key));
+  }
+
+  async delete(key: string) {
+    await rm(this.path(key), { force: true });
   }
 }
