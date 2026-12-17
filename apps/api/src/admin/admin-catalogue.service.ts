@@ -36,8 +36,11 @@ export class AdminCatalogueService {
       let cursor: string | null = dto.parentId;
       depth = 0;
       while (cursor) {
-        const node: { parentId: string | null } | null = await this.prisma.category.findUnique({ where: { id: cursor }, select: { parentId: true } });
+        const node: { parentId: string | null; isActive: boolean; isRestricted: boolean } | null = await this.prisma.category.findUnique({ where: { id: cursor }, select: { parentId: true, isActive: true, isRestricted: true } });
         if (!node) throw new BadRequestException('Parent category not found.');
+        if (!node.isActive || node.isRestricted) {
+          throw new BadRequestException('Parent category is inactive or restricted.');
+        }
         depth += 1;
         cursor = node.parentId;
       }
@@ -59,6 +62,12 @@ export class AdminCatalogueService {
   async updateCategory(adminId: string, id: string, dto: UpdateCategoryDto, ip?: string) {
     const before = await this.prisma.category.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('Category not found.');
+    if (dto.isActive === false || dto.isRestricted === true) {
+      const children = await this.prisma.category.count({ where: { parentId: id } });
+      if (children > 0) {
+        throw new ConflictException('Deactivate or restrict child categories first.');
+      }
+    }
     return this.prisma.$transaction(async (tx) => {
       const after = await tx.category.update({ where: { id }, data: dto });
       await this.audit(tx, adminId, 'CATEGORY_UPDATE', 'Category', id, before, after, ip);
