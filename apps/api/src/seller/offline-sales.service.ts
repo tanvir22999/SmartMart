@@ -116,7 +116,7 @@ export class OfflineSalesService {
             || inventory.listing.variant.product.nameEn
             || inventory.listing.variant.product.nameBn
             || 'Product';
-          return { inventory, onHand, reserved, quantity, unitPrice, lineTotal, productName };
+          return { inventory, onHand, reserved, quantity, unitPrice, requestedUnitPrice: line.unitPrice, lineTotal, productName };
         });
 
         const totalAmount = prepared.reduce(
@@ -136,7 +136,7 @@ export class OfflineSalesService {
                 sku: line.inventory.listing.sku,
                 quantity: line.quantity,
                 unitPrice: line.unitPrice,
-                requestedUnitPrice: line.unitPrice === undefined ? null : new Prisma.Decimal(line.unitPrice),
+                requestedUnitPrice: line.requestedUnitPrice === undefined ? null : new Prisma.Decimal(line.requestedUnitPrice),
                 lineTotal: line.lineTotal,
               })),
             },
