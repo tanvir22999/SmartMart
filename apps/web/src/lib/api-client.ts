@@ -37,6 +37,7 @@ export const tokenStore = {
 if (typeof window !== 'undefined') {
   try {
     window.localStorage.removeItem('sm_access');
+    window.localStorage.removeItem('sm_refresh');
   } catch {
     // Storage may be unavailable in privacy-restricted browser contexts.
   }
