@@ -48,8 +48,6 @@ interface RequestOptions extends Omit<RequestInit, 'body'> {
 
 // Browser requests use the same-origin Next.js proxy by default. A direct API
 // origin remains available for deployments that intentionally opt out of it.
-// Browser requests use the same-origin Next.js proxy by default. A direct API
-// origin remains available for deployments that intentionally opt out of it.
 const configuredApiBase =
   (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_API_URL?.trim()) ||
   '/api/v1';
