@@ -121,8 +121,8 @@ function SearchContent() {
     update({ q });
     if (imageFile) {
       setActionError(tr(
-        'Your image is attached as a visual reference. Current catalogue results are matched from your text description.',
-        'ছবিটি visual reference হিসেবে যুক্ত আছে। বর্তমানে ক্যাটালগের ফলাফল আপনার লেখা বর্ণনা দিয়ে খোঁজা হচ্ছে।',
+        'Image preview selected. Current catalogue results are matched from your text description.',
+        'ছবির preview নির্বাচিত হয়েছে। বর্তমানে ক্যাটালগের ফলাফল আপনার লেখা বর্ণনা দিয়ে খোঁজা হচ্ছে।',
       ));
     }
   };
@@ -246,11 +246,11 @@ function SearchContent() {
             <div className="grid grid-cols-2 gap-2">
               <label>
                 <span className="sr-only">{tr('Minimum price', 'সর্বনিম্ন দাম')}</span>
-                <input aria-label={tr('Min ৳', 'সর্বনিম্ন ৳')} key={filters.minPrice ?? ''} type="number" min={0} value={filters.minPrice ?? ''} onChange={(e) => update({ minPrice: e.target.value ? Number(e.target.value) : undefined })} placeholder={tr('Min ৳', 'সর্বনিম্ন ৳')} className={inputClass} />
+                <input aria-label={tr('Min ৳', 'সর্বনিম্ন ৳')} key={filters.minPrice ?? ''} type="number" min={0} defaultValue={filters.minPrice ?? ''} onBlur={(e) => update({ minPrice: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} placeholder={tr('Min ৳', 'সর্বনিম্ন ৳')} className={inputClass} />
               </label>
               <label>
                 <span className="sr-only">{tr('Maximum price', 'সর্বোচ্চ দাম')}</span>
-                <input aria-label={tr('Max ৳', 'সর্বোচ্চ ৳')} key={filters.maxPrice ?? ''} type="number" min={0} value={filters.maxPrice ?? ''} onChange={(e) => update({ maxPrice: e.target.value ? Number(e.target.value) : undefined })} placeholder={tr('Max ৳', 'সর্বোচ্চ ৳')} className={inputClass} />
+                <input aria-label={tr('Max ৳', 'সর্বোচ্চ ৳')} key={filters.maxPrice ?? ''} type="number" min={0} defaultValue={filters.maxPrice ?? ''} onBlur={(e) => update({ maxPrice: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} placeholder={tr('Max ৳', 'সর্বোচ্চ ৳')} className={inputClass} />
               </label>
             </div>
           </div>
@@ -321,6 +321,7 @@ function SearchContent() {
                         <div className="flex h-20 w-20 items-center justify-center rounded-3xl border border-white bg-white/90 text-3xl font-bold text-teal-800 shadow-sm" aria-hidden="true">
                           {(locale === 'bn' && p.category.nameBn ? p.category.nameBn : p.category.nameEn).slice(0, 1)}
                         </div>
+                        <span className="absolute right-3 top-3 rounded-full bg-white/90 px-2 py-1 text-[10px] font-medium text-slate-400">{tr('Photo not provided', 'ছবি নেই')}</span>
                         <span className="absolute bottom-3 left-3 rounded-full border border-white bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-slate-600">{locale === 'bn' && p.category.nameBn ? p.category.nameBn : p.category.nameEn}</span>
                       </div>
                       <div className="p-4 pb-2">
