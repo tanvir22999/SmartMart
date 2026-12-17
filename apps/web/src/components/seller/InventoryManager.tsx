@@ -314,7 +314,7 @@ function InventoryContent() {
                   }} className={`${button} border border-amber-200 bg-white text-amber-900 hover:bg-amber-100`}>{tr('Save threshold', 'সীমা সংরক্ষণ')}</button>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <button type="button" onClick={() => { setSelected(selected === item.id ? null : item.id); setHistoryFor(null); setNotice(null); }} className={`${button} bg-[#102b52] text-white hover:bg-[#183d70]`}>
+                  <button type="button" onClick={() => { setSelected(selected === item.id ? null : item.id); setHistoryFor(null); setPendingSaleReference(null); setNotice(null); }} className={`${button} bg-[#102b52] text-white hover:bg-[#183d70]`}>
                     {selected === item.id ? tr('Close stock tools', 'স্টক টুল বন্ধ') : tr('Adjust stock', 'স্টক পরিবর্তন')}
                   </button>
                   <button type="button" onClick={() => void showHistory(item)} className={`${button} border border-slate-200 text-slate-700 hover:bg-slate-50`}>
