@@ -75,6 +75,13 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
       .send({})
       .expect(401);
 
+    // Reusing the old token must revoke the current token in the same session.
+    await http()
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', second)
+      .send({})
+      .expect(401);
+
     await http()
       .post('/api/v1/auth/logout')
       .set('Cookie', second)
