@@ -48,7 +48,10 @@ interface RequestOptions extends Omit<RequestInit, 'body'> {
 const configuredApiBase =
   (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_API_URL) ||
   'http://localhost:3001/api/v1';
-const API_BASE = configuredApiBase.replace(/\\/+$/, '');
+const normalizedApiBase = configuredApiBase.replace(/\/+$/, '');
+const API_BASE = normalizedApiBase.endsWith('/api/v1')
+  ? normalizedApiBase
+  : `${normalizedApiBase}/api/v1`;
 
 export const API_ORIGIN = new URL(API_BASE).origin;
 

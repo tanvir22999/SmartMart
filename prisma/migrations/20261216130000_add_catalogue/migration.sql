@@ -163,7 +163,7 @@ ALTER TABLE "Listing" ADD CONSTRAINT "Listing_variantId_fkey" FOREIGN KEY ("vari
 ALTER TABLE "PriceHistory" ADD CONSTRAINT "PriceHistory_listingId_fkey" FOREIGN KEY ("listingId") REFERENCES "Listing"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "Inventory" ADD CONSTRAINT "Inventory_listingId_fkey" FOREIGN KEY ("listingId") REFERENCES "Listing"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "Inventory" ADD CONSTRAINT "Inventory_branchId_fkey" FOREIGN KEY ("branchId") REFERENCES "ShopBranch"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "StockMovement" ADD CONSTRAINT "StockMovement_inventoryId_fkey" FOREIGN KEY ("inventoryId") REFERENCES "Inventory"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "StockMovement" ADD CONSTRAINT "StockMovement_inventoryId_fkey" FOREIGN KEY ("inventoryId") REFERENCES "Inventory"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- Constraints Prisma cannot express
 CREATE UNIQUE INDEX "Listing_one_live_per_shop_variant_condition" ON "Listing"("shopId", "variantId", "condition") WHERE "deletedAt" IS NULL;
@@ -182,7 +182,7 @@ $$;
 
 -- Row-level only, so removing a listing's inventory (cascade) is not blocked
 -- by TRUNCATE, which is an administrator operation.
-CREATE TRIGGER "StockMovement_append_only" BEFORE UPDATE ON "StockMovement"
+CREATE TRIGGER "StockMovement_append_only" BEFORE UPDATE OR DELETE ON "StockMovement"
     FOR EACH ROW EXECUTE FUNCTION "reject_stock_movement_change"();
 
 -- Search synonyms (SRS FR-CUS-009): Bangla, English and romanised Bangla.
