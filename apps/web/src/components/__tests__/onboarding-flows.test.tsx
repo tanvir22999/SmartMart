@@ -209,6 +209,7 @@ describe('SmartMart Onboarding & Verification UI Flows', () => {
       Object.defineProperty(input, 'files', { value: [file], configurable: true });
       fireEvent.change(input);
     });
+    expect(await screen.findByText('Selected file: doc0.png')).toBeTruthy();
     fireEvent.submit(container.querySelector('form')!);
 
     await waitFor(() => {

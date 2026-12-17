@@ -128,19 +128,23 @@ export class PublicCatalogueService {
     if (dto.minPrice !== undefined) offerFilters.push(Prisma.sql`o.price >= ${dto.minPrice}::float8`);
     if (dto.maxPrice !== undefined) offerFilters.push(Prisma.sql`o.price <= ${dto.maxPrice}::float8`);
     if (dto.condition) offerFilters.push(Prisma.sql`o.condition = ${dto.condition}::"ItemCondition"`);
-    if (dto.inStock === true) offerFilters.push(Prisma.sql`o.avail > 0`);
-    if (dto.inStock === false) offerFilters.push(Prisma.sql`o.avail <= 0`);
     if (dto.radiusKm !== undefined) offerFilters.push(Prisma.sql`o.dist <= ${dto.radiusKm}::float8`);
+    const availabilityFilter =
+      dto.inStock === undefined
+        ? Prisma.empty
+        : dto.inStock
+          ? Prisma.sql`HAVING bool_or(o.avail > 0)`
+          : Prisma.sql`HAVING NOT bool_or(o.avail > 0)`;
 
     const relevance = q
       ? Prisma.sql`GREATEST(similarity(lower(p."nameEn"), ${q}::text), similarity(lower(coalesce(p."nameBn", '')), ${q}::text), CASE WHEN ${text} LIKE ${'%' + escapeLike(q) + '%'} THEN 0.6 ELSE 0 END)`
       : Prisma.sql`0::float8`;
     const order =
       dto.sort === 'price'
-        ? Prisma.sql`min_price ASC, relevance DESC, "nameEn" ASC`
+        ? Prisma.sql`min_price ASC, relevance DESC, p."nameEn" ASC, p."id" ASC`
         : dto.sort === 'distance'
-          ? Prisma.sql`nearest_km ASC NULLS LAST, relevance DESC, "nameEn" ASC`
-          : Prisma.sql`relevance DESC, "nameEn" ASC`;
+          ? Prisma.sql`nearest_km ASC NULLS LAST, relevance DESC, p."nameEn" ASC, p."id" ASC`
+          : Prisma.sql`relevance DESC, p."nameEn" ASC, p."id" ASC`;
 
     const rows = await this.prisma.$queryRaw<
       Array<{
@@ -181,6 +185,7 @@ export class PublicCatalogueService {
       JOIN o ON o."productId" = p."id"
       WHERE ${Prisma.join([Prisma.sql`p."status" = 'ACTIVE'`, ...offerFilters, ...fragments], ' AND ')}
       GROUP BY p."id", br."name", br."nameBn", c."id"
+      ${availabilityFilter}
       ORDER BY ${order}
       LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`;
 

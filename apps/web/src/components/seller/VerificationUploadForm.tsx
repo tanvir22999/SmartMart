@@ -11,6 +11,8 @@ interface VerificationUploadFormProps {
   onSuccess?: (result: unknown) => void;
 }
 
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+
 const SLOTS: Array<{
   type: VerificationDocType;
   bn: string;
@@ -114,6 +116,14 @@ export function VerificationUploadForm({
             accept=".pdf,.jpg,.jpeg,.png,.webp"
             onChange={(e) => {
               const file = e.target.files?.[0];
+              if (file && file.size > MAX_FILE_BYTES) {
+                const next = { ...files };
+                delete next[slot.type];
+                setFiles(next);
+                setError(locale === 'bn' ? 'প্রতিটি ফাইল সর্বোচ্চ ৫ MB হতে পারবে।' : 'Each file must be 5 MB or smaller.');
+                e.target.value = '';
+                return;
+              }
               const next = { ...files, [slot.type]: file };
               if (Object.values(next).filter(Boolean).length + otherFiles.length > 8) {
                 setError(locale === 'bn' ? 'সর্বোচ্চ ৮টি ডকুমেন্ট জমা দেওয়া যাবে।' : 'You can submit a maximum of 8 documents.');
@@ -124,6 +134,11 @@ export function VerificationUploadForm({
             }}
             required={slot.required}
           />
+          {files[slot.type] && (
+            <span role="status" aria-live="polite" className="block text-sm text-slate-600">
+              {locale === 'bn' ? 'নির্বাচিত ফাইল:' : 'Selected file:'} {files[slot.type]?.name}
+            </span>
+          )}
         </label>
       ))}
       <label className="block">
@@ -135,6 +150,12 @@ export function VerificationUploadForm({
           onChange={(e) => {
             const selected = Array.from(e.target.files ?? []);
             const available = 8 - Object.values(files).filter(Boolean).length;
+            if (selected.some((file) => file.size > MAX_FILE_BYTES)) {
+              setOtherFiles([]);
+              setError(locale === 'bn' ? 'প্রতিটি ফাইল সর্বোচ্চ ৫ MB হতে পারবে।' : 'Each file must be 5 MB or smaller.');
+              e.target.value = '';
+              return;
+            }
             if (selected.length > available) {
               setError(locale === 'bn' ? 'সর্বোচ্চ ৮টি ডকুমেন্ট জমা দেওয়া যাবে।' : 'You can submit a maximum of 8 documents.');
               e.target.value = '';

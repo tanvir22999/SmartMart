@@ -237,9 +237,12 @@ export class AuthService {
         );
       }
 
+      // SRS: cap OTP sends per contact and purpose, not per account.
+      // The initial registration send is included in the same one-hour window.
       const recentCount = await tx.verificationCode.count({
         where: {
-          userId: user.id,
+          purpose,
+          target,
           createdAt: { gte: new Date(now.getTime() - 60 * 60 * 1000) },
         },
       });

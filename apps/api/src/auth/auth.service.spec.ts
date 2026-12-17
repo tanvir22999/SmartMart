@@ -379,7 +379,8 @@ describe('AuthService login security and email OTP', () => {
     );
   });
 
-  it('serializes OTP resends and enforces the hourly request cap', async () => {
+  it('serializes OTP resends and enforces the per-contact hourly request cap', async () => {
+    const phone = '+8801712345678';
     prisma.user.findFirst.mockResolvedValue({
       id: 'user-123',
       name: 'Test Customer',
@@ -389,12 +390,34 @@ describe('AuthService login security and email OTP', () => {
     transaction.verificationCode.count.mockResolvedValue(5);
 
     await expect(service.resendOtp({
-      purpose: 'EMAIL',
-      target: 'customer@example.com',
+      purpose: 'PHONE',
+      target: phone,
     })).rejects.toThrow('The OTP request limit has been reached. Try again later.');
 
     expect(transaction.$queryRaw).toHaveBeenCalled();
+    expect(transaction.verificationCode.count).toHaveBeenCalledWith({
+      where: { purpose: 'PHONE', target: phone, createdAt: { gte: expect.any(Date) } },
+    });
     expect(transaction.verificationCode.create).not.toHaveBeenCalled();
+  });
+
+  it('reports failed email delivery when an OTP resend cannot be delivered', async () => {
+    prisma.user.findFirst.mockResolvedValue({
+      id: 'user-123',
+      name: 'Test Customer',
+      emailVerifiedAt: null,
+      phoneVerifiedAt: null,
+    });
+    transaction.verificationCode.count.mockResolvedValue(0);
+    transaction.verificationCode.findFirst.mockResolvedValue(null);
+    emailOtpService.sendOtpEmail.mockResolvedValue(false);
+
+    const result = await service.resendOtp({
+      purpose: 'EMAIL',
+      target: 'customer@example.com',
+    });
+
+    expect(result.deliveryStatus).toBe('FAILED');
   });
 
   it('enforces the 60-second OTP resend cooldown', async () => {

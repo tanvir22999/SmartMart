@@ -144,6 +144,67 @@ jobs:
       - name: API E2E tests (disposable PostgreSQL only)
         run: npm run test:e2e --prefix apps/api
 
+      - name: Verify stock-history migration upgrades an existing disposable database
+        run: |
+          postgres_url='postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/postgres'
+          upgrade_url='postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_upgrade?schema=public'
+          psql "$postgres_url" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE smartmart_upgrade TEMPLATE smartmart_ci;'
+          psql "$upgrade_url" -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER TABLE "StockMovement" DROP CONSTRAINT IF EXISTS "StockMovement_inventoryId_fkey";
+          ALTER TABLE "StockMovement"
+            ADD CONSTRAINT "StockMovement_inventoryId_fkey"
+            FOREIGN KEY ("inventoryId") REFERENCES "Inventory"("id")
+            ON DELETE CASCADE ON UPDATE CASCADE;
+          DROP TRIGGER IF EXISTS "StockMovement_append_only" ON "StockMovement";
+          DROP FUNCTION IF EXISTS "reject_stock_movement_change"();
+          DELETE FROM "_prisma_migrations"
+          WHERE "migration_name" = '20261217180000_stock_movement_integrity';
+          SQL
+          DATABASE_URL="$upgrade_url" npx prisma migrate deploy --schema prisma/schema.prisma
+          psql "$upgrade_url" -v ON_ERROR_STOP=1 <<'SQL'
+          DO $
+          DECLARE
+            movement_id uuid;
+            inventory_id uuid;
+          BEGIN
+            SELECT "id", "inventoryId"
+              INTO movement_id, inventory_id
+              FROM "StockMovement"
+              ORDER BY "createdAt"
+              LIMIT 1;
+            IF movement_id IS NULL THEN
+              RAISE EXCEPTION 'Upgrade test requires existing stock movement rows';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_constraint
+              WHERE conname = 'StockMovement_inventoryId_fkey' AND confdeltype = 'r'
+            ) THEN
+              RAISE EXCEPTION 'StockMovement inventory FK is not RESTRICT';
+            END IF;
+            BEGIN
+              UPDATE "StockMovement" SET "reason" = "reason" WHERE "id" = movement_id;
+              RAISE EXCEPTION 'TEST_STOCK_MOVEMENT_UPDATE_NOT_BLOCKED';
+            EXCEPTION WHEN OTHERS THEN
+              IF SQLERRM = 'TEST_STOCK_MOVEMENT_UPDATE_NOT_BLOCKED' THEN RAISE; END IF;
+            END;
+            BEGIN
+              DELETE FROM "StockMovement" WHERE "id" = movement_id;
+              RAISE EXCEPTION 'TEST_STOCK_MOVEMENT_DELETE_NOT_BLOCKED';
+            EXCEPTION WHEN OTHERS THEN
+              IF SQLERRM = 'TEST_STOCK_MOVEMENT_DELETE_NOT_BLOCKED' THEN RAISE; END IF;
+            END;
+            ALTER TABLE "StockMovement" DISABLE TRIGGER "StockMovement_append_only";
+            BEGIN
+              DELETE FROM "Inventory" WHERE "id" = inventory_id;
+              RAISE EXCEPTION 'TEST_INVENTORY_DELETE_NOT_RESTRICTED';
+            EXCEPTION WHEN foreign_key_violation THEN
+              NULL;
+            END;
+            ALTER TABLE "StockMovement" ENABLE TRIGGER "StockMovement_append_only";
+          END $;
+          SQL
+          psql "$postgres_url" -v ON_ERROR_STOP=1 -c 'DROP DATABASE smartmart_upgrade WITH (FORCE);'
+
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 

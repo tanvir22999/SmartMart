@@ -300,6 +300,20 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     expect(JSON.stringify(priced.body)).toContain(productId);
     const none = await http().get('/api/v1/search/products').query({ q: `${tag} compare`, minPrice: 5000 }).expect(200);
     expect(JSON.stringify(none.body)).not.toContain(productId);
+
+    const outOnly = await catalogProduct(`${tag} Compare Out Only`);
+    await list(out, outOnly.variantId, {
+      regularPrice: 250,
+      stock: [{ branchId: out.branchId, quantity: 0 }],
+    }).expect(201);
+    const inStockResults = await http().get('/api/v1/search/products')
+      .query({ q: `${tag} compare`, inStock: true }).expect(200);
+    expect(inStockResults.body.items.some((item: any) => item.productId === productId)).toBe(true);
+    const outOfStockResults = await http().get('/api/v1/search/products')
+      .query({ q: `${tag} compare`, inStock: false }).expect(200);
+    const outOfStockIds = outOfStockResults.body.items.map((item: any) => item.productId);
+    expect(outOfStockIds).toContain(outOnly.productId);
+    expect(outOfStockIds).not.toContain(productId);
   });
 
   it('compares 2 to 4 listings and rejects other counts', async () => {

@@ -73,7 +73,7 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
     const refreshed = await http()
       .post('/api/v1/auth/refresh')
       .set('Cookie', first).set('Origin', 'http://localhost:3000')
-      .send({})
+      .send({ refreshToken: 'not-a-valid-refresh-token' })
       .expect(200);
     expect(refreshed.body.refreshToken).toBeUndefined();
     expect(refreshed.body.accessToken).toBeDefined();
@@ -92,16 +92,29 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
       .send({})
       .expect(401);
 
+    const logoutLogin = await http()
+      .post('/api/v1/auth/login')
+      .send({ identifier: email, password })
+      .expect(200);
+    const logoutCookie = logoutLogin.headers['set-cookie'][0].split(';')[0];
     await http()
       .post('/api/v1/auth/logout')
-      .set('Cookie', second).set('Origin', 'http://localhost:3000')
-      .send({})
+      .set('Cookie', logoutCookie).set('Origin', 'http://localhost:3000')
+      .send({ refreshToken: 'not-a-valid-refresh-token' })
       .expect(200);
     await http()
       .post('/api/v1/auth/refresh')
-      .set('Cookie', second).set('Origin', 'http://localhost:3000')
+      .set('Cookie', logoutCookie).set('Origin', 'http://localhost:3000')
       .send({})
       .expect(401);
+
+    const invalidCookie = await http()
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', 'sm_refresh=invalid')
+      .set('Origin', 'http://localhost:3000')
+      .send({})
+      .expect(401);
+    expect(invalidCookie.headers['set-cookie']?.some((value: string) => value.includes('sm_refresh=;'))).toBe(true);
     await http().post('/api/v1/auth/refresh').send({}).expect(401);
   });
 });

@@ -203,7 +203,7 @@ model VerificationCode {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, purpose])
-  @@index([target, purpose])
+  @@index([target, purpose, createdAt])
   @@index([expiresAt])
 }
 
