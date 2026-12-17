@@ -39,6 +39,8 @@ export class InventoryService {
           branchId: true,
           onHand: true,
           reserved: true,
+          lowStockThreshold: true,
+          lowStockAlertActive: true,
           updatedAt: true,
           branch: { select: { id: true, name: true, area: true, district: true } },
           listing: {
@@ -74,9 +76,11 @@ export class InventoryService {
           onHand,
           reserved,
           available,
+          lowStockThreshold: row.lowStockThreshold,
+          lowStockAlertActive: row.lowStockAlertActive,
           stockStatus: available <= 0
             ? 'OUT_OF_STOCK'
-            : available <= LOW_STOCK_THRESHOLD
+            : available <= row.lowStockThreshold
               ? 'LOW_STOCK'
               : 'AVAILABLE',
           listing: {
@@ -91,6 +95,19 @@ export class InventoryService {
       pageSize,
       total,
     };
+  }
+
+  async updateThreshold(userId: string, inventoryId: string, threshold: number) {
+    const current = await this.ownedInventory(userId, inventoryId);
+    const updated = await this.prisma.inventory.update({
+      where: { id: inventoryId },
+      data: {
+        lowStockThreshold: threshold,
+        lowStockAlertActive: current.available <= threshold,
+      },
+      select: { lowStockThreshold: true, lowStockAlertActive: true },
+    });
+    return { inventoryId, ...updated };
   }
 
   async adjust(userId: string, dto: AdjustStockDto) {
@@ -212,6 +229,7 @@ export class InventoryService {
     let movementId: string;
     let inventoryId: string;
     let replayed = false;
+    let alertTriggered = false;
     try {
       const result = await this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw`
@@ -246,9 +264,18 @@ export class InventoryService {
             available: onHand.minus(reserved).toNumber(),
           });
         }
+        const nextAvailable = next.minus(reserved);
+        const wasAlerted = (await tx.inventory.findUniqueOrThrow({
+          where: { id: current.id }, select: { lowStockThreshold: true, lowStockAlertActive: true },
+        }));
+        const isBelowThreshold = nextAvailable.lessThanOrEqualTo(wasAlerted.lowStockThreshold);
+        const alertTriggered = isBelowThreshold && !wasAlerted.lowStockAlertActive;
         await tx.inventory.update({
           where: { id: current.id },
-          data: { onHand: next },
+          data: {
+            onHand: next,
+            lowStockAlertActive: isBelowThreshold,
+          },
         });
         const movement = await tx.stockMovement.create({
           data: {
@@ -262,10 +289,11 @@ export class InventoryService {
           },
           select: { id: true },
         });
-        return { inventoryId: current.id, movementId: movement.id };
+        return { inventoryId: current.id, movementId: movement.id, alertTriggered };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
       inventoryId = result.inventoryId;
       movementId = result.movementId;
+      alertTriggered = result.alertTriggered;
     } catch (error: unknown) {
       const known = error as { code?: string };
       if (known?.code === 'P2002') {
@@ -298,6 +326,7 @@ export class InventoryService {
       inventory: await this.ownedInventory(userId, inventoryId),
       movementId,
       replayed,
+      alertTriggered,
     };
   }
 
@@ -313,6 +342,8 @@ export class InventoryService {
         branchId: true,
         onHand: true,
         reserved: true,
+        lowStockThreshold: true,
+        lowStockAlertActive: true,
         updatedAt: true,
         branch: { select: { id: true, name: true, area: true, district: true } },
         listing: { select: { id: true, title: true, sku: true } },
