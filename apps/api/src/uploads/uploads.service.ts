@@ -273,6 +273,7 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
       throw new NotFoundException('File not found.');
     }
 
+    const data = await this.storage.get(file.objectKey);
     await this.prisma.auditLog.create({
       data: {
         actorId: admin.id,
@@ -283,6 +284,6 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
       },
     });
 
-    return { mime: file.mime, data: await this.storage.get(file.objectKey) };
+    return { mime: file.mime, data };
   }
 }
