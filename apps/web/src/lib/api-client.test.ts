@@ -1,0 +1,69 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { apiRequest, tokenStore } from './api-client';
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+
+afterEach(() => {
+  tokenStore.set(null);
+  window.localStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+describe('apiRequest token refresh coordination', () => {
+  it('shares one refresh request across concurrent 401 responses in a tab', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/auth/refresh')) {
+        return json({ data: { accessToken: 'new-access-token' } });
+      }
+      const headers = new Headers(init?.headers);
+      if (headers.get('Authorization') === 'Bearer old-access-token') {
+        return json({ message: 'Unauthorized' }, 401);
+      }
+      return json({ data: { ok: true } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    tokenStore.set('old-access-token');
+
+    const results = await Promise.all([
+      apiRequest<{ ok: boolean }>('/resource'),
+      apiRequest<{ ok: boolean }>('/resource'),
+    ]);
+
+    expect(results).toEqual([{ ok: true }, { ok: true }]);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/auth/refresh'))).toHaveLength(1);
+  });
+
+  it('reuses the access token written by another tab while holding the Web Lock', async () => {
+    const requestLock = vi.fn(async (_name: string, callback: () => Promise<boolean>) => callback());
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: { request: requestLock },
+    });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      if (url.endsWith('/auth/refresh')) {
+        return json({ data: { accessToken: 'unexpected-refresh' } });
+      }
+      if (headers.get('Authorization') === 'Bearer old-access-token') {
+        return json({ message: 'Unauthorized' }, 401);
+      }
+      return json({ data: { ok: true } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    tokenStore.set('old-access-token');
+    // Simulate another tab completing refresh before this tab obtains the lock.
+    window.localStorage.setItem('sm_access', 'new-access-token');
+
+    await expect(apiRequest<{ ok: boolean }>('/resource')).resolves.toEqual({ ok: true });
+
+    expect(requestLock).toHaveBeenCalledWith('smartmart-auth-refresh', expect.any(Function));
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/auth/refresh'))).toHaveLength(0);
+    expect(tokenStore.get()).toBe('new-access-token');
+  });
+});
