@@ -91,14 +91,37 @@ export class AdminCatalogueService {
     const keys = dto.attributes.map((a) => a.key);
     if (new Set(keys).size !== keys.length) throw new BadRequestException('Attribute keys must be unique.');
     return this.prisma.$transaction(async (tx) => {
+      const beforeRows = await tx.attribute.findMany({
+        where: { categoryId },
+        orderBy: { key: 'asc' },
+      });
+      const auditShape = (rows: typeof beforeRows) =>
+        rows.map(({ key, labelEn, labelBn, dataType, unit, isRequired, isVariant }) => ({
+          key, labelEn, labelBn, dataType, unit, isRequired, isVariant,
+        }));
+
       // Definitions are upserted; keys no longer listed are removed.
       await tx.attribute.deleteMany({ where: { categoryId, key: { notIn: keys } } });
       for (const a of dto.attributes) {
         const data = { labelEn: a.labelEn, labelBn: a.labelBn, dataType: a.dataType, unit: a.unit ?? null, isRequired: a.isRequired ?? false, isVariant: a.isVariant ?? false };
         await tx.attribute.upsert({ where: { categoryId_key: { categoryId, key: a.key } }, create: { categoryId, key: a.key, ...data }, update: data });
       }
-      await this.audit(tx, adminId, 'CATEGORY_ATTRIBUTES_SET', 'Category', categoryId, undefined, { keys }, ip);
-      return tx.attribute.findMany({ where: { categoryId }, orderBy: { key: 'asc' } });
+
+      const afterRows = await tx.attribute.findMany({
+        where: { categoryId },
+        orderBy: { key: 'asc' },
+      });
+      await this.audit(
+        tx,
+        adminId,
+        'CATEGORY_ATTRIBUTES_SET',
+        'Category',
+        categoryId,
+        auditShape(beforeRows),
+        auditShape(afterRows),
+        ip,
+      );
+      return afterRows;
     });
   }
 
