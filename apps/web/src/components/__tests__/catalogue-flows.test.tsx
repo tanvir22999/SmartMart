@@ -142,6 +142,50 @@ describe('catalogue screens', () => {
     expect(await screen.findByText('Please sign in with your business account.')).toBeTruthy();
   });
 
+  it('collects required product and variant attributes from the selected category', async () => {
+    fetchMock.mockImplementation(async (url, init) => {
+      const u = String(url);
+      if (u.includes('/categories')) return json([{
+        id: 'cat1',
+        name: 'Electronics',
+        slug: 'electronics',
+        attributes: [
+          { key: 'storage', labelEn: 'Storage', labelBn: 'স্টোরেজ', dataType: 'TEXT', unit: null, isRequired: true, isVariant: false },
+          { key: 'ram', labelEn: 'RAM', labelBn: 'র‍্যাম', dataType: 'NUMBER', unit: 'GB', isRequired: true, isVariant: true },
+        ],
+        children: [],
+      }]);
+      if (u.includes('/seller/listings') && init?.method === 'POST') return json({ listing: {}, published: false, notPublishedReason: 'PRODUCT_PENDING_APPROVAL' }, 201);
+      if (u.includes('/seller/listings')) return json({ items: [], page: 1, pageSize: 20, total: 0 });
+      if (u.includes('/seller/business')) return json({ shops: [{ branches: [{ id: 'b1', name: 'Main', area: 'Uttara' }] }] });
+      if (u.includes('/seller/catalog/match')) return json({ exact: false, candidates: [] });
+      return json([]);
+    });
+
+    render(<ListingsManager initialLocale="en" />);
+    expect(await screen.findByText('You have no listings yet.')).toBeTruthy();
+    fireEvent.click(screen.getByText('+ New listing'));
+    fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Test laptop' } });
+    fireEvent.click(screen.getByText('Find in catalogue'));
+
+    fireEvent.change(await screen.findByLabelText('Category'), { target: { value: 'cat1' } });
+    fireEvent.change(screen.getByLabelText('Storage'), { target: { value: '512GB' } });
+    fireEvent.change(screen.getByLabelText('RAM'), { target: { value: '8' } });
+    fireEvent.change(screen.getByLabelText('Price ৳'), { target: { value: '50000' } });
+    fireEvent.change(screen.getByLabelText('Opening stock'), { target: { value: '2' } });
+    fireEvent.click(screen.getByText('Save listing'));
+
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => c[1]?.method === 'POST')).toBe(true));
+    const post = fetchMock.mock.calls.find((c) => c[1]?.method === 'POST')!;
+    expect(JSON.parse(String(post[1]?.body))).toMatchObject({
+      newProduct: {
+        categoryId: 'cat1',
+        attributes: { storage: '512GB' },
+        variantAttributes: { ram: 8 },
+      },
+    });
+  });
+
   it('lists seller listings and validates the price before creating one', async () => {
     fetchMock.mockImplementation(async (url, init) => {
       const u = String(url);
