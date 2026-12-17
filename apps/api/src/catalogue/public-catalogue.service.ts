@@ -12,7 +12,7 @@ const publicListing = {
   status: 'ACTIVE',
   deletedAt: null,
   shop: { status: 'ACTIVE', seller: { status: 'APPROVED' } },
-  variant: { product: { status: 'ACTIVE' } },
+  variant: { product: { status: 'ACTIVE', category: { isActive: true, isRestricted: false } } },
 } satisfies Prisma.ListingWhereInput;
 
 const offerInclude = {
@@ -109,9 +109,9 @@ export class PublicCatalogueService {
     if (dto.categoryId) {
       const rows = await this.prisma.$queryRaw<{ id: string }[]>`
         WITH RECURSIVE tree AS (
-          SELECT "id" FROM "Category" WHERE "id" = ${dto.categoryId}::uuid AND "isActive"
+          SELECT "id" FROM "Category" WHERE "id" = ${dto.categoryId}::uuid AND "isActive" AND NOT "isRestricted"
           UNION ALL
-          SELECT c."id" FROM "Category" c JOIN tree t ON c."parentId" = t."id" WHERE c."isActive"
+          SELECT c."id" FROM "Category" c JOIN tree t ON c."parentId" = t."id" WHERE c."isActive" AND NOT c."isRestricted"
         ) SELECT "id" FROM tree`;
       if (rows.length === 0) return { items: [], page, pageSize, total: 0 };
       fragments.push(Prisma.sql`p."categoryId" IN (${Prisma.join(rows.map((row) => row.id))})`);
@@ -158,7 +158,7 @@ export class PublicCatalogueService {
                THEN l."salePrice" ELSE l."regularPrice" END::float8 AS price,
           COALESCE((SELECT SUM(i."onHand" - i."reserved") FROM "Inventory" i
                     JOIN "ShopBranch" b ON b."id" = i."branchId"
-                    WHERE i."listingId" = l."id" AND b."status" = 'ACTIVE'), 0)::float8 AS avail,
+                    WHERE i."listingId" = l."id" AND b."shopId" = l."shopId" AND b."status" = 'ACTIVE'), 0)::float8 AS avail,
           ${distance} AS dist
         FROM "Listing" l
         JOIN "ProductVariant" v ON v."id" = l."variantId"
@@ -176,7 +176,7 @@ export class PublicCatalogueService {
         ${relevance}::float8 AS relevance,
         count(*) OVER() AS total
       FROM "Product" p
-      JOIN "Category" c ON c."id" = p."categoryId" AND c."isActive"
+      JOIN "Category" c ON c."id" = p."categoryId" AND c."isActive" AND NOT c."isRestricted"
       LEFT JOIN "Brand" br ON br."id" = p."brandId"
       JOIN o ON o."productId" = p."id"
       WHERE ${Prisma.join([Prisma.sql`p."status" = 'ACTIVE'`, ...offerFilters, ...fragments], ' AND ')}
@@ -205,7 +205,7 @@ export class PublicCatalogueService {
 
   async product(id: string) {
     const product = await this.prisma.product.findFirst({
-      where: { id, status: 'ACTIVE' },
+      where: { id, status: 'ACTIVE', category: { isActive: true, isRestricted: false } },
       select: {
         id: true, nameEn: true, nameBn: true, model: true, description: true, attributes: true,
         category: { select: { id: true, nameEn: true, nameBn: true } },
