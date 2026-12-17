@@ -22,39 +22,16 @@ export class ApiError extends Error {
   }
 }
 
-const ACCESS_TOKEN_STORAGE_KEY = 'sm_access';
-
-function readStoredAccessToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    return window.localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-let accessToken: string | null = readStoredAccessToken();
+let accessToken: string | null = null;
 let currentLocale: Locale = 'bn';
 
 export const tokenStore = {
   get: () => accessToken,
+  // SRS NFR-SEC: access tokens stay in memory and are never persisted in browser storage.
   set: (token: string | null) => {
     accessToken = token;
-    if (typeof window === 'undefined') return;
-    try {
-      if (token) window.localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, token);
-      else window.localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
-    } catch {
-      // Storage may be unavailable in privacy-restricted browser contexts.
-    }
   },
 };
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('storage', (event) => {
-    if (event.key === ACCESS_TOKEN_STORAGE_KEY) accessToken = event.newValue;
-  });
-}
 
 export const localeStore = {
   get: () => currentLocale,
@@ -103,26 +80,17 @@ async function performRefresh(): Promise<boolean> {
 }
 
 /**
- * Coordinate refreshes across tabs as well as within this module instance.
- * The Web Lock ensures only one tab rotates the shared HttpOnly refresh cookie;
- * a waiting tab reuses the access token persisted by the tab that won the lock.
+ * Coordinate refreshes across tabs with the browser Web Locks API. Each tab
+ * refreshes after acquiring the lock, using the latest shared HttpOnly cookie;
+ * access tokens never need to be persisted or copied between tabs.
  */
-function refreshAccessToken(observedToken: string | null): Promise<boolean> {
+function refreshAccessToken(): Promise<boolean> {
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
-      const refreshUnderLock = async () => {
-        const latestToken = readStoredAccessToken();
-        if (latestToken && latestToken !== observedToken) {
-          tokenStore.set(latestToken);
-          return true;
-        }
-        return performRefresh();
-      };
-
       if (typeof navigator !== 'undefined' && navigator.locks?.request) {
-        return navigator.locks.request('smartmart-auth-refresh', refreshUnderLock);
+        return navigator.locks.request('smartmart-auth-refresh', () => performRefresh());
       }
-      return refreshUnderLock();
+      return performRefresh();
     })();
   }
 
@@ -161,7 +129,6 @@ export async function apiRequest<T>(
       ? (body as BodyInit | undefined)
       : JSON.stringify(body);
 
-  const requestAccessToken = tokenStore.get();
   let response = await fetch(`${API_BASE}${path}`, {
     ...rest,
     headers: buildHeaders(),
@@ -170,7 +137,7 @@ export async function apiRequest<T>(
   });
 
   if (response.status === 401 && !skipAuthRefresh) {
-    const refreshed = await refreshAccessToken(requestAccessToken);
+    const refreshed = await refreshAccessToken();
     if (refreshed) {
       response = await fetch(`${API_BASE}${path}`, {
         ...rest,
