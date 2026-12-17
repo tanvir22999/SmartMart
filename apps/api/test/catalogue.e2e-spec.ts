@@ -314,6 +314,19 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     await http().put(`/api/v1/admin/categories/${l3.id}/attributes`).set('Authorization', admin.auth).send({
       attributes: [{ key: 'storage', labelEn: 'Storage', labelBn: 'স্টোরেজ', dataType: 'TEXT', isRequired: true }],
     }).expect(200);
+    await http().put(`/api/v1/admin/categories/${l3.id}/attributes`).set('Authorization', admin.auth).send({
+      attributes: [{ key: 'ram', labelEn: 'RAM', labelBn: 'র‍্যাম', dataType: 'NUMBER', isRequired: false, isVariant: true }],
+    }).expect(200);
+    const attributeAudit = await prisma.auditLog.findFirst({
+      where: { entityId: l3.id, action: 'CATEGORY_ATTRIBUTES_SET' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(attributeAudit.before).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'storage' }),
+    ]));
+    expect(attributeAudit.after).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'ram', isVariant: true }),
+    ]));
     const brand = { name: `${tag}Brand` };
     await http().post('/api/v1/admin/brands').set('Authorization', admin.auth).send(brand).expect(201);
     await http().post('/api/v1/admin/brands').set('Authorization', admin.auth).send(brand).expect(409);
