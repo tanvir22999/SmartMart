@@ -118,6 +118,21 @@ describe('AuthService login security and email OTP', () => {
     expect(service).toBeDefined();
   });
 
+  it('rejects common passwords before creating an account', async () => {
+    await expect(service.register({
+      name: 'Test Customer',
+      email: 'customer@example.com',
+      phone: '+8801712345678',
+      password: 'Password123',
+      ageConfirmed: true,
+      acceptedTerms: true,
+      acceptedPrivacy: true,
+    })).rejects.toThrow('Choose a password that is not commonly used.');
+
+    expect(prisma.user.create).not.toHaveBeenCalled();
+    expect(emailOtpService.sendOtpEmail).not.toHaveBeenCalled();
+  });
+
   it('should record account and IP failures for an incorrect password', async () => {
     await expect(
       service.login(
@@ -230,6 +245,59 @@ describe('AuthService login security and email OTP', () => {
     });
   });
 
+  it('activates a customer after email verification when SMS is unavailable', async () => {
+    prisma.verificationCode.findFirst.mockResolvedValue({
+      id: 'email-code-1',
+      userId: 'user-123',
+      codeHash: await hash('123456'),
+      attempts: 0,
+    });
+    transaction.user.findUnique.mockResolvedValue({
+      emailVerifiedAt: null,
+      phoneVerifiedAt: null,
+      status: 'PENDING_VERIFICATION',
+    });
+
+    await service.verifyOtp({
+      purpose: 'EMAIL',
+      target: 'customer@example.com',
+      code: '123456',
+    });
+
+    expect(transaction.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-123' },
+      data: {
+        emailVerifiedAt: expect.any(Date),
+        status: 'ACTIVE',
+      },
+    });
+  });
+
+  it('does not activate an account from phone verification before email verification', async () => {
+    prisma.verificationCode.findFirst.mockResolvedValue({
+      id: 'phone-code-1',
+      userId: 'user-123',
+      codeHash: await hash('654321'),
+      attempts: 0,
+    });
+    transaction.user.findUnique.mockResolvedValue({
+      emailVerifiedAt: null,
+      phoneVerifiedAt: null,
+      status: 'PENDING_VERIFICATION',
+    });
+
+    await service.verifyOtp({
+      purpose: 'PHONE',
+      target: '+8801712345678',
+      code: '654321',
+    });
+
+    expect(transaction.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-123' },
+      data: { phoneVerifiedAt: expect.any(Date) },
+    });
+  });
+
   it('should not count an unverified account as a wrong password', async () => {
     prisma.user.findFirst.mockResolvedValue({
       ...user,
@@ -243,7 +311,7 @@ describe('AuthService login security and email OTP', () => {
         password: 'CorrectPassword123!',
       }),
     ).rejects.toThrow(
-      'Please verify your email and phone before logging in.',
+      'Please verify your email before logging in.',
     );
 
     expect(loginAttempts.recordFailure).not.toHaveBeenCalled();
@@ -279,7 +347,7 @@ describe('AuthService login security and email OTP', () => {
       }),
     );
     expect(result.message).toBe(
-      'Registration successful. Please verify your email and phone.',
+      'Registration successful. Verify your email to sign in; verify your phone before placing an order.',
     );
   });
 
