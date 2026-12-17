@@ -19,9 +19,9 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 | Status | Requirements |
 |---|---|
 | COMPLETED_VERIFIED | 0 |
-| IMPLEMENTED_NOT_VERIFIED | 0 |
-| PARTIALLY_IMPLEMENTED | 17 |
-| NOT_IMPLEMENTED | 193 |
+| IMPLEMENTED_NOT_VERIFIED | 3 |
+| PARTIALLY_IMPLEMENTED | 26 |
+| NOT_IMPLEMENTED | 181 |
 | BLOCKED | 0 |
 
 ## Customer
@@ -35,13 +35,13 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 | FR-CUS-005 | Delivery addresses | Must | 3 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Exactly one default exists when any address exists; historical orders keep the original address. |
 | FR-CUS-006 | Order and purchase history | Must | 3 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Requesting another customer's order ID returns 404; 100 orders paginate 20 per page. |
 | FR-CUS-007 | Account deletion and data export [Added] | Should | 5 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: A closed account cannot sign in; past orders remain consistent with anonymised identity. |
-| FR-CUS-008 | Product search | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: A query for an existing name, brand or category returns it; inactive or unverified listings never appear; p95 within NFR-PERF-02. |
-| FR-CUS-009 | Bangla and English search | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: For a test set of 100 bilingual query pairs, at least 85% return the same top product (validate). |
-| FR-CUS-010 | Filter and sort results | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Every returned item satisfies each filter; sort order is correct across pages; a shared URL reproduces the view. |
+| FR-CUS-008 | Product search | Must | 1 | IMPLEMENTED_NOT_VERIFIED | `apps/api/src/catalogue/`, `prisma/migrations/20261216130000_add_catalogue/`; `apps/web/src/components/catalogue/SearchPage.tsx` | `test/catalogue.e2e-spec.ts` (14) and `src/catalogue/catalogue.spec.ts` (9) passed against local PostgreSQL; web tests `catalogue-flows.test.tsx` passed; not run in a browser | p95 on the reference data set (NFR-PERF-02) not measured; browser check pending. |
+| FR-CUS-009 | Bangla and English search | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/catalogue/`, `prisma/migrations/20261216130000_add_catalogue/` (`search-query.ts`, pg_trgm, `Synonym` seed) | `test/catalogue.e2e-spec.ts` (14) and `src/catalogue/catalogue.spec.ts` (9) passed against local PostgreSQL; web tests `catalogue-flows.test.tsx` passed; not run in a browser | Synonym list is a small seed; ranking not tuned on real data. |
+| FR-CUS-010 | Filter and sort results | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/catalogue/`, `prisma/migrations/20261216130000_add_catalogue/`; `SearchPage.tsx` | `test/catalogue.e2e-spec.ts` (14) and `src/catalogue/catalogue.spec.ts` (9) passed against local PostgreSQL; web tests `catalogue-flows.test.tsx` passed; not run in a browser | Brand, rating and delivery filters are not in the UI; rating and delivery data do not exist yet. |
 | FR-CUS-011 | AI shopping assistant entry | Should | 4 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Every price, stock status and rating shown comes from a tool result, not from generated text. |
-| FR-CUS-012 | Product details page | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Values match the seller's saved data; images load lazily with alternative text. |
-| FR-CUS-013 | Compare the same product across shops | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Different storage size or condition is not presented as the same product; all listed attributes appear or show "Not stated". |
-| FR-CUS-014 | Best-option highlights and total cost | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: For the source example (৳1,000+50 at 1 km, ৳950+30 at 4 km, ৳1,100 out of stock at 2 km) Shop B is cheapest and lowest total (৳980), Shop A is nearest, and Shop C receives no label. |
+| FR-CUS-012 | Product details page | Must | 1 | PARTIALLY_IMPLEMENTED | `GET /products/:id`, `/products/:id/offers`; `ProductPage.tsx` | `test/catalogue.e2e-spec.ts` (14) and `src/catalogue/catalogue.spec.ts` (9) passed against local PostgreSQL; web tests `catalogue-flows.test.tsx` passed; not run in a browser | Images, reviews, questions, shop link and delivery information. |
+| FR-CUS-013 | Compare the same product across shops | Must | 1 | IMPLEMENTED_NOT_VERIFIED | `POST /compare`; `ComparePage.tsx` | `test/catalogue.e2e-spec.ts` (14) and `src/catalogue/catalogue.spec.ts` (9) passed against local PostgreSQL; web tests `catalogue-flows.test.tsx` passed; not run in a browser | Browser check pending. |
+| FR-CUS-014 | Best-option highlights and total cost | Must | 1 | PARTIALLY_IMPLEMENTED | `highlights.ts`; `ProductPage.tsx`; `ComparePage.tsx` | `test/catalogue.e2e-spec.ts` (14) and `src/catalogue/catalogue.spec.ts` (9) passed against local PostgreSQL; web tests `catalogue-flows.test.tsx` passed; not run in a browser | Delivery charge is null until Phase 3; best-rated label needs reviews. |
 | FR-CUS-015 | Choose current or manual location | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Changing location updates distances; the site works fully without granting permission. |
 | FR-CUS-016 | Nearby shops on list and map | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Distances are within 1% of reference calculations; no shop outside the radius appears. |
 | FR-CUS-017 | Public shop page, hours and directions | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Open/closed status is correct at boundary times, including hours that pass midnight. |
@@ -80,10 +80,10 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 | FR-SEL-003 | Business profile and media | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Changes appear publicly within 1 minute. |
 | FR-SEL-004 | Location, hours, closure and delivery availability | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Customer status and nearby results reflect changes immediately. |
 | FR-SEL-005 | Create and manage shop branches | Should | 6 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Each branch holds its own stock and appears separately in nearby results. |
-| FR-SEL-006 | Create a product listing | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Publishing creates one listing, one inventory row per selected branch and an opening stock movement. |
-| FR-SEL-007 | Edit, activate, deactivate and delete listings | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Another seller's update attempt returns 404; old orders keep old prices. |
+| FR-SEL-006 | Create a product listing | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/seller/listings.*`; `ListingsManager.tsx` | `test/catalogue.e2e-spec.ts` (14) and `src/catalogue/catalogue.spec.ts` (9) passed against local PostgreSQL; web tests `catalogue-flows.test.tsx` passed; not run in a browser | Images, delivery info, plan limits, barcode scan. |
+| FR-SEL-007 | Edit, activate, deactivate and delete listings | Must | 1 | IMPLEMENTED_NOT_VERIFIED | `apps/api/src/seller/listings.*`; `ListingsManager.tsx` | `test/catalogue.e2e-spec.ts` (14) and `src/catalogue/catalogue.spec.ts` (9) passed against local PostgreSQL; web tests `catalogue-flows.test.tsx` passed; not run in a browser | Edit screen changes price only; browser check pending. |
 | FR-SEL-008 | Product images and videos | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Thumbnails are generated; non-image content with an image extension is rejected. |
-| FR-SEL-009 | Assign categories and brand | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Publishing without a required attribute is refused with field names. |
+| FR-SEL-009 | Assign categories and brand | Must | 1 | PARTIALLY_IMPLEMENTED | `listings.service.ts` (required attributes), `admin-catalogue.*` | `test/catalogue.e2e-spec.ts` (14) and `src/catalogue/catalogue.spec.ts` (9) passed against local PostgreSQL; web tests `catalogue-flows.test.tsx` passed; not run in a browser | Attribute entry fields in the seller form. |
 | FR-SEL-010 | Add stock and adjust quantity | Must | 2 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: On-hand equals the sum of all movements. |
 | FR-SEL-011 | Remove damaged or expired stock | Must | 2 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: The movement stores reason, user, time and quantity. |
 | FR-SEL-012 | Stock views and low-stock alerts | Must | 2 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Crossing the threshold creates one notification. |
@@ -126,9 +126,9 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 | FR-ADM-007 | Verify businesses | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/admin/admin-verifications.*` | `test/business-verification.e2e-spec.ts` passed against PostgreSQL | Web review screen; seller notification; admin MFA (FR-ADM-001). |
 | FR-ADM-008 | Suspend or reactivate sellers | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: A suspended shop disappears from search within 1 minute. |
 | FR-ADM-009 | Top-performing sellers | Could | 6 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Rankings reproduce from seeded data. |
-| FR-ADM-010 | Manage categories and subcategories | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/categories/` (public read, seeded top-level categories) | `test/seller-business.e2e-spec.ts` passed against PostgreSQL (listing and hidden restricted category) | Admin create, edit, deactivate; subcategories. |
-| FR-ADM-011 | Manage brands and attributes | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Merging brands leaves no orphan records. |
-| FR-ADM-012 | Product moderation and platform rules | Must | 3 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Removed listings are not purchasable or searchable and the action is audited. |
+| FR-ADM-010 | Manage categories and subcategories | Must | 1 | PARTIALLY_IMPLEMENTED | `apps/api/src/categories/`, `admin-catalogue.*` | `test/catalogue.e2e-spec.ts` (14) and `src/catalogue/catalogue.spec.ts` (9) passed against local PostgreSQL; web tests `catalogue-flows.test.tsx` passed; not run in a browser | Admin screen. |
+| FR-ADM-011 | Manage brands and attributes | Must | 1 | PARTIALLY_IMPLEMENTED | `admin-catalogue.*` | `test/catalogue.e2e-spec.ts` (14) and `src/catalogue/catalogue.spec.ts` (9) passed against local PostgreSQL; web tests `catalogue-flows.test.tsx` passed; not run in a browser | Admin screen; brand edit and deactivate. |
+| FR-ADM-012 | Product moderation and platform rules | Must | 3 | PARTIALLY_IMPLEMENTED | `GET /admin/products`, `POST /admin/products/:id/decision` | `test/catalogue.e2e-spec.ts` (14) and `src/catalogue/catalogue.spec.ts` (9) passed against local PostgreSQL; web tests `catalogue-flows.test.tsx` passed; not run in a browser | Admin screen; reports, suspension and takedown of listings. |
 | FR-ADM-013 | Manage subscription plans | Must | 5 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: No price or limit is hard-coded. |
 | FR-ADM-014 | Enforce listing and plan limits | Must | 2 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Parallel publish requests cannot exceed the limit. |
 | FR-ADM-015 | Subscription history and special offers | Should | 5 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Every state change appears in history. |
@@ -172,7 +172,7 @@ Last audit: 14 December 2026, starting from commit `2663747`.
 
 | ID | Requirement | Priority | Phase | Status | Implementation files | Tests / verification | Remaining work |
 |---|---|---|---|---|---|---|---|
-| FR-ADD-001 | Smart product matching | Must | 1 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: A test set of equivalent and non-equivalent names has zero false merges. |
+| FR-ADD-001 | Smart product matching | Must | 1 | PARTIALLY_IMPLEMENTED | `GET /seller/catalog/match`, `newProduct` proposals | `test/catalogue.e2e-spec.ts` (14) and `src/catalogue/catalogue.spec.ts` (9) passed against local PostgreSQL; web tests `catalogue-flows.test.tsx` passed; not run in a browser | Duplicate scoring beyond name similarity and barcode; admin merge. |
 | FR-ADD-002 | Product price history and trends | Should | 6 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: The chart matches recorded changes. |
 | FR-ADD-003 | Target price alerts | Should | 6 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: Crossing the target sends one notification. |
 | FR-ADD-004 | Expiry management | Should | 2 | NOT_IMPLEMENTED | – | None | Entire requirement. Acceptance: An expired batch cannot be reserved or sold. |

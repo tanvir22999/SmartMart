@@ -1,18 +1,9 @@
 ﻿'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-
-const products = [
-  { id: 1, name: 'Fresh Red Tomatoes', bn: 'তাজা লাল টমেটো', category: 'Groceries', price: 45, old: 55, unit: 'kg', emoji: '🍅', color: 'bg-red-50', shop: 'Fresh Basket' },
-  { id: 2, name: 'Premium Miniket Rice', bn: 'প্রিমিয়াম মিনিকেট চাল', category: 'Groceries', price: 72, old: 80, unit: 'kg', emoji: '🍚', color: 'bg-amber-50', shop: 'Daily Needs' },
-  { id: 3, name: 'Fresh Milk', bn: 'তাজা দুধ', category: 'Dairy', price: 90, old: 100, unit: 'litre', emoji: '🥛', color: 'bg-blue-50', shop: 'Dairy House' },
-  { id: 4, name: 'Sweet Mango', bn: 'মিষ্টি আম', category: 'Fruits', price: 120, old: 140, unit: 'kg', emoji: '🥭', color: 'bg-yellow-50', shop: 'Fruit Corner' },
-  { id: 5, name: 'Fresh Potatoes', bn: 'তাজা আলু', category: 'Groceries', price: 35, old: 40, unit: 'kg', emoji: '🥔', color: 'bg-orange-50', shop: 'Fresh Basket' },
-  { id: 6, name: 'Farm Fresh Eggs', bn: 'খামারের ডিম', category: 'Dairy', price: 150, old: 160, unit: 'dozen', emoji: '🥚', color: 'bg-yellow-50', shop: 'Daily Needs' },
-  { id: 7, name: 'Green Capsicum', bn: 'সবুজ ক্যাপসিকাম', category: 'Vegetables', price: 80, old: 95, unit: 'kg', emoji: '🫑', color: 'bg-green-50', shop: 'Fresh Basket' },
-  { id: 8, name: 'Fresh Bananas', bn: 'পাকা কলা', category: 'Fruits', price: 60, old: 70, unit: 'dozen', emoji: '🍌', color: 'bg-yellow-50', shop: 'Fruit Corner' },
-];
+import { useRouter } from 'next/navigation';
+import { CategoryNode, ProductSummary, getCategories, searchProducts, toQuery } from '../lib/catalogue';
 
 const shops = [
   { name: 'Fresh Basket', bn: 'ফ্রেশ বাস্কেট', type: 'Fresh vegetables & fruits', area: 'Zindabazar, Sylhet', emoji: '🥬', color: 'bg-green-100' },
@@ -20,34 +11,33 @@ const shops = [
   { name: 'Dairy House', bn: 'ডেইরি হাউস', type: 'Milk, eggs & dairy', area: 'Subidbazar, Sylhet', emoji: '🥛', color: 'bg-sky-100' },
 ];
 
-const categories = [
-  { name: 'All', bn: 'সব পণ্য', emoji: '✨' },
-  { name: 'Groceries', bn: 'মুদি পণ্য', emoji: '🛍️' },
-  { name: 'Vegetables', bn: 'শাকসবজি', emoji: '🥦' },
-  { name: 'Fruits', bn: 'ফলমূল', emoji: '🍎' },
-  { name: 'Dairy', bn: 'দুধ ও ডিম', emoji: '🥛' },
-];
-
 export default function Home() {
+  const router = useRouter();
   const [locale, setLocale] = useState<'bn' | 'en'>('bn');
   const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('All');
+  const [category, setCategory] = useState('');
   const [location, setLocation] = useState('Sylhet');
+  const [categories, setCategories] = useState<CategoryNode[]>([]);
+  const [loaded, setLoaded] = useState<{ key: string; items: ProductSummary[]; failed: boolean } | null>(null);
 
   const bn = locale === 'bn';
+  const key = `${search.trim()}|${category}`;
+  const products = loaded?.key === key ? loaded.items : null;
+  const loadError = loaded?.key === key && loaded.failed;
 
-  const filteredProducts = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return products.filter((product) => {
-      const matchesCategory = category === 'All' || product.category === category;
-      const matchesSearch =
-        !query ||
-        product.name.toLowerCase().includes(query) ||
-        product.bn.includes(query) ||
-        product.shop.toLowerCase().includes(query);
-      return matchesCategory && matchesSearch;
-    });
-  }, [search, category]);
+  useEffect(() => {
+    getCategories(locale).then(setCategories).catch(() => setCategories([]));
+  }, [locale]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      searchProducts({ q: search.trim() || undefined, categoryId: category || undefined, pageSize: 8 })
+        .then((r) => { if (!cancelled) setLoaded({ key, items: r.items, failed: false }); })
+        .catch(() => { if (!cancelled) setLoaded({ key, items: [], failed: true }); });
+    }, 250);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [key, search, category]);
 
   return (
     <main className="min-h-screen bg-[#f7f9fc] text-slate-800">
@@ -99,10 +89,10 @@ export default function Home() {
             <option value="Cumilla">Cumilla</option>
             <option value="Chattogram">Chattogram</option>
           </select>
-          <div className="flex min-w-0 flex-1 items-center rounded-lg border border-slate-200 bg-white px-3">
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={bn ? 'পণ্য খুঁজুন...' : 'Search products...'} className="w-full py-2.5 text-sm outline-none" />
-            <span>⌕</span>
-          </div>
+          <form onSubmit={(e) => { e.preventDefault(); router.push(`/search${toQuery({ q: search.trim() })}`); }} className="flex min-w-0 flex-1 items-center rounded-lg border border-slate-200 bg-white px-3">
+            <input value={search} onChange={(e) => setSearch(e.target.value)} aria-label={bn ? 'পণ্য খুঁজুন' : 'Search products'} placeholder={bn ? 'পণ্য খুঁজুন...' : 'Search products...'} className="w-full py-2.5 text-sm outline-none" />
+            <button type="submit" aria-label={bn ? 'খুঁজুন' : 'Search'}>⌕</button>
+          </form>
         </div>
       </header>
 
@@ -164,10 +154,9 @@ export default function Home() {
           </div>
         </div>
         <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
-          {categories.map((item) => (
-            <button key={item.name} onClick={() => { setCategory(item.name); document.getElementById('products')?.scrollIntoView({ behavior: 'smooth' }); }} className={`flex flex-col items-center gap-2 rounded-2xl border p-4 transition hover:-translate-y-1 hover:border-blue-300 hover:shadow-md ${category === item.name ? 'border-blue-500 bg-blue-50' : 'border-slate-100 bg-white'}`}>
-              <span className="text-3xl">{item.emoji}</span>
-              <span className="text-center text-xs font-bold text-slate-700 sm:text-sm">{bn ? item.bn : item.name}</span>
+          {[{ id: '', name: bn ? 'সব পণ্য' : 'All' }, ...categories.map((c) => ({ id: c.id, name: c.name }))].map((item) => (
+            <button key={item.id || 'all'} onClick={() => { setCategory(item.id); document.getElementById('products')?.scrollIntoView({ behavior: 'smooth' }); }} className={`flex flex-col items-center gap-2 rounded-2xl border p-4 transition hover:-translate-y-1 hover:border-blue-300 hover:shadow-md ${category === item.id ? 'border-blue-500 bg-blue-50' : 'border-slate-100 bg-white'}`}>
+              <span className="text-center text-xs font-bold text-slate-700 sm:text-sm">{item.name}</span>
             </button>
           ))}
         </div>
@@ -177,40 +166,31 @@ export default function Home() {
         <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-blue-600">{bn ? 'আপনার জন্য' : 'PICKED FOR YOU'}</p>
-            <h2 className="mt-1 text-2xl font-extrabold text-[#102b52]">{bn ? 'জনপ্রিয় পণ্য' : 'Popular products'}</h2>
-            <p className="mt-1 text-sm text-slate-500">{bn ? 'লোকাল দোকানের কিছু নমুনা পণ্য' : 'Sample products from local shops'}</p>
+            <h2 className="mt-1 text-2xl font-extrabold text-[#102b52]">{bn ? 'পণ্য' : 'Products'}</h2>
+            <p className="mt-1 text-sm text-slate-500">{bn ? 'ভেরিফাইড দোকানের পণ্য' : 'From verified local shops'}</p>
           </div>
-          <span className="rounded-full bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800">{bn ? 'ডেমো ডেটা' : 'Demo data'}</span>
+          <Link href="/search" className="text-sm font-semibold text-blue-700">{bn ? 'সব দেখুন →' : 'See all →'}</Link>
         </div>
 
-        {filteredProducts.length > 0 ? (
+        {products === null ? (
+          <p role="status" className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">{bn ? 'লোড হচ্ছে…' : 'Loading…'}</p>
+        ) : loadError ? (
+          <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-10 text-center text-sm text-red-800">{bn ? 'পণ্য লোড করা যায়নি।' : 'Could not load products.'}</p>
+        ) : products.length > 0 ? (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-            {filteredProducts.map((product) => (
-              <article key={product.id} className="group overflow-hidden rounded-2xl border border-slate-100 bg-white transition hover:-translate-y-1 hover:shadow-lg">
-                <div className={`relative flex h-36 items-center justify-center sm:h-44 ${product.color}`}>
-                  <span className="text-7xl transition duration-300 group-hover:scale-110">{product.emoji}</span>
-                  <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2 py-1 text-[10px] font-bold text-green-700">{bn ? 'নমুনা' : 'SAMPLE'}</span>
-                </div>
-                <div className="p-3 sm:p-4">
-                  <h3 className="line-clamp-1 text-sm font-bold text-[#102b52]">{bn ? product.bn : product.name}</h3>
-                  <p className="mt-1 text-xs text-slate-500">🏪 {product.shop}</p>
-                  <div className="mt-3 flex items-center justify-between gap-1">
-                    <div>
-                      <span className="text-base font-extrabold text-blue-700">৳{product.price}</span>
-                      <span className="ml-1 text-xs text-slate-400 line-through">৳{product.old}</span>
-                      <p className="text-[10px] text-slate-400">/ {product.unit}</p>
-                    </div>
-                    <span className="rounded-lg bg-blue-50 px-2 py-1 text-xs font-bold text-blue-700">{bn ? 'দেখুন' : 'Explore'}</span>
-                  </div>
-                </div>
-              </article>
+            {products.map((product) => (
+              <Link key={product.productId} href={`/products/${product.productId}`} className="rounded-2xl border border-slate-100 bg-white p-4 transition hover:-translate-y-1 hover:shadow-lg">
+                <h3 className="line-clamp-2 text-sm font-bold text-[#102b52]">{bn && product.nameBn ? product.nameBn : product.nameEn}</h3>
+                <p className="mt-1 text-xs text-slate-500">{[product.brand, bn ? product.category.nameBn : product.category.nameEn].filter(Boolean).join(' · ')}</p>
+                <p className="mt-3 text-base font-extrabold text-blue-700">৳{product.lowestPrice}</p>
+                <p className="text-xs text-slate-500">{bn ? `${product.shopCount}টি দোকান` : `${product.shopCount} shop(s)`}</p>
+              </Link>
             ))}
           </div>
         ) : (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
-            <span className="text-4xl">🔎</span>
-            <p className="mt-3 font-bold text-slate-700">{bn ? 'কোনো পণ্য পাওয়া যায়নি' : 'No products found'}</p>
-            <button onClick={() => { setSearch(''); setCategory('All'); }} className="mt-3 text-sm font-semibold text-blue-700">{bn ? 'সব পণ্য দেখুন' : 'Show all products'}</button>
+            <p className="font-bold text-slate-700">{bn ? 'কোনো পণ্য পাওয়া যায়নি' : 'No products found'}</p>
+            <button onClick={() => { setSearch(''); setCategory(''); }} className="mt-3 text-sm font-semibold text-blue-700">{bn ? 'সব পণ্য দেখুন' : 'Show all products'}</button>
           </div>
         )}
       </section>

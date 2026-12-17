@@ -1,0 +1,117 @@
+'use client';
+
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import React, { useEffect, useState } from 'react';
+import { ApiError, type Locale } from '../../lib/api-client';
+import { Offer, OfferLabel, ProductDetail, getOffers, getProduct, toQuery } from '../../lib/catalogue';
+import { useLocale } from '../i18n/LocaleProvider';
+import { CatalogueShell, StatePanel, formatPrice, useTr } from './CatalogueShell';
+
+export function OfferLabels({ labels }: { labels: OfferLabel[] }) {
+  const tr = useTr();
+  const text: Record<OfferLabel, string> = {
+    CHEAPEST: tr('Cheapest', 'সবচেয়ে সস্তা'),
+    LOWEST_TOTAL: tr('Lowest total', 'মোট সবচেয়ে কম'),
+    NEAREST: tr('Nearest', 'সবচেয়ে কাছে'),
+    BEST_RATED: tr('Best rated', 'সেরা রেটিং'),
+  };
+  return (
+    <>
+      {labels.map((l) => (
+        <span key={l} className="mr-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">{text[l]}</span>
+      ))}
+    </>
+  );
+}
+
+function ProductContent({ id }: { id: string }) {
+  const params = useSearchParams();
+  const { locale } = useLocale();
+  const tr = useTr();
+  const lat = params.get('lat') ? Number(params.get('lat')) : undefined;
+  const lng = params.get('lng') ? Number(params.get('lng')) : undefined;
+  const loc = lat !== undefined && lng !== undefined ? { lat, lng } : undefined;
+  const [data, setData] = useState<{ key: string; product: ProductDetail | null; offers: Offer[] | null; error: string | null } | null>(null);
+  const key = `${id}|${lat}|${lng}`;
+  const current = data?.key === key ? data : null;
+  const product = current?.product ?? null;
+  const offers = current?.offers ?? null;
+  const error = current?.error ?? null;
+  const [selected, setSelected] = useState<string[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([getProduct(id), getOffers(id, loc)])
+      .then(([p, o]) => { if (!cancelled) setData({ key, product: p, offers: o.items, error: null }); })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setData({ key, product: null, offers: null, error: e instanceof ApiError && e.status === 404 ? tr('This product was not found.', 'পণ্যটি পাওয়া যায়নি।') : tr('Could not load the product.', 'পণ্য লোড করা যায়নি।') });
+      });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, lat, lng]);
+
+  if (error) return <StatePanel kind="error">{error}</StatePanel>;
+  if (!product || !offers) return <StatePanel kind="loading">{tr('Loading…', 'লোড হচ্ছে…')}</StatePanel>;
+
+  const toggle = (listingId: string) =>
+    setSelected((cur) => (cur.includes(listingId) ? cur.filter((x) => x !== listingId) : cur.length < 4 ? [...cur, listingId] : cur));
+
+  return (
+    <div>
+      <Link href="/search" className="text-sm font-semibold text-blue-700">← {tr('Back to products', 'পণ্যে ফিরুন')}</Link>
+      <h1 className="mt-2 text-2xl font-extrabold text-[#102b52]">{locale === 'bn' && product.nameBn ? product.nameBn : product.nameEn}</h1>
+      <p className="text-sm text-slate-500">{[product.brand?.name, locale === 'bn' ? product.category.nameBn : product.category.nameEn, product.model].filter(Boolean).join(' · ')}</p>
+      {product.description && <p className="mt-3 max-w-2xl text-sm text-slate-700">{product.description}</p>}
+
+      <div className="mt-6 flex items-center justify-between">
+        <h2 className="text-lg font-bold">{tr('Where to buy', 'কোথায় কিনবেন')}</h2>
+        {selected.length >= 2 && (
+          <Link href={`/compare${toQuery({ ids: selected.join(','), ...loc })}`} className="rounded-lg bg-[#102b52] px-4 py-2 text-sm font-semibold text-white">
+            {tr(`Compare ${selected.length}`, `${selected.length}টি তুলনা করুন`)}
+          </Link>
+        )}
+      </div>
+
+      {offers.length === 0 ? (
+        <div className="mt-3"><StatePanel kind="empty">{tr('No shop is selling this right now.', 'এখন কোনো দোকান এটি বিক্রি করছে না।')}</StatePanel></div>
+      ) : (
+        <ul className="mt-3 space-y-3">
+          {offers.map((o) => (
+            <li key={o.listingId} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-4">
+              <div>
+                <p className="font-bold text-[#102b52]">{o.shop.name}</p>
+                <p className="text-xs text-slate-500">
+                  {o.branch ? `${o.branch.area}, ${o.branch.district}` : ''}
+                  {o.branch?.distanceKm != null && ` · ${o.branch.distanceKm} km`} · {o.condition.replace('_', ' ')}
+                </p>
+                <div className="mt-1"><OfferLabels labels={o.labels} /></div>
+                {o.warranty && <p className="mt-1 text-xs text-slate-500">{tr('Warranty', 'ওয়ারেন্টি')}: {o.warranty}</p>}
+              </div>
+              <div className="text-right">
+                <p className="text-xl font-extrabold text-blue-700">{formatPrice(o.price, locale)}</p>
+                {o.discountPercent > 0 && <p className="text-xs text-slate-400 line-through">{formatPrice(o.regularPrice, locale)}</p>}
+                <p className={`text-xs font-semibold ${o.inStock ? 'text-green-700' : 'text-slate-500'}`}>{o.inStock ? tr('In stock', 'স্টকে আছে') : tr('Out of stock', 'স্টক নেই')}</p>
+                <label className="mt-2 flex items-center justify-end gap-1 text-xs">
+                  <input type="checkbox" checked={selected.includes(o.listingId)} onChange={() => toggle(o.listingId)} />
+                  {tr('Compare', 'তুলনা')}
+                </label>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function ProductPage({ id, initialLocale }: { id: string; initialLocale?: Locale }) {
+  return (
+    <CatalogueShell initialLocale={initialLocale}>
+      <React.Suspense fallback={null}>
+        <ProductContent id={id} />
+      </React.Suspense>
+    </CatalogueShell>
+  );
+}
