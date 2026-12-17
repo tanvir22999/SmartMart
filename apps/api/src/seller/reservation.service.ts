@@ -168,7 +168,7 @@ export class InventoryReservationService implements OnModuleInit, OnModuleDestro
             inventoryId: inventory.id, type: 'RELEASE', onHandDelta: 0,
             reservedDelta: reservation.quantity.negated(), onHandAfter: inventory.onHand,
             source: 'SYSTEM', reason: 'Reservation expired before fulfilment',
-            opKey: 'reservation:' + reservation.customerId + ':' + reservation.reference + ':release',
+            opKey: reservationOpKey(reservation.customerId, reservation.reference, 'release'),
           },
         });
         return { reservationId, expired: true, replayed: false };
@@ -219,7 +219,7 @@ export class InventoryReservationService implements OnModuleInit, OnModuleDestro
               inventoryId: inventory.id, type: 'RELEASE', onHandDelta: 0,
               reservedDelta: reservation.quantity.negated(), onHandAfter: inventory.onHand,
               source: 'SYSTEM', reason: 'Reservation expired',
-              opKey: 'reservation:' + reservation.customerId + ':' + reservation.reference + ':release',
+              opKey: reservationOpKey(reservation.customerId, reservation.reference, 'release'),
             },
           });
         }
