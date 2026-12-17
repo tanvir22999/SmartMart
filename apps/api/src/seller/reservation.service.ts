@@ -55,8 +55,8 @@ export class InventoryReservationService implements OnModuleInit, OnModuleDestro
         if (duplicate) return this.assertReplay(duplicate, inventoryId, quantity);
 
         const rows = await tx.$queryRawUnsafe<LockedInventory[]>(
-          'SELECT i."id", i."onHand", i."reserved" FROM "Inventory" i JOIN "Listing" l ON l."id" = i."listingId" JOIN "Shop" s ON s."id" = l."shopId" WHERE i."id" = $1::uuid AND l."status" = $2::"ListingStatus" AND l."deletedAt" IS NULL AND s."status" = $3::"ShopStatus" FOR UPDATE OF i',
-          inventoryId, 'ACTIVE', 'ACTIVE',
+          'SELECT i."id", i."onHand", i."reserved" FROM "Inventory" i JOIN "Listing" l ON l."id" = i."listingId" JOIN "Shop" s ON s."id" = l."shopId" JOIN "ShopBranch" b ON b."id" = i."branchId" WHERE i."id" = $1::uuid AND l."status" = $2::"ListingStatus" AND l."deletedAt" IS NULL AND s."status" = $3::"ShopStatus" AND b."status" = $4::"ShopStatus" FOR UPDATE OF i',
+          inventoryId, 'ACTIVE', 'ACTIVE', 'ACTIVE',
         );
         const inventory = rows[0];
         if (!inventory) throw new NotFoundException('Active inventory not found.');
