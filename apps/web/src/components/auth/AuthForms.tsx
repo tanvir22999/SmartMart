@@ -16,7 +16,9 @@ export function RegisterForm({ locale, messages, onSuccess }: AuthFormsProps) {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [acceptTerms, setAcceptTerms] = useState(false);
+  const [acceptPrivacy, setAcceptPrivacy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -25,8 +27,10 @@ export function RegisterForm({ locale, messages, onSuccess }: AuthFormsProps) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!acceptTerms) {
-      setError(locale === 'bn' ? 'শর্তাবলি গ্রহণ করা আবশ্যক' : 'Please accept the terms');
+    if (!ageConfirmed || !acceptTerms || !acceptPrivacy) {
+      setError(locale === 'bn'
+        ? '১৮ বছর বা তার বেশি বয়স নিশ্চিত করুন এবং শর্তাবলি ও গোপনীয়তা নীতি গ্রহণ করুন।'
+        : 'Confirm that you are 18 or older and accept the Terms and Privacy Policy.');
       return;
     }
     setLoading(true);
@@ -36,9 +40,9 @@ export function RegisterForm({ locale, messages, onSuccess }: AuthFormsProps) {
         email,
         phone,
         password,
-        ageConfirmed: acceptTerms,
+        ageConfirmed,
         acceptedTerms: acceptTerms,
-        acceptedPrivacy: acceptTerms,
+        acceptedPrivacy: acceptPrivacy,
       });
       const notices: string[] = [];
       if (result.emailDeliveryStatus === 'FAILED') {
@@ -109,10 +113,26 @@ export function RegisterForm({ locale, messages, onSuccess }: AuthFormsProps) {
       <label className="flex items-center gap-2">
         <input
           type="checkbox"
+          checked={ageConfirmed}
+          onChange={(e) => setAgeConfirmed(e.target.checked)}
+        />
+        <span>{locale === 'bn' ? 'আমি নিশ্চিত করছি যে আমার বয়স ১৮ বছর বা তার বেশি।' : 'I confirm that I am 18 years or older.'}</span>
+      </label>
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
           checked={acceptTerms}
           onChange={(e) => setAcceptTerms(e.target.checked)}
         />
-        <span>{messages.auth.acceptTerms}</span>
+        <span>{locale === 'bn' ? 'আমি Terms and Conditions গ্রহণ করছি।' : 'I accept the Terms and Conditions.'}</span>
+      </label>
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={acceptPrivacy}
+          onChange={(e) => setAcceptPrivacy(e.target.checked)}
+        />
+        <span>{locale === 'bn' ? 'আমি Privacy Policy গ্রহণ করছি।' : 'I accept the Privacy Policy.'}</span>
       </label>
       <button type="submit" disabled={loading}>
         {loading ? messages.common.loading : messages.common.submit}
