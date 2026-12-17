@@ -79,17 +79,24 @@ jobs:
         run: npx prisma migrate status --schema prisma/schema.prisma
 
       - name: Capture Prisma schema drift
-        continue-on-error: true
         run: |
           psql "postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_ci" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE smartmart_shadow;'
+          set +e
           npx prisma migrate diff \
             --from-migrations prisma/migrations \
-            --to-schema-datamodel prisma/schema.prisma \
+            --to-schema prisma/schema.prisma \
+            --script \
+            --exit-code \
             > schema-drift.sql
-          if [ -s schema-drift.sql ]; then
-            echo "Prisma reports SQL differences; review schema-drift.sql (some SQL-only constraints may be intentional)."
-          else
+          diff_status=$?
+          set -e
+          if [ "$diff_status" -eq 0 ]; then
             echo "No Prisma schema drift detected."
+          elif [ "$diff_status" -eq 2 ]; then
+            echo "Prisma reports SQL differences; review the report below."
+            cat schema-drift.sql
+          else
+            exit "$diff_status"
           fi
 
       - name: API typecheck
