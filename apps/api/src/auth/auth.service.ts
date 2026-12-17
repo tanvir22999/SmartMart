@@ -19,6 +19,7 @@ import { LoginDto } from './dto/login.dto.js';
 import { JwtService } from '@nestjs/jwt';
 import { LogoutDto } from './dto/logout.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
+import { accessLifetimeSeconds, refreshLifetimeMs, refreshLifetimeSeconds } from './refresh-cookie.js';
 
 type LoginMeta = {
   userAgent?: string;
@@ -457,7 +458,7 @@ export class AuthService {
     const roles = user.roles.map((r) => r.role);
     const refreshRawToken = randomBytes(32).toString('hex');
     const refreshTokenHash = this.hashToken(refreshRawToken);
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + refreshLifetimeMs());
 
     const session = await this.prisma.userSession.create({
       data: {
@@ -473,7 +474,7 @@ export class AuthService {
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(
         { sub: user.id, sid: session.id, roles },
-        { secret: accessSecret, expiresIn: '15m' },
+        { secret: accessSecret, expiresIn: accessLifetimeSeconds() },
       ),
       this.jwtService.signAsync(
         {
@@ -482,7 +483,7 @@ export class AuthService {
           jti: refreshRawToken,
           type: 'refresh',
         },
-        { secret: refreshSecret, expiresIn: '7d' },
+        { secret: refreshSecret, expiresIn: refreshLifetimeSeconds() },
       ),
     ]);
 
@@ -557,14 +558,14 @@ export class AuthService {
     const nextRefreshRaw = randomBytes(32).toString('hex');
     const nextRefreshHash = this.hashToken(nextRefreshRaw);
     const nextExpiresAt = new Date(
-      Date.now() + 7 * 24 * 60 * 60 * 1000,
+      Date.now() + refreshLifetimeMs(),
     );
 
     const roles = session.user.roles.map((r) => r.role);
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(
         { sub: session.userId, sid: session.id, roles },
-        { secret: accessSecret, expiresIn: '15m' },
+        { secret: accessSecret, expiresIn: accessLifetimeSeconds() },
       ),
       this.jwtService.signAsync(
         {
@@ -573,7 +574,7 @@ export class AuthService {
           jti: nextRefreshRaw,
           type: 'refresh',
         },
-        { secret: refreshSecret, expiresIn: '7d' },
+        { secret: refreshSecret, expiresIn: refreshLifetimeSeconds() },
       ),
     ]);
 
@@ -593,6 +594,16 @@ export class AuthService {
     });
 
     if (rotated.count !== 1) {
+      // A validly signed refresh token whose hash no longer matches is a
+      // reuse signal. Revoke this session so the entire token family ends.
+      await this.prisma.userSession.updateMany({
+        where: {
+          id: session.id,
+          userId: session.userId,
+          revokedAt: null,
+        },
+        data: { revokedAt: now },
+      });
       throw new UnauthorizedException(
         'Refresh token is invalid, expired, or already used.',
       );
