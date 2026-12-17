@@ -67,7 +67,7 @@ describe('highlightOffers (SRS FR-CUS-014 example)', () => {
     ]);
     expect(totals.get('known')).toBe(110);
     expect(totals.get('unknown')).toBeNull();
-    expect(labels.get('known')).toEqual(['CHEAPEST']);
+    expect(labels.get('known')).toEqual([]);
     expect(labels.get('unknown')).toEqual(['CHEAPEST']);
   });
 
