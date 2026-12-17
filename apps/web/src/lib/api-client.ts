@@ -46,15 +46,18 @@ interface RequestOptions extends Omit<RequestInit, 'body'> {
   skipAuthRefresh?: boolean;
 }
 
+// Browser requests use the same-origin Next.js proxy by default. A direct API
+// origin remains available for deployments that intentionally opt out of it.
 const configuredApiBase =
-  (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_API_URL) ||
-  'http://localhost:3001/api/v1';
+  (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_API_URL?.trim()) ||
+  '/api/v1';
 const normalizedApiBase = configuredApiBase.replace(/\/+$/, '');
 const API_BASE = normalizedApiBase.endsWith('/api/v1')
   ? normalizedApiBase
-  : `${normalizedApiBase}/api/v1`;
-
-export const API_ORIGIN = new URL(API_BASE).origin;
+  : \`\${normalizedApiBase}/api/v1\`;
+const browserOrigin =
+  typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+export const API_ORIGIN = new URL(API_BASE, browserOrigin).origin;
 
 let refreshInFlight: Promise<boolean> | null = null;
 
