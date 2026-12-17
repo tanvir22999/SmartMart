@@ -11,10 +11,12 @@ import { InventoryService } from './inventory.service.js';
 import { InventoryReservationService } from './reservation.service.js';
 import { InventoryReservationController } from './reservation.controller.js';
 import { SellerReservationController } from './seller-reservation.controller.js';
+import { OfflineSalesController } from './offline-sales.controller.js';
+import { OfflineSalesService } from './offline-sales.service.js';
 
 @Module({
   imports: [AuthModule],
-  controllers: [SellerController, VerificationController, ListingsController, InventoryController, InventoryReservationController, SellerReservationController],
-  providers: [SellerService, VerificationService, ListingsService, InventoryService, InventoryReservationService],
+  controllers: [SellerController, VerificationController, ListingsController, InventoryController, InventoryReservationController, SellerReservationController, OfflineSalesController],
+  providers: [SellerService, VerificationService, ListingsService, InventoryService, InventoryReservationService, OfflineSalesService],
 })
 export class SellerModule {}
