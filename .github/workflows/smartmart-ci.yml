@@ -14,6 +14,39 @@ permissions:
   contents: read
 
 jobs:
+  refresh-lockfile:
+    name: Commit generated Prisma security lockfile
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/phase1-review-fixes'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout integration branch
+        uses: actions/checkout@v4
+        with:
+          ref: integration/phase1-review-fixes
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Regenerate lockfile with patched transitive dependency
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Commit lockfile update
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if git diff --cached --quiet; then
+            echo "Root lockfile already matches the security override."
+          else
+            git commit -m "fix(deps): lock patched effect version"
+            git push origin HEAD:integration/phase1-review-fixes
+          fi
+
   verify:
     name: Typecheck, lint, tests, builds and disposable DB
     runs-on: ubuntu-latest
