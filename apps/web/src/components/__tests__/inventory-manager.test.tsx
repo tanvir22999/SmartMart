@@ -52,8 +52,12 @@ describe('seller inventory workspace', () => {
       if (path.includes('/seller/inventory/write-off')) {
         return response({ inventory: { ...item, onHand: 2, available: 1 }, movementId: 'movement-2', replayed: false });
       }
-      if (path.endsWith('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) {\n        return response([]);\n      }\n      if (path.includes('/seller/inventory')) {
-        if (path.endsWith('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) return response([]);\n      return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
+      if (path.endsWith('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) {
+        return response([]);
+      }
+      if (path.includes('/seller/inventory')) {
+        if (path.endsWith('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) return response([]);
+      return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
       }
       return response({});
     });
@@ -109,7 +113,8 @@ describe('seller inventory workspace', () => {
           items: [{ inventoryId: 'inventory-1', onHandAfter: 2, reserved: 1, availableAfter: 1 }],
         }, 201);
       }
-      if (path.endsWith('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) return response([]);\n      return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
+      if (path.endsWith('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) return response([]);
+      return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
     });
     render(<InventoryManager />);
     await screen.findByText('Miniket Rice 5kg');
@@ -147,7 +152,8 @@ describe('seller inventory workspace', () => {
           page: 1, pageSize: 50, total: 1,
         });
       }
-      if (path.endsWith('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) return response([]);\n      return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
+      if (path.endsWith('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) return response([]);
+      return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
     });
     render(<InventoryManager />);
     await screen.findByText('Miniket Rice 5kg');
