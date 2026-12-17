@@ -7,6 +7,7 @@ import {
   getSellerStockMovements,
   listSellerInventory,
   writeOffSellerStock,
+  updateSellerLowStockThreshold,
   type SellerInventoryItem,
   type StockAdjustmentKind,
   type StockMovement,
@@ -44,6 +45,7 @@ function InventoryContent() {
   const [writeOffQuantity, setWriteOffQuantity] = useState('1');
   const [writeOffReason, setWriteOffReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const [thresholdDrafts, setThresholdDrafts] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     try {
@@ -156,6 +158,7 @@ function InventoryContent() {
 
   const low = items.filter((item) => item.stockStatus === 'LOW_STOCK').length;
   const out = items.filter((item) => item.stockStatus === 'OUT_OF_STOCK').length;
+  const alerts = items.filter((item) => item.lowStockAlertActive);
   const available = items.reduce((sum, item) => sum + item.available, 0);
 
   return (
@@ -182,13 +185,15 @@ function InventoryContent() {
         <div className="rounded-2xl border border-amber-100 bg-white p-4">
           <p className="text-sm text-slate-500">{tr('Low stock', 'কম স্টক')}</p>
           <p className="mt-1 text-2xl font-extrabold text-amber-700">{number(low)}</p>
-          <p className="text-xs text-slate-400">{tr('Threshold: 5 available units', 'সীমা: ৫টি ব্যবহারযোগ্য পণ্য')}</p>
+          <p className="text-xs text-slate-400">{tr('Seller-defined thresholds', 'বিক্রেতার নির্ধারিত সীমা')}</p>
         </div>
         <div className="rounded-2xl border border-rose-100 bg-white p-4">
           <p className="text-sm text-slate-500">{tr('Out of stock', 'স্টক শেষ')}</p>
           <p className="mt-1 text-2xl font-extrabold text-rose-700">{number(out)}</p>
         </div>
       </div>
+
+      {alerts.length > 0 && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{tr('Low-stock alerts', 'কম স্টকের সতর্কতা')}: {alerts.map((item) => item.listing.title).join(', ')}</div>}
 
       {items.length === 0 ? (
         <StatePanel kind="empty">
@@ -219,6 +224,19 @@ function InventoryContent() {
                   <div><p className="text-xs text-slate-500">{tr('On hand', 'মোট')}</p><p className="mt-1 font-bold">{number(item.onHand)}</p></div>
                   <div><p className="text-xs text-slate-500">{tr('Reserved', 'সংরক্ষিত')}</p><p className="mt-1 font-bold">{number(item.reserved)}</p></div>
                   <div><p className="text-xs text-slate-500">{tr('Available', 'ব্যবহারযোগ্য')}</p><p className="mt-1 font-bold">{number(item.available)}</p></div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl bg-amber-50/60 p-3">
+                  <label className="min-w-0 flex-1"><span className="mb-1 block text-xs font-semibold text-slate-600">{tr('Low-stock threshold (available units)', 'কম স্টকের সীমা (ব্যবহারযোগ্য পণ্য)')}</span>
+                    <input aria-label={tr('Low-stock threshold', 'কম স্টকের সীমা')} type="number" min="0" max="1000000" step="1" value={thresholdDrafts[item.id] ?? String(item.lowStockThreshold)} onChange={(e) => setThresholdDrafts((current) => ({ ...current, [item.id]: e.target.value }))} className={input} />
+                  </label>
+                  <button type="button" disabled={busy} onClick={async () => {
+                    const threshold = Number(thresholdDrafts[item.id] ?? item.lowStockThreshold);
+                    if (!Number.isInteger(threshold) || threshold < 0 || threshold > 1000000) { setNotice(tr('Enter a whole number from 0 to 1,000,000.', '০ থেকে ১০,০০,০০০-এর মধ্যে পূর্ণসংখ্যা লিখুন।')); return; }
+                    setBusy(true); setNotice(null);
+                    try { await updateSellerLowStockThreshold(item.id, threshold); setNotice(tr('Low-stock threshold saved.', 'কম স্টকের সীমা সংরক্ষিত হয়েছে।')); await load(); }
+                    catch (e) { setNotice(messageFor(e)); }
+                    finally { setBusy(false); }
+                  }} className={`${button} border border-amber-200 bg-white text-amber-900 hover:bg-amber-100`}>{tr('Save threshold', 'সীমা সংরক্ষণ')}</button>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button type="button" onClick={() => { setSelected(selected === item.id ? null : item.id); setHistoryFor(null); setNotice(null); }} className={`${button} bg-[#102b52] text-white hover:bg-[#183d70]`}>
