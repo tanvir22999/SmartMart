@@ -222,6 +222,21 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
       .expect(200);
     const file = await http().get(link.body.url).expect(200);
     expect(file.headers['content-type']).toBe('application/pdf');
+    const documentId = detail.body.documents[0].id;
+    expect(await prisma.auditLog.count({
+      where: {
+        entityId: documentId,
+        actorId: admin.id,
+        action: 'VERIFICATION_DOCUMENT_LINK_ISSUED',
+      },
+    })).toBe(1);
+    expect(await prisma.auditLog.count({
+      where: {
+        entityId: documentId,
+        actorId: admin.id,
+        action: 'VERIFICATION_DOCUMENT_VIEW',
+      },
+    })).toBe(1);
     await http().get(`${link.body.url}x`).expect(404);
     // A file link is not an access token.
     const token = link.body.url.split('/').pop();
