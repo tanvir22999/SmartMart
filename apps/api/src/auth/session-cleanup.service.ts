@@ -19,7 +19,7 @@ export class SessionCleanupService implements OnModuleInit, OnModuleDestroy {
   async onModuleInit() {
     try {
       const removed = await this.cleanupExpiredSessions();
-      if (removed > 0) this.logger.log(`Removed ${removed} expired sessions.`);
+      if (removed > 0) this.logger.log(`Removed ${removed} expired authentication records.`);
     } catch {
       this.logger.error('Initial session cleanup failed; it will retry daily.');
     }
