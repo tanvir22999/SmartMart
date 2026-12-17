@@ -146,6 +146,7 @@ describe('catalogue screens', () => {
   it('collects required product and variant attributes from the selected category', async () => {
     fetchMock.mockImplementation(async (url, init) => {
       const u = String(url);
+      if (u.includes('/brands')) return json([{ id: 'brand1', name: 'Acme', nameBn: 'এক্মে' }]);
       if (u.includes('/categories')) return json([{
         id: 'cat1',
         name: 'Electronics',
@@ -171,6 +172,8 @@ describe('catalogue screens', () => {
 
     await screen.findByRole('option', { name: 'Electronics' });
     fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'cat1' } });
+    await screen.findByRole('option', { name: 'Acme' });
+    fireEvent.change(screen.getByLabelText('Brand'), { target: { value: 'brand1' } });
     fireEvent.change(screen.getByLabelText('Storage'), { target: { value: '512GB' } });
     fireEvent.change(screen.getByLabelText('RAM'), { target: { value: '8' } });
     fireEvent.change(screen.getByLabelText('Price ৳'), { target: { value: '50000' } });
@@ -182,6 +185,7 @@ describe('catalogue screens', () => {
     expect(JSON.parse(String(post[1]?.body))).toMatchObject({
       newProduct: {
         categoryId: 'cat1',
+        brandId: 'brand1',
         attributes: { storage: '512GB' },
         variantAttributes: { ram: 8 },
       },
