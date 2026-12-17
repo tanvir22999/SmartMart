@@ -1,0 +1,55 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import type { Request } from 'express';
+import { AuthGuard } from '../auth/auth.guard.js';
+import { RolesGuard } from '../auth/roles.guard.js';
+import { Roles } from '../auth/decorators/roles.decorator.js';
+import {
+  AdjustStockDto,
+  InventoryQueryDto,
+  StockMovementQueryDto,
+  WriteOffStockDto,
+} from './dto/inventory.dto.js';
+import { InventoryService } from './inventory.service.js';
+
+type SignedInRequest = Request & { user: { id: string } };
+
+@Controller('seller/inventory')
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('BUSINESS')
+export class InventoryController {
+  constructor(private readonly inventory: InventoryService) {}
+
+  @Get()
+  list(@Req() req: SignedInRequest, @Query() query: InventoryQueryDto) {
+    return this.inventory.list(req.user.id, query);
+  }
+
+  @Post('adjust')
+  adjust(@Req() req: SignedInRequest, @Body() dto: AdjustStockDto) {
+    return this.inventory.adjust(req.user.id, dto);
+  }
+
+  @Post('write-off')
+  writeOff(@Req() req: SignedInRequest, @Body() dto: WriteOffStockDto) {
+    return this.inventory.writeOff(req.user.id, dto);
+  }
+
+  @Get(':inventoryId/movements')
+  movements(
+    @Req() req: SignedInRequest,
+    @Param('inventoryId', ParseUUIDPipe) inventoryId: string,
+    @Query() query: StockMovementQueryDto,
+  ) {
+    return this.inventory.movements(req.user.id, inventoryId, query);
+  }
+}

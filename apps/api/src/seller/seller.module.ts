@@ -6,10 +6,12 @@ import { ListingsController } from './listings.controller.js';
 import { ListingsService } from './listings.service.js';
 import { VerificationController } from './verification.controller.js';
 import { VerificationService } from './verification.service.js';
+import { InventoryController } from './inventory.controller.js';
+import { InventoryService } from './inventory.service.js';
 
 @Module({
   imports: [AuthModule],
-  controllers: [SellerController, VerificationController, ListingsController],
-  providers: [SellerService, VerificationService, ListingsService],
+  controllers: [SellerController, VerificationController, ListingsController, InventoryController],
+  providers: [SellerService, VerificationService, ListingsService, InventoryService],
 })
 export class SellerModule {}
