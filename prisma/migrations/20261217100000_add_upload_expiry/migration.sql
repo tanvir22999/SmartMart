@@ -1,7 +1,7 @@
 -- Unattached private uploads expire after 24 hours. Files already attached
 -- to a verification document remain available for the full review lifecycle.
-ALTER TYPE "FileStatus" ADD VALUE IF NOT EXISTS 'UPLOADING';
-ALTER TYPE "FileStatus" ADD VALUE IF NOT EXISTS 'EXPIRED';
+ALTER TYPE "FileStatus" ADD VALUE IF NOT EXISTS 'UPLOADING' BEFORE 'UPLOADED';
+ALTER TYPE "FileStatus" ADD VALUE IF NOT EXISTS 'EXPIRED' AFTER 'UPLOADED';
 
 ALTER TABLE "StoredFile"
   ADD COLUMN "expiresAt" TIMESTAMPTZ(6);
