@@ -61,7 +61,7 @@ export class ListingsService {
   private async myShop(userId: string) {
     const shop = await this.prisma.shop.findFirst({
       where: { sellerId: userId },
-      select: { id: true, seller: { select: { status: true } }, branches: { select: { id: true } } },
+      select: { id: true, status: true, seller: { select: { status: true } }, branches: { select: { id: true } } },
     });
     if (!shop) throw new NotFoundException('No business is registered for this account.');
     return shop;
@@ -132,7 +132,7 @@ export class ListingsService {
 
         if (wantsPublish) await this.assertRequiredAttributes(tx, variant.product.categoryId, variant);
 
-        const reason = this.blockedReason(shop.seller.status, variant.product.status, stock.length);
+        const reason = this.blockedReason(shop.status, shop.seller.status, variant.product.status, stock.length);
         const listing = await tx.listing.create({
           data: {
             shopId: shop.id,
@@ -252,7 +252,7 @@ export class ListingsService {
       return this.view(userId, id);
     }
     const shop = await this.myShop(userId);
-    const reason = this.blockedReason(shop.seller.status, listing.variant.product.status, listing.inventories.length);
+    const reason = this.blockedReason(shop.status, shop.seller.status, listing.variant.product.status, listing.inventories.length);
     if (reason) throw new ConflictException({ message: 'The listing cannot be activated yet.', reason });
     await this.prisma.$transaction(async (tx) => {
       await this.assertRequiredAttributes(tx, listing.variant.product.categoryId, listing.variant);
@@ -283,7 +283,8 @@ export class ListingsService {
     return listing;
   }
 
-  private blockedReason(sellerStatus: string, productStatus: string, stockRows: number) {
+  private blockedReason(shopStatus: string, sellerStatus: string, productStatus: string, stockRows: number) {
+    if (shopStatus !== 'ACTIVE') return 'SHOP_NOT_ACTIVE';
     if (sellerStatus !== 'APPROVED') return 'SELLER_NOT_VERIFIED';
     if (productStatus !== 'ACTIVE') return 'PRODUCT_PENDING_APPROVAL';
     if (stockRows === 0) return 'NO_STOCK_ENTERED';
