@@ -214,7 +214,7 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
       include: { documents: true },
     });
     expect(saved?.documents).toHaveLength(8);
-    expect(saved?.documents.filter((document) => document.type === 'OTHER')).toHaveLength(5);
+    expect(saved?.documents.filter((document: { type: string }) => document.type === 'OTHER')).toHaveLength(5);
   });
 
   it('runs rejection, resubmission and approval with private documents', async () => {
