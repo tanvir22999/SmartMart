@@ -11,5 +11,6 @@ export function distanceKm(
     Math.cos(rad(from.lat)) *
       Math.cos(rad(to.lat)) *
       Math.sin(rad(to.lng - from.lng) / 2) ** 2;
-  return EARTH_RADIUS_KM * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
+  const clampedHaversine = Math.max(0, Math.min(1, a));
+  return EARTH_RADIUS_KM * 2 * Math.asin(Math.sqrt(clampedHaversine));
 }
