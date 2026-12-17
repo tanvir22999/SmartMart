@@ -17,6 +17,15 @@ export function configureApp(app: INestApplication) {
   // Cookie-authenticated state changes must originate from an explicitly
   // allowed web origin (SRS §12.4 CSRF requirement). Non-browser clients that
   // send a refresh token in the request body are not relying on this cookie.
+  app.use((_request: Request, response: Response, next: NextFunction) => {
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('X-Frame-Options', 'DENY');
+    response.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+    response.setHeader('Content-Security-Policy', "object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+    return next();
+  });
+
   const cookieUsingAuthPaths = new Set(['/auth/refresh', '/auth/logout']);
   app.use((request: Request, response: Response, next: NextFunction) => {
     if (request.method !== 'POST' || !cookieUsingAuthPaths.has(request.path)) {
