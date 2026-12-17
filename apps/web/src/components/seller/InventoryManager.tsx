@@ -12,6 +12,7 @@ import {
   type SellerInventoryItem,
   type StockAdjustmentKind,
   type StockMovement,
+  type StockMovementType,
 } from '../../lib/inventory';
 import { CatalogueShell, StatePanel, useTr } from '../catalogue/CatalogueShell';
 import { useLocale } from '../i18n/LocaleProvider';
@@ -40,7 +41,7 @@ function InventoryContent() {
   const [selected, setSelected] = useState<string | null>(null);
   const [historyFor, setHistoryFor] = useState<string | null>(null);
   const [history, setHistory] = useState<StockMovement[] | null>(null);
-  const [historyType, setHistoryType] = useState('');
+  const [historyType, setHistoryType] = useState<StockMovementType | ''>('');
   const [historyFrom, setHistoryFrom] = useState('');
   const [historyTo, setHistoryTo] = useState('');
   const [movement, setMovement] = useState<StockAdjustmentKind>('PURCHASE');
@@ -312,7 +313,7 @@ function InventoryContent() {
                     </div>
                     <div className="mt-3 grid gap-2 sm:grid-cols-3">
                       <label className="text-xs font-semibold text-slate-600">{tr('Movement type', 'পরিবর্তনের ধরন')}
-                        <select aria-label={tr('History movement type', 'ইতিহাসের পরিবর্তনের ধরন')} value={historyType} onChange={(e) => setHistoryType(e.target.value)} className={input}>
+                        <select aria-label={tr('History movement type', 'ইতিহাসের পরিবর্তনের ধরন')} value={historyType} onChange={(e) => setHistoryType(e.target.value as StockMovementType | '')} className={input}>
                           <option value="">{tr('All types', 'সব ধরন')}</option>
                           {['OPENING', 'ADJUSTMENT', 'WRITE_OFF', 'SALE', 'RETURN'].map((type) => <option key={type} value={type}>{type.replace('_', ' ')}</option>)}
                         </select>
