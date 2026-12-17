@@ -20,6 +20,7 @@ import { JwtService } from '@nestjs/jwt';
 import { LogoutDto } from './dto/logout.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { accessLifetimeSeconds, refreshLifetimeMs, refreshLifetimeSeconds } from './refresh-cookie.js';
+import { isCommonPassword } from './password-policy.js';
 
 type LoginMeta = {
   userAgent?: string;
@@ -71,6 +72,10 @@ export class AuthService {
       throw new BadRequestException(
         'Age confirmation, Terms and Privacy acceptance are required.',
       );
+    }
+
+    if (isCommonPassword(dto.password)) {
+      throw new BadRequestException('Choose a password that is not commonly used.');
     }
 
     const email = this.normalizeEmail(dto.email);
@@ -152,7 +157,7 @@ export class AuthService {
       }
 
       return {
-        message: 'Registration successful. Please verify your email and phone.',
+        message: 'Registration successful. Verify your email to sign in; verify your phone before placing an order.',
         emailDeliveryStatus: emailSent ? 'SENT' : 'FAILED',
         phoneDeliveryStatus: process.env.NODE_ENV === 'production' ? 'NOT_CONFIGURED' : 'DEV_LOG_ONLY',
         user,
@@ -368,9 +373,10 @@ export class AuthService {
         purpose === 'EMAIL' ? now : currentUser.emailVerifiedAt;
       const phoneVerifiedAt =
         purpose === 'PHONE' ? now : currentUser.phoneVerifiedAt;
+      // SRS FR-CUS-001 allows email-first activation when SMS is unavailable.
+      // Phone verification must be enforced by order placement before checkout.
       const shouldActivate =
         Boolean(emailVerifiedAt) &&
-        Boolean(phoneVerifiedAt) &&
         currentUser.status === 'PENDING_VERIFICATION';
 
       await tx.user.update({
@@ -442,7 +448,7 @@ export class AuthService {
 
     if (user.status === 'PENDING_VERIFICATION') {
       throw new UnauthorizedException(
-        'Please verify your email and phone before logging in.',
+        'Please verify your email before logging in.',
       );
     }
 
