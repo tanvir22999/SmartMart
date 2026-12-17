@@ -73,7 +73,7 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
     const refreshed = await http()
       .post('/api/v1/auth/refresh')
       .set('Cookie', first).set('Origin', 'http://localhost:3000')
-      .send({ refreshToken: 'not-a-valid-refresh-token' })
+      .send({ refreshToken: 'x'.repeat(64) })
       .expect(200);
     expect(refreshed.body.refreshToken).toBeUndefined();
     expect(refreshed.body.accessToken).toBeDefined();
@@ -100,7 +100,7 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
     await http()
       .post('/api/v1/auth/logout')
       .set('Cookie', logoutCookie).set('Origin', 'http://localhost:3000')
-      .send({ refreshToken: 'not-a-valid-refresh-token' })
+      .send({ refreshToken: 'x'.repeat(64) })
       .expect(200);
     await http()
       .post('/api/v1/auth/refresh')

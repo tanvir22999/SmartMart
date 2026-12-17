@@ -83,7 +83,7 @@ export class SellerService {
     try {
       await this.prisma.$transaction(async (tx) => {
         // Serialize equal names so concurrent registrations cannot both bypass review.
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(lower(${dto.businessName}), 0))`;
+        await tx.$queryRaw`SELECT 1 AS locked WHERE pg_advisory_xact_lock(hashtextextended(lower(${dto.businessName}), 0)) IS NOT NULL`;
         const sameName = await tx.sellerProfile.count({
           where: {
             businessName: { equals: dto.businessName, mode: 'insensitive' },

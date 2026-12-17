@@ -147,7 +147,7 @@ jobs:
       - name: Verify stock-history migration upgrades an existing disposable database
         run: |
           postgres_url='postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/postgres'
-          upgrade_url='postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_upgrade?schema=public'
+          upgrade_url='postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_upgrade'
           psql "$postgres_url" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE smartmart_upgrade TEMPLATE smartmart_ci;'
           psql "$upgrade_url" -v ON_ERROR_STOP=1 <<'SQL'
           ALTER TABLE "StockMovement" DROP CONSTRAINT IF EXISTS "StockMovement_inventoryId_fkey";
