@@ -75,8 +75,9 @@ describe('SmartMart Onboarding & Verification UI Flows', () => {
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: enMessages.common.submit }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Email OTP could not be delivered');
-    expect(screen.getByRole('alert')).toHaveTextContent('Phone OTP SMS delivery is not configured');
+    const warning = await screen.findByRole('alert');
+    expect(warning.textContent).toContain('Email OTP could not be delivered');
+    expect(warning.textContent).toContain('Phone OTP SMS delivery is not configured');
   });
 
   it('stores access token on login', async () => {
