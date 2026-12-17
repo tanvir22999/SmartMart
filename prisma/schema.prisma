@@ -36,6 +36,7 @@ enum ShopStatus {
 
 enum FileStatus {
   PENDING
+  UPLOADING
   UPLOADED
   EXPIRED
 }
