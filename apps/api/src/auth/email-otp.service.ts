@@ -48,10 +48,7 @@ export class EmailOtpService {
       });
 
       if (!response.ok) {
-        const errorBody = await response.text();
-        this.logger.error(
-          `Resend email send failed (${response.status}): ${errorBody}`,
-        );
+        this.logger.error(`Resend email send failed (HTTP ${response.status}).`);
         return false;
       }
 
