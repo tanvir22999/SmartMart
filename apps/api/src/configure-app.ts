@@ -9,8 +9,12 @@ export function configureApp(app: INestApplication) {
     next();
   });
 
+  const allowedOrigins = (process.env.WEB_ORIGIN ?? 'http://localhost:3000')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
   app.enableCors({
-    origin: (process.env.WEB_ORIGIN ?? 'http://localhost:3000').split(','),
+    origin: allowedOrigins,
     credentials: true,
   });
 
