@@ -72,8 +72,11 @@ export class ListingsService {
     if (!dto.name && !dto.gtin) throw new BadRequestException('Send a name or a gtin.');
 
     if (dto.gtin) {
-      const variant = await this.prisma.productVariant.findUnique({
-        where: { gtin: dto.gtin },
+      const variant = await this.prisma.productVariant.findFirst({
+        where: {
+          gtin: dto.gtin,
+          product: { status: 'ACTIVE', category: { isActive: true, isRestricted: false } },
+        },
         select: { id: true, variantKey: true, product: { select: { id: true, nameEn: true, nameBn: true, status: true } } },
       });
       if (variant && variant.product.status === 'ACTIVE') {
