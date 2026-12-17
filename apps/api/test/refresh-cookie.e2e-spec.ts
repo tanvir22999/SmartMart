@@ -55,6 +55,8 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
       .expect(200);
     expect(login.body.refreshToken).toBeUndefined();
     expect(login.body.accessToken).toBeDefined();
+    expect(login.headers['x-content-type-options']).toBe('nosniff');
+    expect(login.headers['x-frame-options']).toBe('DENY');
     const cookie = login.headers['set-cookie'][0];
     expect(cookie).toContain('HttpOnly');
     expect(cookie).toContain('SameSite=Lax');
