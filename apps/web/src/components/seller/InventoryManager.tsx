@@ -43,6 +43,7 @@ function InventoryContent() {
   const [sales, setSales] = useState<SellerOfflineSale[]>([]);
   const [voidingSaleId, setVoidingSaleId] = useState<string | null>(null);
   const [voidReason, setVoidReason] = useState('');
+  const [currentTime, setCurrentTime] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -77,6 +78,10 @@ function InventoryContent() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    setCurrentTime(Date.now());
+  }, []);
 
   const selectedItem = useMemo(
     () => items?.find((item) => item.id === selected) ?? null,
@@ -327,11 +332,11 @@ function InventoryContent() {
                         <button type="button" disabled={busy} onClick={() => { setVoidingSaleId(null); setVoidReason(''); }} className={`${button} border border-slate-200`}>{tr('Cancel', 'ফিরে যান')}</button>
                       </form>
                     ) : (
-                      <button type="button" disabled={busy || Date.now() - new Date(sale.soldAt).getTime() > 7 * 24 * 60 * 60 * 1000} onClick={() => { setVoidingSaleId(sale.id); setVoidReason(''); }} className={`${button} border border-rose-200 text-rose-700`}>
+                      <button type="button" disabled={busy || currentTime > 0 && currentTime - new Date(sale.soldAt).getTime() > 7 * 24 * 60 * 60 * 1000} onClick={() => { setVoidingSaleId(sale.id); setVoidReason(''); }} className={`${button} border border-rose-200 text-rose-700`}>
                         {tr('Void sale', 'বিক্রয় বাতিল')}
                       </button>
                     )}
-                    {Date.now() - new Date(sale.soldAt).getTime() > 7 * 24 * 60 * 60 * 1000 && <p className="mt-1 text-xs text-slate-500">{tr('Older than 7 days: use a documented stock adjustment.', '৭ দিনের বেশি পুরোনো: কারণসহ স্টক সংশোধন করুন।')}</p>}
+                    {currentTime > 0 && currentTime - new Date(sale.soldAt).getTime() > 7 * 24 * 60 * 60 * 1000 && <p className="mt-1 text-xs text-slate-500">{tr('Older than 7 days: use a documented stock adjustment.', '৭ দিনের বেশি পুরোনো: কারণসহ স্টক সংশোধন করুন।')}</p>}
                   </div>
                 )}
               </article>
