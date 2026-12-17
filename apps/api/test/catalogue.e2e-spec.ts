@@ -508,7 +508,7 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
         .send({ isRestricted: true }),
     ]);
 
-    expect(childResponse.status === 201 && restrictionResponse.status === 200).toBe(false);
+    expect(Number(childResponse.status === 201) + Number(restrictionResponse.status === 200)).toBe(1);
     const [savedParent, children] = await Promise.all([
       prisma.category.findUnique({ where: { id: parent.id } }),
       prisma.category.findMany({ where: { parentId: parent.id } }),
