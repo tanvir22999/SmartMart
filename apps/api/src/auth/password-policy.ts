@@ -15,10 +15,11 @@ const COMMON_PASSWORDS = new Set([
 
 /** Small local denylist plus trivial-pattern screening; never logs the input. */
 export function isCommonPassword(password: string): boolean {
-  const normalized = password.normalize("NFKC").trim().toLowerCase();
+  const normalized = password.normalize('NFKC').trim().toLowerCase();
   if (!normalized) return true;
-  if (COMMON_PASSWORDS.has(normalized)) return true;
-  if (/^(.)\1{7,}$/u.test(normalized)) return true;
-  if (/^(?:01234567|12345678|23456789|87654321|98765432)$/.test(normalized)) return true;
+  const compact = normalized.replace(/[^a-z0-9]/g, '');
+  if (COMMON_PASSWORDS.has(normalized) || COMMON_PASSWORDS.has(compact)) return true;
+  if (/^(.)\1{7,}$/u.test(compact)) return true;
+  if (/^(?:01234567|12345678|23456789|87654321|98765432)$/.test(compact)) return true;
   return false;
 }
