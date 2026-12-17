@@ -106,7 +106,7 @@ describe('seller inventory workspace', () => {
         return response({
           inventoryId: 'inventory-1',
           items: [{
-            id: 'movement-1', type: 'ADJUSTMENT', onHandDelta: 3,
+            id: 'movement-1', type: 'ADJUSTMENT', onHandDelta: 3, reservedDelta: 0,
             onHandBefore: 4, onHandAfter: 7, reason: 'New purchase',
             source: 'SELLER', actorId: 'seller-1', createdAt: '2026-12-17T10:00:00.000Z',
           }],

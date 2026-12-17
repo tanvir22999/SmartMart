@@ -184,6 +184,7 @@ function InventoryContent() {
   const out = items.filter((item) => item.stockStatus === 'OUT_OF_STOCK').length;
   const alerts = items.filter((item) => item.lowStockAlertActive);
   const available = items.reduce((sum, item) => sum + item.available, 0);
+  const reserved = items.reduce((sum, item) => sum + item.reserved, 0);
 
   return (
     <div className="space-y-5">
@@ -201,10 +202,15 @@ function InventoryContent() {
       {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
       {notice && <div role="status" className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-900">{notice}</div>}
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-2xl border border-slate-100 bg-white p-4">
           <p className="text-sm text-slate-500">{tr('Available units', 'মজুত আছে')}</p>
           <p className="mt-1 text-2xl font-extrabold text-[#102b52]">{number(available)}</p>
+        </div>
+        <div className="rounded-2xl border border-blue-100 bg-white p-4">
+          <p className="text-sm text-slate-500">{tr('Reserved units', 'সংরক্ষিত')}</p>
+          <p className="mt-1 text-2xl font-extrabold text-blue-800">{number(reserved)}</p>
+          <p className="text-xs text-slate-400">{tr('Held for active orders', 'চলমান অর্ডারের জন্য রাখা')}</p>
         </div>
         <div className="rounded-2xl border border-amber-100 bg-white p-4">
           <p className="text-sm text-slate-500">{tr('Low stock', 'কম স্টক')}</p>
@@ -315,7 +321,7 @@ function InventoryContent() {
                       <label className="text-xs font-semibold text-slate-600">{tr('Movement type', 'পরিবর্তনের ধরন')}
                         <select aria-label={tr('History movement type', 'ইতিহাসের পরিবর্তনের ধরন')} value={historyType} onChange={(e) => setHistoryType(e.target.value as StockMovementType | '')} className={input}>
                           <option value="">{tr('All types', 'সব ধরন')}</option>
-                          {['OPENING', 'ADJUSTMENT', 'WRITE_OFF', 'SALE', 'RETURN'].map((type) => <option key={type} value={type}>{type.replace('_', ' ')}</option>)}
+                          {['OPENING', 'ADJUSTMENT', 'WRITE_OFF', 'SALE', 'RETURN', 'RESERVE', 'RELEASE'].map((type) => <option key={type} value={type}>{type.replace('_', ' ')}</option>)}
                         </select>
                       </label>
                       <label className="text-xs font-semibold text-slate-600">{tr('From date', 'শুরুর তারিখ')}<input aria-label={tr('History from date', 'ইতিহাস শুরুর তারিখ')} type="date" value={historyFrom} onChange={(e) => setHistoryFrom(e.target.value)} className={input} /></label>
@@ -335,6 +341,7 @@ function InventoryContent() {
                             <div className="text-right">
                               <p className={entry.onHandDelta < 0 ? 'font-bold text-rose-700' : 'font-bold text-emerald-700'}>{entry.onHandDelta > 0 ? '+' : ''}{number(entry.onHandDelta)}</p>
                               <p className="text-xs text-slate-500">{number(entry.onHandBefore)} → {number(entry.onHandAfter)}</p>
+                              {entry.reservedDelta !== 0 && <p className="text-xs text-blue-700">{tr('Reserved', 'সংরক্ষিত')}: {entry.reservedDelta > 0 ? '+' : ''}{number(entry.reservedDelta)}</p>}
                             </div>
                           </li>
                         ))}

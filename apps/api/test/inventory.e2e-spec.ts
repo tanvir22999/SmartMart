@@ -68,6 +68,32 @@ describe.skipIf(!testDatabase)('Seller inventory and stock history (e2e)', () =>
     return { id: user.id, auth, shopId: shop.id, branchId: shop.branches[0].id };
   }
 
+
+  async function customer() {
+    const n = randomInt(10_000_000, 99_999_999);
+    const email = `customer-${n}-${Date.now()}@example.test`;
+    const user = await prisma.user.create({
+      data: {
+        name: 'Inventory Customer',
+        email,
+        phone: `+88018${n}`,
+        passwordHash: await hash(password),
+        status: 'ACTIVE',
+        emailVerifiedAt: new Date(),
+        phoneVerifiedAt: new Date(),
+        roles: { create: { role: 'CUSTOMER' } },
+      },
+    });
+    const login = await http().post('/api/v1/auth/login').send({ identifier: email, password }).expect(200);
+    return { id: user.id, auth: `Bearer ${login.body.accessToken}` };
+  }
+
+  async function activateSeller(s: { id: string; shopId: string; branchId: string }) {
+    await prisma.sellerProfile.update({ where: { userId: s.id }, data: { status: 'APPROVED' } });
+    await prisma.shop.update({ where: { id: s.shopId }, data: { status: 'ACTIVE' } });
+    await prisma.shopBranch.update({ where: { id: s.branchId }, data: { status: 'ACTIVE' } });
+  }
+
   async function listing(s: { auth: string; branchId: string }) {
     const product = await prisma.product.create({
       data: {
@@ -240,5 +266,104 @@ describe.skipIf(!testDatabase)('Seller inventory and stock history (e2e)', () =>
         operationId: randomUUID(),
       })
       .expect(400);
+  });
+
+  it('serializes 100 concurrent reservations for 10 available units without overselling', async () => {
+    const s = await seller();
+    await activateSeller(s);
+    const item = await listing(s);
+    await http().post('/api/v1/seller/inventory/adjust').set('Authorization', s.auth).send({
+      listingId: item.id, branchId: s.branchId, movement: 'PURCHASE',
+      quantityDelta: 5, reason: 'Concurrency test stock', operationId: randomUUID(),
+    }).expect(201);
+    const inventory = await prisma.inventory.findFirst({ where: { listingId: item.id } });
+    const c = await customer();
+
+    const responses = await Promise.all(Array.from({ length: 100 }, () =>
+      http().post('/api/v1/inventory/reservations').set('Authorization', c.auth).send({
+        inventoryId: inventory.id, quantity: 1, reference: randomUUID(),
+      }),
+    ));
+    expect(responses.filter((response) => response.status === 201)).toHaveLength(10);
+    expect(responses.filter((response) => response.status === 409)).toHaveLength(90);
+    const finalInventory = await prisma.inventory.findUnique({ where: { id: inventory.id } });
+    expect(Number(finalInventory.onHand)).toBe(10);
+    expect(Number(finalInventory.reserved)).toBe(10);
+    expect(Number(finalInventory.onHand) - Number(finalInventory.reserved)).toBe(0);
+  });
+
+  it('replays idempotently, releases once, and fulfils reserved stock exactly once', async () => {
+    const s = await seller();
+    await activateSeller(s);
+    const item = await listing(s);
+    const inventory = await prisma.inventory.findFirst({ where: { listingId: item.id } });
+    const c = await customer();
+    const reference = randomUUID();
+    const payload = { inventoryId: inventory.id, quantity: 2, reference };
+
+    const first = await http().post('/api/v1/inventory/reservations').set('Authorization', c.auth).send(payload).expect(201);
+    const replay = await http().post('/api/v1/inventory/reservations').set('Authorization', c.auth).send(payload).expect(201);
+    expect(first.body.reservation.id).toBe(replay.body.reservation.id);
+    expect(replay.body.replayed).toBe(true);
+    await http().post('/api/v1/inventory/reservations').set('Authorization', c.auth)
+      .send({ ...payload, quantity: 3 }).expect(409);
+    let current = await prisma.inventory.findUnique({ where: { id: inventory.id } });
+    expect(Number(current.reserved)).toBe(2);
+
+    await http().post(`/api/v1/seller/inventory/reservations/${first.body.reservation.id}/fulfill`)
+      .set('Authorization', s.auth).expect(201);
+    await http().post(`/api/v1/seller/inventory/reservations/${first.body.reservation.id}/fulfill`)
+      .set('Authorization', s.auth).expect(201);
+    current = await prisma.inventory.findUnique({ where: { id: inventory.id } });
+    expect(Number(current.onHand)).toBe(3);
+    expect(Number(current.reserved)).toBe(0);
+
+    const movements = await prisma.stockMovement.findMany({
+      where: { inventoryId: inventory.id }, orderBy: { createdAt: 'asc' },
+    });
+    expect(movements.map((movement: { type: string }) => movement.type)).toEqual(
+      expect.arrayContaining(['RESERVE', 'SALE']),
+    );
+  });
+
+  it('prevents cross-customer release and cross-seller fulfilment, and expires reservations once', async () => {
+    const owner = await seller();
+    const otherSeller = await seller();
+    await activateSeller(owner);
+    await activateSeller(otherSeller);
+    const item = await listing(owner);
+    const inventory = await prisma.inventory.findFirst({ where: { listingId: item.id } });
+    const c = await customer();
+    const otherCustomer = await customer();
+
+    const created = await http().post('/api/v1/inventory/reservations').set('Authorization', c.auth).send({
+      inventoryId: inventory.id, quantity: 1, reference: randomUUID(),
+    }).expect(201);
+    const reservationId = created.body.reservation.id;
+
+    await http().delete(`/api/v1/inventory/reservations/${reservationId}`)
+      .set('Authorization', otherCustomer.auth).expect(404);
+    await http().post(`/api/v1/seller/inventory/reservations/${reservationId}/fulfill`)
+      .set('Authorization', otherSeller.auth).expect(404);
+
+    const cancelRef = randomUUID();
+    const cancelCreated = await http().post('/api/v1/inventory/reservations').set('Authorization', c.auth).send({
+      inventoryId: inventory.id, quantity: 1, reference: cancelRef,
+    }).expect(201);
+    await http().delete(`/api/v1/inventory/reservations/${cancelCreated.body.reservation.id}`)
+      .set('Authorization', c.auth).expect(200);
+    await http().delete(`/api/v1/inventory/reservations/${cancelCreated.body.reservation.id}`)
+      .set('Authorization', c.auth).expect(200);
+
+    await prisma.inventoryReservation.update({
+      where: { id: reservationId }, data: { expiresAt: new Date(Date.now() - 60_000) },
+    });
+    const service = app.get((await import('../src/seller/reservation.service.js')).InventoryReservationService);
+    expect((await service.expireDueReservations()).expiredCount).toBe(1);
+    expect((await service.expireDueReservations()).expiredCount).toBe(0);
+    const finalInventory = await prisma.inventory.findUnique({ where: { id: inventory.id } });
+    expect(Number(finalInventory.reserved)).toBe(0);
+    const expired = await prisma.inventoryReservation.findUnique({ where: { id: reservationId } });
+    expect(expired.status).toBe('EXPIRED');
   });
 });

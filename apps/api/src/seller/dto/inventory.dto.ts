@@ -74,8 +74,8 @@ export class UpdateLowStockThresholdDto {
 }
 
 export class StockMovementQueryDto {
-  @IsOptional() @IsIn(['OPENING', 'ADJUSTMENT', 'WRITE_OFF', 'SALE', 'RETURN'])
-  type?: 'OPENING' | 'ADJUSTMENT' | 'WRITE_OFF' | 'SALE' | 'RETURN';
+  @IsOptional() @IsIn(['OPENING', 'ADJUSTMENT', 'WRITE_OFF', 'SALE', 'RETURN', 'RESERVE', 'RELEASE'])
+  type?: 'OPENING' | 'ADJUSTMENT' | 'WRITE_OFF' | 'SALE' | 'RETURN' | 'RESERVE' | 'RELEASE';
 
   @IsOptional() @Type(() => Date) @IsDate()
   from?: Date;

@@ -159,6 +159,7 @@ export class InventoryService {
           id: true,
           type: true,
           onHandDelta: true,
+          reservedDelta: true,
           onHandAfter: true,
           reason: true,
           source: true,
@@ -177,6 +178,7 @@ export class InventoryService {
         return {
           ...row,
           onHandDelta,
+          reservedDelta: Number(row.reservedDelta),
           onHandBefore: onHandAfter - onHandDelta,
           onHandAfter,
         };
@@ -201,18 +203,18 @@ export class InventoryService {
     };
     const rows = await this.prisma.stockMovement.findMany({
       where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: { type: true, onHandDelta: true, onHandAfter: true, reason: true, source: true, actorId: true, createdAt: true },
+      select: { type: true, onHandDelta: true, reservedDelta: true, onHandAfter: true, reason: true, source: true, actorId: true, createdAt: true },
     });
     const quote = (value: unknown) => {
       let cell = value === null || value === undefined ? '' : String(value);
       if (['=', '+', '-', '@', '\t', '\r'].includes(cell[0] ?? '')) cell = "'" + cell;
       return '"' + cell.replace(/"/g, '""') + '"';
     };
-    const header = ['created_at', 'movement_type', 'quantity_before', 'quantity_delta', 'quantity_after', 'source', 'actor_id', 'reason'];
+    const header = ['created_at', 'movement_type', 'quantity_before', 'quantity_delta', 'quantity_after', 'reserved_delta', 'source', 'actor_id', 'reason'];
     const records = rows.map((row) => {
       const after = Number(row.onHandAfter);
       const delta = Number(row.onHandDelta);
-      return [row.createdAt.toISOString(), row.type, after - delta, delta, after, row.source, row.actorId, row.reason].map(quote).join(',');
+      return [row.createdAt.toISOString(), row.type, after - delta, delta, after, Number(row.reservedDelta), row.source, row.actorId, row.reason].map(quote).join(',');
     });
     return { filename: 'stock-movements-' + inventory.id + '.csv', count: rows.length, csv: [header.map(quote).join(','), ...records].join('\r\n') + '\r\n' };
   }
