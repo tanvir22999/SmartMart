@@ -5,6 +5,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Patch,
   Query,
   Req,
   UseGuards,
@@ -18,6 +19,7 @@ import {
   InventoryQueryDto,
   StockMovementQueryDto,
   WriteOffStockDto,
+  UpdateLowStockThresholdDto,
 } from './dto/inventory.dto.js';
 import { InventoryService } from './inventory.service.js';
 
@@ -42,6 +44,15 @@ export class InventoryController {
   @Post('write-off')
   writeOff(@Req() req: SignedInRequest, @Body() dto: WriteOffStockDto) {
     return this.inventory.writeOff(req.user.id, dto);
+  }
+
+  @Patch(':inventoryId/threshold')
+  updateThreshold(
+    @Req() req: SignedInRequest,
+    @Param('inventoryId', ParseUUIDPipe) inventoryId: string,
+    @Body() dto: UpdateLowStockThresholdDto,
+  ) {
+    return this.inventory.updateThreshold(req.user.id, inventoryId, dto.threshold);
   }
 
   @Get(':inventoryId/movements')
