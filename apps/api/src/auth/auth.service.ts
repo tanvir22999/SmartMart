@@ -210,50 +210,46 @@ export class AuthService {
     }
 
     const now = new Date();
-
-    const latest = await this.prisma.verificationCode.findFirst({
-      where: {
-        userId: user.id,
-        purpose,
-        target,
-      },
-      orderBy: {
-        createdAt: 'desc',
-      },
-    });
-
-    if (
-      latest &&
-      now.getTime() - latest.createdAt.getTime() < 60 * 1000
-    ) {
-      throw new HttpException('Please wait 60 seconds before requesting another OTP.', HttpStatus.TOO_MANY_REQUESTS);
-    }
-
     const otp = randomInt(100000, 1000000).toString();
     const codeHash = await hash(otp);
     const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.verificationCode.updateMany({
+      // Serialize resend attempts per account so parallel requests cannot
+      // bypass the 60-second cooldown or the SRS five-per-hour limit.
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.id}::uuid FOR UPDATE`;
+
+      const latest = await tx.verificationCode.findFirst({
+        where: { userId: user.id, purpose, target },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (latest && now.getTime() - latest.createdAt.getTime() < 60 * 1000) {
+        throw new HttpException(
+          'Please wait 60 seconds before requesting another OTP.',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
+      const recentCount = await tx.verificationCode.count({
         where: {
           userId: user.id,
-          purpose,
-          target,
-          consumedAt: null,
+          createdAt: { gte: new Date(now.getTime() - 60 * 60 * 1000) },
         },
-        data: {
-          consumedAt: now,
-        },
+      });
+      if (recentCount >= 5) {
+        throw new HttpException(
+          'The OTP request limit has been reached. Try again later.',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
+      await tx.verificationCode.updateMany({
+        where: { userId: user.id, purpose, target, consumedAt: null },
+        data: { consumedAt: now },
       });
 
       await tx.verificationCode.create({
-        data: {
-          userId: user.id,
-          purpose,
-          target,
-          codeHash,
-          expiresAt,
-        },
+        data: { userId: user.id, purpose, target, codeHash, expiresAt },
       });
     });
 
