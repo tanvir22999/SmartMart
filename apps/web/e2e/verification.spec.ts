@@ -4,7 +4,11 @@ test.describe('SmartMart Onboarding & Verification E2E', () => {
   test('switches language between bn and en on onboarding workspace', async ({
     page,
   }) => {
-    await page.goto('/onboarding');
+    const response = await page.goto('/onboarding');
+    const headers = response?.headers() ?? {};
+    expect(headers['x-content-type-options']).toBe('nosniff');
+    expect(headers['x-frame-options']).toBe('DENY');
+    expect(headers['content-security-policy']).toContain("frame-ancestors 'none'");
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('স্মার্টমার্ট');
 
     await page.getByRole('button', { name: 'English' }).click();
