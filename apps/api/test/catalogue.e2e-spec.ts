@@ -300,6 +300,20 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     await http().put(`/api/v1/admin/categories/${cat.id}/attributes`).set('Authorization', admin.auth).send({
       attributes: [{ key: 'storage', labelEn: 'Storage', labelBn: 'স্টোরেজ', dataType: 'TEXT', isRequired: true }],
     }).expect(200);
+    const categoryResponse = await http().get('/api/v1/categories?lang=en').expect(200);
+    const categoryTree = categoryResponse.body.data ?? categoryResponse.body;
+    const findCategory = (nodes: any[]): any => {
+      for (const node of nodes) {
+        if (node.id === cat.id) return node;
+        const nested = findCategory(node.children ?? []);
+        if (nested) return nested;
+      }
+      return undefined;
+    };
+    expect(findCategory(categoryTree)?.attributes).toContainEqual(expect.objectContaining({
+      key: 'storage', dataType: 'TEXT', isRequired: true, isVariant: false,
+    }));
+
     const body = (attrs?: object) => ({
       newProduct: { nameEn: `${tag} Attr Item ${randomInt(1e6)}`, categoryId: cat.id, ...(attrs ? { attributes: attrs } : {}) },
       condition: 'NEW', regularPrice: 10, stock: [{ branchId: s.branchId, quantity: 1 }],
