@@ -16,6 +16,8 @@ const item = {
   onHand: 4,
   reserved: 1,
   available: 3,
+  lowStockThreshold: 5,
+  lowStockAlertActive: true,
   stockStatus: 'LOW_STOCK',
   updatedAt: '2026-12-17T10:00:00.000Z',
   branch: { id: 'branch-1', name: 'Main', area: 'Mirpur', district: 'Dhaka' },
@@ -81,6 +83,20 @@ describe('seller inventory workspace', () => {
       reason: 'নতুন ক্রয়',
     });
     expect(body.operationId).toMatch(/^[0-9a-f-]{36}$/i);
+  });
+
+  it('saves a seller-configured low-stock threshold', async () => {
+    render(<InventoryManager />);
+    await screen.findByText('Miniket Rice 5kg');
+    fireEvent.change(screen.getByLabelText('কম স্টকের সীমা'), { target: { value: '12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'সীমা সংরক্ষণ' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) =>
+      String(url).includes('/seller/inventory/inventory-1/threshold') && init?.method === 'PATCH',
+    )).toBe(true));
+    const call = fetchMock.mock.calls.find(([url, init]) =>
+      String(url).includes('/seller/inventory/inventory-1/threshold') && init?.method === 'PATCH',
+    )!;
+    expect(JSON.parse(String((call[1] as RequestInit).body))).toEqual({ threshold: 12 });
   });
 
   it('loads append-only stock movement history', async () => {
