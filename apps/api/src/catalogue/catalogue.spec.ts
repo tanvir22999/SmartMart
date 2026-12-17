@@ -84,5 +84,8 @@ describe('distanceKm', () => {
     expect(km).toBeGreaterThan(209);
     expect(km).toBeLessThan(217);
     expect(distanceKm({ lat: 1, lng: 1 }, { lat: 1, lng: 1 })).toBe(0);
+    expect(
+      distanceKm({ lat: 0, lng: 0 }, { lat: 0, lng: 180 }),
+    ).toBeCloseTo(20015, 0);
   });
 });
