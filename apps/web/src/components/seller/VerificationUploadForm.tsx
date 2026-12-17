@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { ApiError, Locale } from '../../lib/api-client';
-import { sellerApi, VerificationDocumentInput } from '../../lib/auth-seller';
+import { sellerApi, VerificationDocType } from '../../lib/auth-seller';
 import type { AppMessages } from '../i18n/LocaleProvider';
 
 interface VerificationUploadFormProps {
@@ -11,31 +11,25 @@ interface VerificationUploadFormProps {
   onSuccess?: (result: unknown) => void;
 }
 
-const DOC_TYPES: Array<VerificationDocumentInput['docType']> = [
-  'NID',
-  'TRADE_LICENSE',
-  'TIN',
-  'OTHER',
+const SLOTS: Array<{
+  type: VerificationDocType;
+  bn: string;
+  en: string;
+  required: boolean;
+}> = [
+  { type: 'TRADE_LICENCE', bn: 'ট্রেড লাইসেন্স', en: 'Trade licence', required: true },
+  { type: 'OWNER_NID', bn: 'মালিকের এনআইডি', en: 'Owner NID', required: true },
+  { type: 'SHOP_PHOTO', bn: 'দোকানের ছবি', en: 'Shop photo', required: true },
+  { type: 'TIN_BIN', bn: 'টিআইএন / বিআইএন (ঐচ্ছিক)', en: 'TIN / BIN (optional)', required: false },
 ];
-
-let uploadKeyCounter = 0;
-
-function makeUploadKey(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  uploadKeyCounter += 1;
-  return `upload-${uploadKeyCounter}`;
-}
 
 export function VerificationUploadForm({
   locale,
   messages,
   onSuccess,
 }: VerificationUploadFormProps) {
-  const [docType, setDocType] =
-    useState<VerificationDocumentInput['docType']>('NID');
-  const [file, setFile] = useState<File | null>(null);
+  const [licenceNo, setLicenceNo] = useState('');
+  const [files, setFiles] = useState<Partial<Record<VerificationDocType, File>>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
@@ -43,21 +37,25 @@ export function VerificationUploadForm({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!file) {
+    const documents = SLOTS.flatMap((slot) =>
+      files[slot.type] ? [{ type: slot.type, file: files[slot.type]! }] : [],
+    );
+    const missing = SLOTS.filter((slot) => slot.required && !files[slot.type]);
+    if (!licenceNo.trim() || missing.length > 0) {
       setError(
         locale === 'bn'
-          ? 'অনুগ্রহ করে একটি ডকুমেন্ট ফাইল নির্বাচন করুন'
-          : 'Please select a document file',
+          ? 'ট্রেড লাইসেন্স নম্বর এবং সব প্রয়োজনীয় ফাইল দিন'
+          : 'Enter the trade licence number and all required files',
       );
       return;
     }
 
     setLoading(true);
     try {
-      const res = await sellerApi.uploadVerificationDocuments(
-        [{ docType, file }],
-        makeUploadKey(),
-      );
+      const res = await sellerApi.submitVerification({
+        tradeLicenceNo: licenceNo.trim(),
+        documents,
+      });
       setSubmitted(true);
       onSuccess?.(res);
     } catch (err) {
@@ -82,25 +80,30 @@ export function VerificationUploadForm({
             : 'Documents uploaded. Pending verification review.'}
         </p>
       )}
-      <select
-        aria-label={locale === 'bn' ? 'ডকুমেন্টের ধরন' : 'Document type'}
-        value={docType}
-        onChange={(e) =>
-          setDocType(e.target.value as VerificationDocumentInput['docType'])
-        }
-      >
-        {DOC_TYPES.map((t) => (
-          <option key={t} value={t}>
-            {t}
-          </option>
-        ))}
-      </select>
-      <input
-        type="file"
-        accept=".pdf,.jpg,.jpeg,.png"
-        onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-        required
-      />
+      <label className="block">
+        {locale === 'bn' ? 'ট্রেড লাইসেন্স নম্বর' : 'Trade licence number'}
+        <input
+          type="text"
+          value={licenceNo}
+          maxLength={60}
+          onChange={(e) => setLicenceNo(e.target.value)}
+          required
+        />
+      </label>
+      {SLOTS.map((slot) => (
+        <label key={slot.type} className="block">
+          {locale === 'bn' ? slot.bn : slot.en}
+          <input
+            type="file"
+            accept=".pdf,.jpg,.jpeg,.png,.webp"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              setFiles((prev) => ({ ...prev, [slot.type]: file }));
+            }}
+            required={slot.required}
+          />
+        </label>
+      ))}
       <button type="submit" disabled={loading}>
         {loading ? messages.common.loading : messages.common.submit}
       </button>

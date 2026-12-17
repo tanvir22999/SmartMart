@@ -124,41 +124,86 @@ describe('SmartMart Onboarding & Verification UI Flows', () => {
     expect(init?.method).toBe('POST');
   });
 
-  it('uploads verification document with Idempotency-Key', async () => {
-    fetchMock.mockResolvedValueOnce(
-      mockJsonResponse({ submissionId: 'sub-1', status: 'PENDING' }),
-    );
+  it('uploads three private files, then submits the verification', async () => {
+    let n = 0;
+    fetchMock.mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url);
+      if (u.endsWith('/uploads') && init?.method === 'POST') {
+        n += 1;
+        return mockJsonResponse({ fileId: `file-${n}` });
+      }
+      if (u.includes('/uploads/') && init?.method === 'PUT') {
+        return mockJsonResponse({ status: 'UPLOADED' });
+      }
+      return mockJsonResponse({ id: 'ver-1', status: 'PENDING' });
+    });
 
     const { container } = render(
       <VerificationUploadForm locale="en" messages={enMessages} />,
     );
 
-    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
-    const dummyFile = new File(['nid-content'], 'nid.png', { type: 'image/png' });
-    Object.defineProperty(fileInput, 'files', {
-      value: [dummyFile],
-      configurable: true,
+    fireEvent.change(container.querySelector('input[type="text"]')!, {
+      target: { value: 'TL-123' },
     });
-    fireEvent.change(fileInput);
-    fireEvent.submit(fileInput.closest('form')!);
+    const inputs = container.querySelectorAll<HTMLInputElement>('input[type="file"]');
+    Array.from(inputs).slice(0, 3).forEach((input, index) => {
+      const file = new File(['content'], `doc${index}.png`, { type: 'image/png' });
+      Object.defineProperty(input, 'files', { value: [file], configurable: true });
+      fireEvent.change(input);
+    });
+    fireEvent.submit(container.querySelector('form')!);
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const last = fetchMock.mock.calls.at(-1)!;
+      expect(String(last[0])).toContain('/seller/verification');
+      expect(last[1]?.method).toBe('POST');
     });
 
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(String(url)).toContain('/seller/verification/documents');
-    expect((init?.headers as Headers).get('Idempotency-Key')).toBeTruthy();
+    const puts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT');
+    expect(puts).toHaveLength(3);
+    expect((puts[0][1]?.headers as Headers).get('Content-Type')).toBe('image/png');
+    const body = JSON.parse(String(fetchMock.mock.calls.at(-1)![1]?.body));
+    expect(body.tradeLicenceNo).toBe('TL-123');
+    expect(body.documents.map((d: { type: string }) => d.type)).toEqual([
+      'TRADE_LICENCE',
+      'OWNER_NID',
+      'SHOP_PHOTO',
+    ]);
+    expect(await screen.findByText(/pending verification review/i)).toBeTruthy();
   });
 
-  it('approves a pending verification item in admin queue', async () => {
+  it('refuses to submit without all required files', async () => {
+    const { container } = render(
+      <VerificationUploadForm locale="en" messages={enMessages} />,
+    );
+    fireEvent.change(container.querySelector('input[type="text"]')!, {
+      target: { value: 'TL-123' },
+    });
+    fireEvent.submit(container.querySelector('form')!);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('approves a pending verification through the decision endpoint', async () => {
     fetchMock
       .mockResolvedValueOnce(
-        mockJsonResponse([
-          { id: 'ver-1', businessName: 'Sylhet Traders', ownerName: 'Karim' },
-        ]),
+        mockJsonResponse({
+          items: [
+            {
+              id: 'ver-1',
+              createdAt: '2026-12-16T00:00:00Z',
+              seller: { businessName: 'Sylhet Traders', nameFlagged: false },
+            },
+          ],
+        }),
       )
-      .mockResolvedValueOnce(mockJsonResponse({ ok: true }));
+      .mockResolvedValueOnce(
+        mockJsonResponse({
+          documents: [{ id: 'doc-1', type: 'TRADE_LICENCE' }],
+          seller: { ownerName: 'Karim' },
+        }),
+      )
+      .mockResolvedValueOnce(mockJsonResponse({ id: 'ver-1', status: 'APPROVED' }));
 
     render(<VerificationReviewQueue locale="en" messages={enMessages} />);
 
@@ -169,12 +214,11 @@ describe('SmartMart Onboarding & Verification UI Flows', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
     });
 
-    const [url, init] = fetchMock.mock.calls[1];
-    expect(String(url)).toContain('/admin/verifications/ver-1/approve');
-    expect(init?.method).toBe('POST');
+    const [url, init] = fetchMock.mock.calls[2];
+    expect(String(url)).toContain('/admin/verifications/ver-1/decision');
+    expect(JSON.parse(String(init?.body))).toEqual({ decision: 'APPROVE' });
   });
 });
-

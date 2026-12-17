@@ -1,4 +1,4 @@
-﻿import { apiRequest, tokenStore } from './api-client';
+﻿import { API_ORIGIN, ApiError, apiRequest, tokenStore } from './api-client';
 
 export type OtpPurpose = 'EMAIL' | 'PHONE';
 
@@ -42,23 +42,32 @@ export interface RegisterBusinessPayload {
   acceptAgreement: boolean;
 }
 
+export type VerificationDocType =
+  | 'TRADE_LICENCE'
+  | 'OWNER_NID'
+  | 'SHOP_PHOTO'
+  | 'TIN_BIN'
+  | 'OTHER';
+
 export interface VerificationDocumentInput {
-  docType: 'NID' | 'TRADE_LICENSE' | 'TIN' | 'OTHER';
+  type: VerificationDocType;
   file: File;
+}
+
+export interface VerificationSubmitInput {
+  tradeLicenceNo: string;
+  tinBin?: string;
+  documents: VerificationDocumentInput[];
 }
 
 export interface AdminVerificationSubmission {
   id: string;
   businessName?: string;
   ownerName?: string;
+  nameFlagged?: boolean;
   status?: string;
   submittedAt?: string;
-  documents?: Array<{
-    id: string;
-    docType: string;
-    fileName?: string;
-    url?: string;
-  }>;
+  documents?: Array<{ id: string; type: string }>;
 }
 
 export interface NotificationItem {
@@ -127,50 +136,95 @@ export const sellerApi = {
 
   getOwnBusiness: () => apiRequest<unknown>('/seller/business'),
 
-  uploadVerificationDocuments: (
-    items: VerificationDocumentInput[],
-    idempotencyKey?: string,
-  ) => {
-    const formData = new FormData();
-    items.forEach((item, idx) => {
-      formData.append(`documents[${idx}][docType]`, item.docType);
-      formData.append(`documents[${idx}][file]`, item.file);
-    });
-    return apiRequest<{ submissionId?: string; status?: string }>(
-      '/seller/verification/documents',
-      {
+  /** Upload each file privately, then submit them for review. */
+  async submitVerification(input: VerificationSubmitInput) {
+    const documents: Array<{ fileId: string; type: VerificationDocType }> = [];
+    for (const item of input.documents) {
+      const upload = await apiRequest<{ fileId: string }>('/uploads', {
         method: 'POST',
-        body: formData,
-        idempotencyKey,
+        body: { mime: item.file.type, size: item.file.size },
+      });
+      await apiRequest(`/uploads/${upload.fileId}/content`, {
+        method: 'PUT',
+        body: item.file,
+      });
+      documents.push({ fileId: upload.fileId, type: item.type });
+    }
+    return apiRequest<{ id: string; status: string }>('/seller/verification', {
+      method: 'POST',
+      body: {
+        tradeLicenceNo: input.tradeLicenceNo,
+        tinBin: input.tinBin || undefined,
+        documents,
       },
-    );
+    });
   },
 
-  getVerificationStatus: () =>
-    apiRequest<{ status?: string; rejectionReason?: string }>(
-      '/seller/verification/status',
-    ),
+  /** A seller who has not submitted yet gets status UNSUBMITTED. */
+  async getVerificationStatus(): Promise<{
+    status: string;
+    rejectionReason?: string;
+  }> {
+    try {
+      const res = await apiRequest<{ status: string; reason?: string | null }>(
+        '/seller/verification',
+      );
+      return { status: res.status, rejectionReason: res.reason ?? undefined };
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        return { status: 'UNSUBMITTED' };
+      }
+      throw err;
+    }
+  },
 };
 
 export const adminApi = {
-  listPendingVerifications: () =>
-    apiRequest<AdminVerificationSubmission[]>('/admin/verifications?status=PENDING'),
+  async listPendingVerifications(): Promise<AdminVerificationSubmission[]> {
+    const list = await apiRequest<{
+      items: Array<{
+        id: string;
+        createdAt: string;
+        seller: { businessName: string; nameFlagged: boolean };
+      }>;
+    }>('/admin/verifications?status=PENDING');
 
-  approveVerification: (submissionId: string, idempotencyKey?: string) =>
-    apiRequest<void>(`/admin/verifications/${submissionId}/approve`, {
+    return Promise.all(
+      list.items.map(async (item) => {
+        const detail = await apiRequest<{
+          documents: Array<{ id: string; type: string }>;
+          seller: { ownerName: string | null };
+        }>(`/admin/verifications/${item.id}`);
+        return {
+          id: item.id,
+          businessName: item.seller.businessName,
+          nameFlagged: item.seller.nameFlagged,
+          ownerName: detail.seller.ownerName ?? undefined,
+          submittedAt: item.createdAt,
+          documents: detail.documents,
+        };
+      }),
+    );
+  },
+
+  /** Short-lived link; each request is written to the audit log. */
+  async documentUrl(verificationId: string, documentId: string) {
+    const link = await apiRequest<{ url: string }>(
+      `/admin/verifications/${verificationId}/documents/${documentId}/link`,
+    );
+    return `${API_ORIGIN}${link.url}`;
+  },
+
+  approveVerification: (id: string) =>
+    apiRequest<void>(`/admin/verifications/${id}/decision`, {
       method: 'POST',
-      idempotencyKey,
+      body: { decision: 'APPROVE' },
     }),
 
-  rejectVerification: (
-    submissionId: string,
-    reason: string,
-    idempotencyKey?: string,
-  ) =>
-    apiRequest<void>(`/admin/verifications/${submissionId}/reject`, {
+  rejectVerification: (id: string, reason: string) =>
+    apiRequest<void>(`/admin/verifications/${id}/decision`, {
       method: 'POST',
-      body: { reason },
-      idempotencyKey,
+      body: { decision: 'REJECT', reason },
     }),
 };
 
