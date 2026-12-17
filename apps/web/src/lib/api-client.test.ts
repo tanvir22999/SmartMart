@@ -70,4 +70,11 @@ describe('apiRequest token refresh coordination', () => {
     expect(tokenStore.get()).toBe('new-access-token');
     expect(window.localStorage.getItem('sm_access')).toBeNull();
   });
+  it('clears legacy persisted access tokens when the client module loads', async () => {
+    window.localStorage.setItem('sm_access', 'legacy-token');
+    vi.resetModules();
+    await import('./api-client');
+    expect(window.localStorage.getItem('sm_access')).toBeNull();
+  });
+
 });
