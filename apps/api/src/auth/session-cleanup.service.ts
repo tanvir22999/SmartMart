@@ -40,14 +40,20 @@ export class SessionCleanupService implements OnModuleInit, OnModuleDestroy {
     const revokedRetentionCutoff = new Date(
       now.getTime() - REVOKED_SESSION_RETENTION_MS,
     );
-    const result = await this.prisma.userSession.deleteMany({
-      where: {
-        OR: [
-          { expiresAt: { lt: now } },
-          { revokedAt: { lt: revokedRetentionCutoff } },
-        ],
-      },
-    });
-    return result.count;
+    const loginAttemptCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const [sessions, attempts] = await Promise.all([
+      this.prisma.userSession.deleteMany({
+        where: {
+          OR: [
+            { expiresAt: { lt: now } },
+            { revokedAt: { lt: revokedRetentionCutoff } },
+          ],
+        },
+      }),
+      this.prisma.loginAttempt.deleteMany({
+        where: { updatedAt: { lt: loginAttemptCutoff } },
+      }),
+    ]);
+    return sessions.count + attempts.count;
   }
 }
