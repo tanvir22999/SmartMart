@@ -22,8 +22,7 @@ CREATE TABLE "InventoryReservation" (
   "createdAt" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" TIMESTAMPTZ(6) NOT NULL,
   CONSTRAINT "InventoryReservation_pkey" PRIMARY KEY ("id"),
-  CONSTRAINT "InventoryReservation_quantity_positive" CHECK ("quantity" > 0),
-  CONSTRAINT "InventoryReservation_expiry_after_creation" CHECK ("expiresAt" > "createdAt")
+  CONSTRAINT "InventoryReservation_quantity_positive" CHECK ("quantity" > 0)
 );
 
 CREATE UNIQUE INDEX "InventoryReservation_customerId_reference_key"
