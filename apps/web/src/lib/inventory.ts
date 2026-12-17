@@ -1,7 +1,7 @@
 import { apiRequest } from './api-client';
 
 export type StockAdjustmentKind = 'PURCHASE' | 'COUNT_CORRECTION' | 'RETURN';
-export type StockMovementType = 'OPENING' | 'ADJUSTMENT' | 'WRITE_OFF' | 'SALE' | 'RETURN';
+export type StockMovementType = 'OPENING' | 'ADJUSTMENT' | 'WRITE_OFF' | 'SALE' | 'RETURN' | 'RESERVE' | 'RELEASE';
 
 export interface SellerInventoryItem {
   id: string;
@@ -30,6 +30,7 @@ export interface StockMovement {
   id: string;
   type: StockMovementType;
   onHandDelta: number;
+  reservedDelta: number;
   onHandBefore: number;
   onHandAfter: number;
   reason: string | null;
