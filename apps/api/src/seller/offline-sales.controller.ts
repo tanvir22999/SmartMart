@@ -1,4 +1,4 @@
-import { Body, Controller, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { AuthGuard } from '../auth/auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
@@ -14,7 +14,7 @@ type SignedInRequest = Request & { user: { id: string } };
 export class OfflineSalesController {
   constructor(private readonly sales: OfflineSalesService) {}
 
-  @Patch(':saleId/void')
+  @Get()\n  list(@Req() req: SignedInRequest) {\n    return this.sales.list(req.user.id);\n  }\n\n  @Patch(':saleId/void')
   voidSale(@Req() req: SignedInRequest, @Param('saleId', ParseUUIDPipe) saleId: string, @Body() dto: VoidOfflineSaleDto) {
     return this.sales.voidSale(req.user.id, saleId, dto.reason);
   }
