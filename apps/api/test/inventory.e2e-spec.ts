@@ -411,6 +411,62 @@ describe.skipIf(!testDatabase)('Seller inventory and stock history (e2e)', () =>
     expect(history.body.total).toBe(1);
   });
 
+
+  it('voids an offline sale once, restores stock and keeps the sale visible as VOIDED', async () => {
+    const s = await seller();
+    await activateSeller(s);
+    const item = await listing(s);
+    await http().post('/api/v1/seller/inventory/adjust').set('Authorization', s.auth).send({
+      listingId: item.id, branchId: s.branchId, movement: 'PURCHASE',
+      quantityDelta: 10, reason: 'Opening stock', operationId: randomUUID(),
+    }).expect(201);
+    const inventory = await prisma.inventory.findFirst({ where: { listingId: item.id } });
+    const created = await http().post('/api/v1/seller/inventory/offline-sales')
+      .set('Authorization', s.auth)
+      .send({ branchId: s.branchId, reference: randomUUID(), items: [{ inventoryId: inventory.id, quantity: 3 }] })
+      .expect(201);
+
+    const first = await http().patch(`/api/v1/seller/inventory/offline-sales/${created.body.sale.id}/void`)
+      .set('Authorization', s.auth).send({ reason: 'Wrong quantity entered' }).expect(200);
+    expect(first.body.sale.status).toBe('VOIDED');
+    expect(first.body.replayed).toBe(false);
+    const replay = await http().patch(`/api/v1/seller/inventory/offline-sales/${created.body.sale.id}/void`)
+      .set('Authorization', s.auth).send({ reason: 'Wrong quantity entered' }).expect(200);
+    expect(replay.body.replayed).toBe(true);
+
+    const current = await prisma.inventory.findUnique({ where: { id: inventory.id } });
+    expect(Number(current.onHand)).toBe(10);
+    const reversals = await prisma.stockMovement.count({ where: { inventoryId: inventory.id, type: 'RETURN', reason: { contains: created.body.sale.id } } });
+    expect(reversals).toBe(1);
+    const persisted = await prisma.offlineSale.findUnique({ where: { id: created.body.sale.id } });
+    expect(persisted).toMatchObject({ status: 'VOIDED', voidReason: 'Wrong quantity entered' });
+  });
+
+  it('requires a reason, blocks sales older than seven days and protects seller ownership', async () => {
+    const owner = await seller();
+    const other = await seller();
+    await activateSeller(owner);
+    await activateSeller(other);
+    const item = await listing(owner);
+    const inventory = await prisma.inventory.findFirst({ where: { listingId: item.id } });
+    const created = await http().post('/api/v1/seller/inventory/offline-sales')
+      .set('Authorization', owner.auth)
+      .send({ branchId: owner.branchId, reference: randomUUID(), items: [{ inventoryId: inventory.id, quantity: 1 }] })
+      .expect(201);
+    await http().patch(`/api/v1/seller/inventory/offline-sales/${created.body.sale.id}/void`)
+      .set('Authorization', owner.auth).send({ reason: ' ' }).expect(400);
+    await http().patch(`/api/v1/seller/inventory/offline-sales/${created.body.sale.id}/void`)
+      .set('Authorization', other.auth).send({ reason: 'Wrong sale' }).expect(404);
+    await prisma.offlineSale.update({
+      where: { id: created.body.sale.id },
+      data: { soldAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) },
+    });
+    await http().patch(`/api/v1/seller/inventory/offline-sales/${created.body.sale.id}/void`)
+      .set('Authorization', owner.auth).send({ reason: 'Too late' }).expect(400);
+    const unchanged = await prisma.inventory.findUnique({ where: { id: inventory.id } });
+    expect(Number(unchanged.onHand)).toBe(3);
+  });
+
   it('protects reserved stock and rejects duplicate offline-sale references with changed payloads', async () => {
     const s = await seller();
     await activateSeller(s);
