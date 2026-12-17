@@ -71,10 +71,21 @@ export interface ProductDetail {
   variants: { id: string; variantKey: string; attributes: Record<string, unknown> }[];
 }
 
+export interface CategoryAttribute {
+  key: string;
+  labelEn: string;
+  labelBn: string;
+  dataType: 'TEXT' | 'NUMBER' | 'BOOLEAN';
+  unit: string | null;
+  isRequired: boolean;
+  isVariant: boolean;
+}
+
 export interface CategoryNode {
   id: string;
   name: string;
   slug: string;
+  attributes: CategoryAttribute[];
   children: CategoryNode[];
 }
 
