@@ -38,6 +38,7 @@ jobs:
       JWT_ACCESS_SECRET: smartmart-ci-access-secret-not-for-production
       JWT_REFRESH_SECRET: smartmart-ci-refresh-secret-not-for-production
       LOGIN_ATTEMPT_SECRET: smartmart-ci-login-attempt-secret-not-for-production
+      FILE_STORAGE_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
       NEXT_PUBLIC_API_URL: http://localhost:3001
       NEXT_TELEMETRY_DISABLED: 1
 
