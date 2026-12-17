@@ -199,6 +199,35 @@ describe('AuthService login security and email OTP', () => {
     expect(result.accessToken).toBe('test-access-token');
   });
 
+  it('revokes the session when a previously rotated refresh token is reused', async () => {
+    prisma.userSession.findFirst.mockResolvedValue({
+      id: 'session-123',
+      userId: 'user-123',
+      user: { roles: [{ role: 'CUSTOMER' }] },
+    });
+    prisma.userSession.updateMany
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
+    jwtService.verifyAsync.mockResolvedValue({
+      sub: 'user-123',
+      sid: 'session-123',
+      jti: 'previous-refresh-token-id',
+      type: 'refresh',
+    });
+
+    await expect(service.refresh({ refreshToken: 'replayed-refresh-token' }))
+      .rejects.toThrow('Refresh token is invalid, expired, or already used.');
+
+    expect(prisma.userSession.updateMany).toHaveBeenNthCalledWith(2, {
+      where: {
+        id: 'session-123',
+        userId: 'user-123',
+        revokedAt: null,
+      },
+      data: { revokedAt: expect.any(Date) },
+    });
+  });
+
   it('should not count an unverified account as a wrong password', async () => {
     prisma.user.findFirst.mockResolvedValue({
       ...user,
