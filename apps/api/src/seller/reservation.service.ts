@@ -54,6 +54,12 @@ export class InventoryReservationService implements OnModuleInit, OnModuleDestro
         );
         const inventory = rows[0];
         if (!inventory) throw new NotFoundException('Active inventory not found.');
+        // Recheck after the inventory lock so concurrent retries of one reference replay
+        // even when the first request consumed the remaining available stock.
+        const lockedDuplicate = await tx.inventoryReservation.findUnique({
+          where: { customerId_reference: { customerId, reference } },
+        });
+        if (lockedDuplicate) return this.assertReplay(lockedDuplicate, inventoryId, quantity);
         const available = inventory.onHand.minus(inventory.reserved);
         if (available.lessThan(quantity)) {
           throw new ConflictException({
