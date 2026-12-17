@@ -76,3 +76,19 @@ export const updateSellerLowStockThreshold = (inventoryId: string, threshold: nu
     `/seller/inventory/${encodeURIComponent(inventoryId)}/threshold`,
     { method: 'PATCH', body: { threshold } },
   );
+
+export interface StockMovementFilters { type?: StockMovementType; from?: string; to?: string }
+
+function stockMovementQuery(filters: StockMovementFilters = {}) {
+  const params = new URLSearchParams();
+  if (filters.type) params.set('type', filters.type);
+  if (filters.from) params.set('from', filters.from);
+  if (filters.to) params.set('to', filters.to);
+  const query = params.toString();
+  return query ? '?' + query : '';
+}
+
+export const exportSellerStockMovements = (inventoryId: string, filters: StockMovementFilters = {}) =>
+  apiRequest<{ filename: string; count: number; csv: string }>(
+    '/seller/inventory/' + encodeURIComponent(inventoryId) + '/movements/export' + stockMovementQuery(filters),
+  );
