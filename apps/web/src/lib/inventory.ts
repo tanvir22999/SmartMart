@@ -1,7 +1,7 @@
 import { apiRequest } from './api-client';
 
 export type StockAdjustmentKind = 'PURCHASE' | 'COUNT_CORRECTION' | 'RETURN';
-export type StockMovementType = 'OPENING' | 'ADJUSTMENT' | 'WRITE_OFF' | 'SALE' | 'RETURN' | 'RESERVE' | 'RELEASE';
+export type StockMovementType = 'OPENING' | 'ADJUSTMENT' | 'WRITE_OFF' | 'SALE' | 'SALE_OFFLINE' | 'RETURN' | 'RESERVE' | 'RELEASE';
 
 export interface SellerInventoryItem {
   id: string;
@@ -38,6 +38,30 @@ export interface StockMovement {
   actorId: string | null;
   createdAt: string;
 }
+
+
+export interface OfflineSaleInput {
+  branchId: string;
+  reference: string;
+  items: Array<{ inventoryId: string; quantity: number; unitPrice?: number }>;
+}
+
+export interface OfflineSaleResult {
+  sale: {
+    id: string;
+    totalAmount: string | number;
+    soldAt: string;
+    lines: Array<{ inventoryId: string; productName: string; sku: string; quantity: string | number; unitPrice: string | number; lineTotal: string | number }>;
+  };
+  replayed: boolean;
+  items: Array<{ inventoryId: string; onHandAfter: number; reserved: number; availableAfter: number }>;
+}
+
+export const recordOfflineSale = (input: OfflineSaleInput) =>
+  apiRequest<OfflineSaleResult>('/seller/inventory/offline-sales', {
+    method: 'POST',
+    body: input,
+  });
 
 export const listSellerInventory = (branchId?: string) =>
   apiRequest<{ items: SellerInventoryItem[]; lowStockThreshold: number; page: number; pageSize: number; total: number }>(
