@@ -6,6 +6,8 @@ import {
   IsNumber,
   IsOptional,
   IsUUID,
+  IsString,
+  Length,
   Max,
   Min,
   ValidateNested,
@@ -44,4 +46,11 @@ export class CreateOfflineSaleDto {
   @ValidateNested({ each: true })
   @Type(() => OfflineSaleLineDto)
   items!: OfflineSaleLineDto[];
+}
+
+
+export class VoidOfflineSaleDto {
+  @IsString()
+  @Length(1, 500)
+  reason!: string;
 }
