@@ -24,7 +24,7 @@ export function refreshLifetimeSeconds(): number {
 export function refreshCookieOptions(): CookieOptions {
   return {
     httpOnly: true,
-    sameSite: 'strict',
+    sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
     path: '/api/v1/auth',
   };
