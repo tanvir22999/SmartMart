@@ -197,6 +197,11 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
 
       return { fileId: file.id, status: 'UPLOADED' };
     } catch (error) {
+      try {
+        await this.storage.delete(file.objectKey);
+      } catch {
+        this.logger.error('Could not remove a partial upload object.');
+      }
       await this.prisma.storedFile.updateMany({
         where: { id: file.id, status: 'UPLOADING' },
         data: { status: 'PENDING' },
