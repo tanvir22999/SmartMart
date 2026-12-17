@@ -1,0 +1,240 @@
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
+import { Prisma } from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+
+const RESERVATION_MINUTES = 15;
+type LockedInventory = { id: string; onHand: Prisma.Decimal; reserved: Prisma.Decimal };
+type ReservationRow = {
+  id: string; inventoryId: string; customerId: string; reference: string;
+  quantity: Prisma.Decimal; status: 'RESERVED' | 'RELEASED' | 'FULFILLED' | 'EXPIRED';
+  expiresAt: Date;
+};
+
+@Injectable()
+export class InventoryReservationService implements OnModuleInit, OnModuleDestroy {
+  private expiryTimer?: NodeJS.Timeout;
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  onModuleInit() {
+    this.expiryTimer = setInterval(() => {
+      void this.expireDueReservations().catch(() => undefined);
+    }, 60_000);
+    this.expiryTimer.unref();
+    void this.expireDueReservations().catch(() => undefined);
+  }
+
+  onModuleDestroy() {
+    if (this.expiryTimer) clearInterval(this.expiryTimer);
+  }
+
+  async reserve(customerId: string, inventoryId: string, quantityValue: number, reference: string) {
+    const quantity = new Prisma.Decimal(quantityValue);
+    const prior = await this.prisma.inventoryReservation.findUnique({
+      where: { customerId_reference: { customerId, reference } },
+    });
+    if (prior) return this.assertReplay(prior, inventoryId, quantity);
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const duplicate = await tx.inventoryReservation.findUnique({
+          where: { customerId_reference: { customerId, reference } },
+        });
+        if (duplicate) return this.assertReplay(duplicate, inventoryId, quantity);
+
+        const rows = await tx.$queryRawUnsafe<LockedInventory[]>(
+          'SELECT i."id", i."onHand", i."reserved" FROM "Inventory" i JOIN "Listing" l ON l."id" = i."listingId" JOIN "Shop" s ON s."id" = l."shopId" WHERE i."id" = $1::uuid AND l."status" = \\'ACTIVE\\'::"ListingStatus" AND l."deletedAt" IS NULL AND s."status" = \\'ACTIVE\\'::"ShopStatus" FOR UPDATE OF i',
+          inventoryId,
+        );
+        const inventory = rows[0];
+        if (!inventory) throw new NotFoundException('Active inventory not found.');
+        const available = inventory.onHand.minus(inventory.reserved);
+        if (available.lessThan(quantity)) {
+          throw new ConflictException({
+            code: 'STOCK_INSUFFICIENT',
+            message: 'Insufficient available stock.',
+            available: available.toNumber(),
+            requested: quantity.toNumber(),
+          });
+        }
+
+        const now = new Date();
+        const expiresAt = new Date(now.getTime() + RESERVATION_MINUTES * 60_000);
+        const reservation = await tx.inventoryReservation.create({
+          data: { inventoryId, customerId, reference, quantity, expiresAt },
+        });
+        await tx.inventory.update({
+          where: { id: inventoryId },
+          data: { reserved: { increment: quantity } },
+        });
+        await tx.stockMovement.create({
+          data: {
+            inventoryId, type: 'RESERVE', onHandDelta: 0, reservedDelta: quantity,
+            onHandAfter: inventory.onHand, source: 'ORDER',
+            reason: 'Order stock reservation',
+            opKey: 'reservation:' + customerId + ':' + reference + ':reserve',
+            actorId: customerId,
+          },
+        });
+        return { reservation, replayed: false, availableAfter: available.minus(quantity).toNumber() };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+    } catch (error) {
+      const known = error as { code?: string };
+      if (known.code === 'P2002') {
+        const replay = await this.prisma.inventoryReservation.findUnique({
+          where: { customerId_reference: { customerId, reference } },
+        });
+        if (replay) return this.assertReplay(replay, inventoryId, quantity);
+      }
+      throw error;
+    }
+  }
+
+  async release(customerId: string, reservationId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRawUnsafe<ReservationRow[]>(
+        'SELECT "id", "inventoryId", "customerId", "reference", "quantity", "status", "expiresAt" FROM "InventoryReservation" WHERE "id" = $1::uuid AND "customerId" = $2::uuid FOR UPDATE',
+        reservationId, customerId,
+      );
+      const reservation = rows[0];
+      if (!reservation) throw new NotFoundException('Reservation not found.');
+      if (reservation.status === 'RELEASED' || reservation.status === 'EXPIRED') {
+        return { reservation, replayed: true };
+      }
+      if (reservation.status === 'FULFILLED') throw new ConflictException('A fulfilled reservation cannot be released.');
+
+      const inventory = await this.lockInventory(tx, reservation.inventoryId);
+      const expired = reservation.expiresAt <= new Date();
+      const status = expired ? 'EXPIRED' : 'RELEASED';
+      const updated = await tx.inventoryReservation.update({
+        where: { id: reservation.id }, data: { status, releasedAt: new Date() },
+      });
+      await tx.inventory.update({
+        where: { id: inventory.id }, data: { reserved: { decrement: reservation.quantity } },
+      });
+      await tx.stockMovement.create({
+        data: {
+          inventoryId: inventory.id, type: 'RELEASE', onHandDelta: 0,
+          reservedDelta: reservation.quantity.negated(), onHandAfter: inventory.onHand,
+          source: expired ? 'SYSTEM' : 'ORDER',
+          reason: expired ? 'Reservation expired' : 'Reservation cancelled',
+          opKey: 'reservation:' + reservation.customerId + ':' + reservation.reference + ':release',
+          actorId: expired ? null : customerId,
+        },
+      });
+      return { reservation: updated, replayed: false };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+  }
+
+  async fulfill(sellerId: string, reservationId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRawUnsafe<Array<ReservationRow & { sellerId: string }>>(
+        'SELECT r."id", r."inventoryId", r."customerId", r."reference", r."quantity", r."status", r."expiresAt", s."sellerId" FROM "InventoryReservation" r JOIN "Inventory" i ON i."id" = r."inventoryId" JOIN "Listing" l ON l."id" = i."listingId" JOIN "Shop" s ON s."id" = l."shopId" WHERE r."id" = $1::uuid FOR UPDATE OF r',
+        reservationId,
+      );
+      const reservation = rows[0];
+      if (!reservation || reservation.sellerId !== sellerId) throw new NotFoundException('Reservation not found.');
+      if (reservation.status === 'FULFILLED') return { reservation, replayed: true };
+      if (reservation.status !== 'RESERVED') throw new ConflictException('Reservation is no longer active.');
+
+      const inventory = await this.lockInventory(tx, reservation.inventoryId);
+      if (reservation.expiresAt <= new Date()) {
+        await tx.inventoryReservation.update({
+          where: { id: reservation.id }, data: { status: 'EXPIRED', releasedAt: new Date() },
+        });
+        await tx.inventory.update({
+          where: { id: inventory.id }, data: { reserved: { decrement: reservation.quantity } },
+        });
+        await tx.stockMovement.create({
+          data: {
+            inventoryId: inventory.id, type: 'RELEASE', onHandDelta: 0,
+            reservedDelta: reservation.quantity.negated(), onHandAfter: inventory.onHand,
+            source: 'SYSTEM', reason: 'Reservation expired before fulfilment',
+            opKey: 'reservation:' + reservation.customerId + ':' + reservation.reference + ':release',
+          },
+        });
+        return { reservationId, expired: true, replayed: false };
+      }
+
+      const nextOnHand = inventory.onHand.minus(reservation.quantity);
+      const nextReserved = inventory.reserved.minus(reservation.quantity);
+      if (nextOnHand.isNegative() || nextReserved.isNegative()) {
+        throw new ConflictException('Inventory reservation integrity check failed.');
+      }
+      const updated = await tx.inventoryReservation.update({
+        where: { id: reservation.id }, data: { status: 'FULFILLED', fulfilledAt: new Date() },
+      });
+      await tx.inventory.update({
+        where: { id: inventory.id }, data: { onHand: nextOnHand, reserved: nextReserved },
+      });
+      await tx.stockMovement.create({
+        data: {
+          inventoryId: inventory.id, type: 'SALE',
+          onHandDelta: reservation.quantity.negated(), reservedDelta: reservation.quantity.negated(),
+          onHandAfter: nextOnHand, source: 'ORDER', reason: 'Reserved order fulfilled',
+          opKey: 'reservation:' + reservation.customerId + ':' + reservation.reference + ':fulfill',
+          actorId: sellerId,
+        },
+      });
+      return { reservation: updated, replayed: false };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+  }
+
+  async expireDueReservations() {
+    let expiredCount = 0;
+    for (let batch = 0; batch < 10; batch += 1) {
+      const count = await this.prisma.$transaction(async (tx) => {
+        const due = await tx.$queryRawUnsafe<ReservationRow[]>(
+          'SELECT "id", "inventoryId", "customerId", "reference", "quantity", "status", "expiresAt" FROM "InventoryReservation" WHERE "status" = \\'RESERVED\\'::"ReservationStatus" AND "expiresAt" <= NOW() ORDER BY "expiresAt", "id" FOR UPDATE SKIP LOCKED LIMIT 100',
+        );
+        for (const reservation of due) {
+          const inventory = await this.lockInventory(tx, reservation.inventoryId);
+          await tx.inventoryReservation.update({
+            where: { id: reservation.id }, data: { status: 'EXPIRED', releasedAt: new Date() },
+          });
+          await tx.inventory.update({
+            where: { id: inventory.id }, data: { reserved: { decrement: reservation.quantity } },
+          });
+          await tx.stockMovement.create({
+            data: {
+              inventoryId: inventory.id, type: 'RELEASE', onHandDelta: 0,
+              reservedDelta: reservation.quantity.negated(), onHandAfter: inventory.onHand,
+              source: 'SYSTEM', reason: 'Reservation expired',
+              opKey: 'reservation:' + reservation.customerId + ':' + reservation.reference + ':release',
+            },
+          });
+        }
+        return due.length;
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+      expiredCount += count;
+      if (count < 100) break;
+    }
+    return { expiredCount };
+  }
+
+  private async lockInventory(tx: Prisma.TransactionClient, inventoryId: string) {
+    const rows = await tx.$queryRawUnsafe<LockedInventory[]>(
+      'SELECT "id", "onHand", "reserved" FROM "Inventory" WHERE "id" = $1::uuid FOR UPDATE',
+      inventoryId,
+    );
+    if (!rows[0]) throw new NotFoundException('Inventory not found.');
+    return rows[0];
+  }
+
+  private assertReplay(
+    reservation: { inventoryId: string; quantity: Prisma.Decimal; status: string },
+    inventoryId: string,
+    quantity: Prisma.Decimal,
+  ) {
+    if (reservation.inventoryId !== inventoryId || !reservation.quantity.equals(quantity)) {
+      throw new ConflictException('This reservation reference was already used for a different request.');
+    }
+    return { reservation, replayed: true };
+  }
+}
