@@ -150,6 +150,23 @@ describe.skipIf(!testDatabase)('Seller inventory and stock history (e2e)', () =>
     expect(inventoryList.body.items).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: inventoryId, onHand: 6, available: 6, stockStatus: 'AVAILABLE' }),
     ]));
+
+    const belowThreshold = await http().post('/api/v1/seller/inventory/adjust')
+      .set('Authorization', s.auth)
+      .send({ listingId: item.id, branchId: s.branchId, movement: 'COUNT_CORRECTION', quantityDelta: -1, reason: 'Threshold crossing', operationId: randomUUID() })
+      .expect(201);
+    expect(belowThreshold.body.alertTriggered).toBe(true);
+    expect(belowThreshold.body.inventory.lowStockAlertActive).toBe(true);
+
+    const restock = await http().post('/api/v1/seller/inventory/adjust')
+      .set('Authorization', s.auth)
+      .send({ listingId: item.id, branchId: s.branchId, movement: 'PURCHASE', quantityDelta: 2, reason: 'Restock above threshold', operationId: randomUUID() })
+      .expect(201);
+    expect(restock.body.inventory.lowStockAlertActive).toBe(false);
+
+    const threshold = await http().patch(`/api/v1/seller/inventory/${inventoryId}/threshold`)
+      .set('Authorization', s.auth).send({ threshold: 10 }).expect(200);
+    expect(threshold.body).toMatchObject({ lowStockThreshold: 10, lowStockAlertActive: true });
   });
 
   it('rejects write-offs beyond available stock and adjustments below reservations', async () => {
