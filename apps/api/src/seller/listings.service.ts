@@ -86,6 +86,7 @@ export class ListingsService {
     const rows = await this.prisma.$queryRaw<{ id: string; score: number }[]>`
       SELECT p."id", GREATEST(similarity(lower(p."nameEn"), ${name}::text), similarity(lower(coalesce(p."nameBn", '')), ${name}::text)) AS score
       FROM "Product" p
+      JOIN "Category" c ON c."id" = p."categoryId" AND c."isActive" AND NOT c."isRestricted"
       WHERE p."status" = 'ACTIVE'
         ${dto.categoryId ? Prisma.sql`AND p."categoryId" = ${dto.categoryId}::uuid` : Prisma.empty}
         ${dto.brandId ? Prisma.sql`AND p."brandId" = ${dto.brandId}::uuid` : Prisma.empty}
@@ -301,7 +302,13 @@ export class ListingsService {
 
   private async existingVariant(tx: Prisma.TransactionClient, variantId: string, userId: string) {
     const variant = await tx.productVariant.findFirst({
-      where: { id: variantId, product: { OR: [{ status: 'ACTIVE' }, { status: 'PENDING', createdById: userId }] } },
+      where: {
+          id: variantId,
+          product: {
+            OR: [{ status: 'ACTIVE' }, { status: 'PENDING', createdById: userId }],
+            category: { isActive: true, isRestricted: false },
+          },
+        },
       select: { id: true, attributes: true, product: { select: { id: true, nameEn: true, categoryId: true, status: true, attributes: true } } },
     });
     if (!variant) throw new NotFoundException('Catalogue product not found.');
@@ -341,6 +348,12 @@ export class ListingsService {
     categoryId: string,
     variant: { attributes: Prisma.JsonValue; product: { attributes: Prisma.JsonValue } },
   ) {
+    const category = await tx.category.findFirst({
+      where: { id: categoryId, isActive: true, isRestricted: false },
+      select: { id: true },
+    });
+    if (!category) throw new ConflictException('This category is inactive or restricted.');
+
     const definitions = await tx.attribute.findMany({
       where: { categoryId },
       select: { key: true, dataType: true, isRequired: true, isVariant: true },
