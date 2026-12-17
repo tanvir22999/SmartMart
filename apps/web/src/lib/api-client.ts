@@ -161,6 +161,7 @@ export async function apiRequest<T>(
       ? (body as BodyInit | undefined)
       : JSON.stringify(body);
 
+  const requestAccessToken = tokenStore.get();
   let response = await fetch(`${API_BASE}${path}`, {
     ...rest,
     headers: buildHeaders(),
@@ -169,7 +170,7 @@ export async function apiRequest<T>(
   });
 
   if (response.status === 401 && !skipAuthRefresh) {
-    const refreshed = await refreshAccessToken(tokenStore.get());
+    const refreshed = await refreshAccessToken(requestAccessToken);
     if (refreshed) {
       response = await fetch(`${API_BASE}${path}`, {
         ...rest,
