@@ -16,12 +16,34 @@ export default function Home() {
   const [locale, setLocale] = useState<'bn' | 'en'>('bn');
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
-  const [location, setLocation] = useState('Sylhet');
+  const [coordinates, setCoordinates] = useState<{ lat: number; lng: number } | null>(null);
+  const [locationLoading, setLocationLoading] = useState(false);
+  const [locationError, setLocationError] = useState(false);
   const [categories, setCategories] = useState<CategoryNode[]>([]);
   const [loaded, setLoaded] = useState<{ key: string; items: ProductSummary[]; failed: boolean } | null>(null);
 
+  const useMyLocation = () => {
+    setLocationError(false);
+    if (!navigator.geolocation) {
+      setLocationError(true);
+      return;
+    }
+    setLocationLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setCoordinates({ lat: position.coords.latitude, lng: position.coords.longitude });
+        setLocationLoading(false);
+      },
+      () => {
+        setLocationError(true);
+        setLocationLoading(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+    );
+  };
+
   const bn = locale === 'bn';
-  const key = `${search.trim()}|${category}`;
+  const key = `${search.trim()}|${category}|${coordinates?.lat ?? ''}|${coordinates?.lng ?? ''}`;
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -36,12 +58,17 @@ export default function Home() {
   useEffect(() => {
     let cancelled = false;
     const timer = setTimeout(() => {
-      searchProducts({ q: search.trim() || undefined, categoryId: category || undefined, pageSize: 8 })
+      searchProducts({
+        q: search.trim() || undefined,
+        categoryId: category || undefined,
+        pageSize: 8,
+        ...(coordinates ? { lat: coordinates.lat, lng: coordinates.lng, sort: 'distance' as const } : {}),
+      })
         .then((r) => { if (!cancelled) setLoaded({ key, items: r.items, failed: false }); })
         .catch(() => { if (!cancelled) setLoaded({ key, items: [], failed: true }); });
     }, 250);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [key, search, category]);
+  }, [key, search, category, coordinates]);
 
   return (
     <main className="min-h-screen bg-[#f7f9fc] text-slate-800">
@@ -58,13 +85,9 @@ export default function Home() {
 
           <div className="hidden items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600 md:flex">
             <span>📍</span>
-            <label htmlFor="desktop-location" className="sr-only">Location</label>
-            <select id="desktop-location" value={location} onChange={(e) => setLocation(e.target.value)} className="max-w-32 bg-transparent font-semibold outline-none">
-              <option value="Sylhet">Sylhet</option>
-              <option value="Dhaka">Dhaka</option>
-              <option value="Cumilla">Cumilla</option>
-              <option value="Chattogram">Chattogram</option>
-            </select>
+            <button type="button" onClick={useMyLocation} disabled={locationLoading} className="font-semibold disabled:opacity-50">
+              {locationLoading ? (bn ? 'লোকেশন নিচ্ছে…' : 'Getting location…') : coordinates ? (bn ? 'বর্তমান লোকেশন সক্রিয়' : 'Current location active') : (bn ? 'আমার লোকেশন' : 'Use my location')}
+            </button>
           </div>
 
           <div className="hidden flex-1 items-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 focus-within:border-blue-500 md:flex md:max-w-xl">
@@ -87,18 +110,21 @@ export default function Home() {
 
         <div className="mx-auto flex max-w-7xl items-center gap-2 px-4 pb-3 md:hidden">
           <span>📍</span>
-          <select value={location} onChange={(e) => setLocation(e.target.value)} className="rounded-lg bg-slate-100 px-2 py-2 text-sm outline-none">
-            <option value="Sylhet">Sylhet</option>
-            <option value="Dhaka">Dhaka</option>
-            <option value="Cumilla">Cumilla</option>
-            <option value="Chattogram">Chattogram</option>
-          </select>
+          <button type="button" onClick={useMyLocation} disabled={locationLoading} className="rounded-lg bg-slate-100 px-2 py-2 text-sm font-semibold disabled:opacity-50">
+            {locationLoading ? (bn ? '…' : '…') : coordinates ? (bn ? 'লোকেশন চালু' : 'Location on') : (bn ? 'লোকেশন' : 'Use location')}
+          </button>
           <form onSubmit={(e) => { e.preventDefault(); router.push(`/search${toQuery({ q: search.trim() })}`); }} className="flex min-w-0 flex-1 items-center rounded-lg border border-slate-200 bg-white px-3">
             <input value={search} onChange={(e) => setSearch(e.target.value)} aria-label={bn ? 'পণ্য খুঁজুন' : 'Search products'} placeholder={bn ? 'পণ্য খুঁজুন...' : 'Search products...'} className="w-full py-2.5 text-sm outline-none" />
             <button type="submit" aria-label={bn ? 'খুঁজুন' : 'Search'}>⌕</button>
           </form>
         </div>
       </header>
+
+      {locationError && (
+        <p role="alert" className="mx-auto max-w-7xl px-4 pt-3 text-sm text-amber-800">
+          {bn ? 'লোকেশন অনুমতি দিন অথবা সার্চ পেজে ম্যানুয়ালি লোকেশন ব্যবহার করুন।' : 'Allow location access or use location controls on the search page.'}
+        </p>
+      )}
 
       <nav className="border-b border-slate-100 bg-white">
         <div className="mx-auto flex max-w-7xl gap-7 overflow-x-auto px-4 py-3 text-sm font-semibold text-slate-600 lg:px-8">
@@ -143,7 +169,7 @@ export default function Home() {
               <span className="text-3xl">📍</span>
               <div>
                 <p className="font-bold text-[#102b52]">{bn ? 'আপনার নির্বাচিত এলাকা' : 'Your selected area'}</p>
-                <p className="text-sm text-slate-600">{location}, Bangladesh</p>
+                <p className="text-sm text-slate-600">{coordinates ? (bn ? 'আপনার বর্তমান অবস্থান' : 'Your current location') : (bn ? 'লোকেশন নির্বাচন করা হয়নি' : 'Location not set')}</p>
               </div>
             </div>
           </div>
