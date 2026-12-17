@@ -220,6 +220,9 @@ export class PublicCatalogueService {
   /** FR-CUS-012, 014: every shop selling the product, with highlights. */
   async offers(productId: string, query: OffersQueryDto) {
     const origin = this.origin(query.lat, query.lng);
+    if (query.sort === 'distance' && !origin) {
+      throw new BadRequestException('Location is required to sort offers by distance.');
+    }
     await this.product(productId);
     const listings = await this.prisma.listing.findMany({
       where: { ...publicListing, variant: { productId, product: { status: 'ACTIVE' }, ...(query.variantId ? { id: query.variantId } : {}) } },
