@@ -124,7 +124,7 @@ describe('catalogue screens', () => {
     fetchMock.mockResolvedValue(json({ items: [offer({ total: null }), offer({ listingId: 'l2', total: null })], differentProducts: true }));
     render(<ComparePage initialLocale="en" />);
     expect(await screen.findByRole('note')).toBeTruthy();
-    expect(await screen.findByText('Delivery charge unavailable')).toBeTruthy();
+    expect(await screen.findAllByText('Delivery charge unavailable')).toHaveLength(2);
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toContain('/compare');
     expect(JSON.parse(String(init?.body))).toEqual({ listingIds: ['l1', 'l2'] });
