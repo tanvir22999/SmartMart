@@ -421,7 +421,7 @@ describe.skipIf(!testDatabase)('Seller inventory and stock history (e2e)', () =>
     const payload = {
       branchId: s.branchId,
       reference,
-      items: [{ inventoryId: inventory.id, quantity: 2 }],
+      items: [{ inventoryId: inventory.id, quantity: 1 }],
     };
     const first = await http().post('/api/v1/seller/inventory/offline-sales')
       .set('Authorization', s.auth).send(payload).expect(201);
@@ -429,7 +429,7 @@ describe.skipIf(!testDatabase)('Seller inventory and stock history (e2e)', () =>
 
     await http().post('/api/v1/seller/inventory/offline-sales')
       .set('Authorization', s.auth)
-      .send({ ...payload, items: [{ inventoryId: inventory.id, quantity: 1 }] })
+      .send({ ...payload, items: [{ inventoryId: inventory.id, quantity: 2 }] })
       .expect(409);
 
     await http().post('/api/v1/seller/inventory/offline-sales')
@@ -437,7 +437,7 @@ describe.skipIf(!testDatabase)('Seller inventory and stock history (e2e)', () =>
       .send({ branchId: s.branchId, reference: randomUUID(), items: [{ inventoryId: inventory.id, quantity: 2 }] })
       .expect(409);
     const current = await prisma.inventory.findUnique({ where: { id: inventory.id } });
-    expect(Number(current.onHand)).toBe(3);
+    expect(Number(current.onHand)).toBe(4);
     expect(Number(current.reserved)).toBe(4);
   });
 
