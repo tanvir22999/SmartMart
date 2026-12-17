@@ -81,6 +81,7 @@ export class AdminVerificationsService {
     });
     if (!document) throw new NotFoundException('Document not found.');
 
+    const link = await this.uploads.createLink(document.fileId, adminId, document.id);
     await this.prisma.auditLog.create({
       data: {
         actorId: adminId,
@@ -91,7 +92,7 @@ export class AdminVerificationsService {
       },
     });
 
-    return this.uploads.createLink(document.fileId, adminId, document.id);
+    return link;
   }
 
   async decide(
