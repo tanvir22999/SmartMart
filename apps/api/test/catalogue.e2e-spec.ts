@@ -448,6 +448,15 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
 
     await http().get(`/api/v1/products/${product.id}`).expect(404);
     await http().get(`/api/v1/products/${product.id}/offers`).expect(404);
+    const categoryResponse = await http().get('/api/v1/categories?lang=en').expect(200);
+    const categoryTree = categoryResponse.body.data ?? categoryResponse.body;
+    const collectIds = (nodes: any[]): string[] =>
+      nodes.flatMap((node) => [node.id, ...collectIds(node.children ?? [])]);
+    expect(collectIds(categoryTree)).not.toContain(child.id);
+    const search = await http().get('/api/v1/search/products')
+      .query({ q: 'Restricted Item' })
+      .expect(200);
+    expect(JSON.stringify(search.body)).not.toContain(product.id);
     await http().post('/api/v1/seller/listings')
       .set('Authorization', s.auth)
       .send({
