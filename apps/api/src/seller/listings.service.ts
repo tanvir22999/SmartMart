@@ -215,9 +215,13 @@ export class ListingsService {
     };
     this.checkPrices(next.regularPrice, next.salePrice, next.saleStarts, next.saleEnds);
 
+    const dateChanged = (a: Date | null, b: Date | null) =>
+      (a?.getTime() ?? null) !== (b?.getTime() ?? null);
     const priceChanged =
       next.regularPrice !== Number(current.regularPrice) ||
-      next.salePrice !== (current.salePrice === null ? null : Number(current.salePrice));
+      next.salePrice !== (current.salePrice === null ? null : Number(current.salePrice)) ||
+      dateChanged(next.saleStarts, current.saleStarts) ||
+      dateChanged(next.saleEnds, current.saleEnds);
 
     await this.run(() =>
       this.prisma.$transaction(async (tx) => {
