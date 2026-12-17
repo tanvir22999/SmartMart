@@ -27,8 +27,9 @@ export function BusinessRegistrationForm({
   const [addressLine, setAddressLine] = useState('');
   const [district, setDistrict] = useState('');
   const [area, setArea] = useState('');
-  const [latitude, setLatitude] = useState('23.8103');
-  const [longitude, setLongitude] = useState('90.4125');
+  const [latitude, setLatitude] = useState('');
+  const [longitude, setLongitude] = useState('');
+  const [locationLoading, setLocationLoading] = useState(false);
   const [acceptAgreement, setAcceptAgreement] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +54,26 @@ export function BusinessRegistrationForm({
     };
   }, [locale]);
 
+  const useCurrentLocation = () => {
+    if (!navigator.geolocation) {
+      setError(locale === 'bn' ? 'এই ব্রাউজারে লোকেশন সুবিধা নেই।' : 'Geolocation is not available in this browser.');
+      return;
+    }
+    setLocationLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setLatitude(position.coords.latitude.toFixed(6));
+        setLongitude(position.coords.longitude.toFixed(6));
+        setLocationLoading(false);
+      },
+      () => {
+        setError(locale === 'bn' ? 'লোকেশন অনুমতি দিন অথবা অক্ষাংশ ও দ্রাঘিমাংশ নিজে লিখুন।' : 'Allow location access or enter latitude and longitude manually.');
+        setLocationLoading(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+    );
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -67,7 +88,14 @@ export function BusinessRegistrationForm({
 
     const latNum = Number(latitude);
     const lngNum = Number(longitude);
-    if (Number.isNaN(latNum) || Number.isNaN(lngNum)) {
+    if (
+      !latitude.trim() ||
+      !longitude.trim() ||
+      !Number.isFinite(latNum) ||
+      !Number.isFinite(lngNum) ||
+      latNum < -90 || latNum > 90 ||
+      lngNum < -180 || lngNum > 180
+    ) {
       setError(
         locale === 'bn'
           ? 'সঠিক অক্ষাংশ ও দ্রাঘিমাংশ দিন'
@@ -184,16 +212,27 @@ export function BusinessRegistrationForm({
         onChange={(e) => setArea(e.target.value)}
         required
       />
+      <button type="button" onClick={useCurrentLocation} disabled={locationLoading}>
+        {locationLoading
+          ? messages.common.loading
+          : locale === 'bn' ? 'বর্তমান লোকেশন ব্যবহার করুন' : 'Use my location'}
+      </button>
       <div className="flex gap-2">
         <input
-          type="text"
+          type="number"
+          step="any"
+          min="-90"
+          max="90"
           placeholder="Latitude"
           value={latitude}
           onChange={(e) => setLatitude(e.target.value)}
           required
         />
         <input
-          type="text"
+          type="number"
+          step="any"
+          min="-180"
+          max="180"
           placeholder="Longitude"
           value={longitude}
           onChange={(e) => setLongitude(e.target.value)}
