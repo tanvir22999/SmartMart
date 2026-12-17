@@ -1,0 +1,137 @@
+name: SmartMart integration CI
+
+on:
+  push:
+    branches:
+      - integration/phase1-review-fixes
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck, lint, tests, builds and disposable DB
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgis/postgis:17-3.7
+        env:
+          POSTGRES_USER: smartmart_ci
+          POSTGRES_PASSWORD: smartmart_ci_password
+          POSTGRES_DB: smartmart_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U smartmart_ci -d smartmart_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CI: true
+      DATABASE_URL: postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_ci?schema=public
+      TEST_DATABASE_URL: postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_ci?schema=public
+      SHADOW_DATABASE_URL: postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_shadow?schema=public
+      JWT_ACCESS_SECRET: smartmart-ci-access-secret-not-for-production
+      JWT_REFRESH_SECRET: smartmart-ci-refresh-secret-not-for-production
+      LOGIN_ATTEMPT_SECRET: smartmart-ci-login-attempt-secret-not-for-production
+      NEXT_PUBLIC_API_URL: http://localhost:3001
+      NEXT_TELEMETRY_DISABLED: 1
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/api/package-lock.json
+            apps/web/package-lock.json
+
+      - name: Install root tools
+        run: npm ci
+
+      - name: Install API dependencies
+        run: npm ci --prefix apps/api
+
+      - name: Install web dependencies
+        run: npm ci --prefix apps/web
+
+      - name: Generate Prisma client
+        run: npx prisma generate --schema prisma/schema.prisma
+
+      - name: Apply migrations to disposable PostgreSQL
+        run: npx prisma migrate deploy --schema prisma/schema.prisma
+
+      - name: Seed required test category
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'INSERT INTO "Category" ("id", "nameEn", "nameBn", "slug") VALUES (gen_random_uuid(), ''Grocery'', ''মুদি'', ''grocery'') ON CONFLICT ("slug") DO NOTHING;'
+
+      - name: Verify Prisma migration status
+        run: npx prisma migrate status --schema prisma/schema.prisma
+
+      - name: Capture Prisma schema drift
+        continue-on-error: true
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE smartmart_shadow;'
+          npx prisma migrate diff \
+            --from-migrations prisma/migrations \
+            --to-schema-datamodel prisma/schema.prisma \
+            --shadow-database-url "$SHADOW_DATABASE_URL" \
+            > schema-drift.sql
+          if [ -s schema-drift.sql ]; then
+            echo "Prisma reports SQL differences; review schema-drift.sql (some SQL-only constraints may be intentional)."
+          else
+            echo "No Prisma schema drift detected."
+          fi
+
+      - name: API typecheck
+        run: npm run typecheck --prefix apps/api
+
+      - name: Web application typecheck
+        run: npm run typecheck --prefix apps/web
+
+      - name: Web test typecheck
+        run: npm run typecheck:tests --prefix apps/web
+
+      - name: API lint
+        run: npm run lint --prefix apps/api
+
+      - name: Web lint
+        run: npm run lint --prefix apps/web
+
+      - name: API unit tests
+        run: npm run test --prefix apps/api
+
+      - name: Web unit tests
+        run: npm run test --prefix apps/web
+
+      - name: API E2E tests (disposable PostgreSQL only)
+        run: npm run test:e2e --prefix apps/api
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Web browser E2E tests
+        run: npm run test:e2e --prefix apps/web
+
+      - name: API production build
+        run: npm run build --prefix apps/api
+
+      - name: Web production build
+        run: npm run build --prefix apps/web
+
+      - name: Upload Prisma drift report
+        if: always() && hashFiles('schema-drift.sql') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: smartmart-prisma-schema-drift
+          path: schema-drift.sql
+          if-no-files-found: ignore
