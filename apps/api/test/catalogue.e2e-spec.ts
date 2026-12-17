@@ -354,7 +354,7 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
       http().post(`/api/v1/admin/products/${productId}/decision`).set('Authorization', admin.auth).send({ decision: 'APPROVE' }),
       http().post(`/api/v1/admin/products/${productId}/decision`).set('Authorization', admin.auth).send({ decision: 'APPROVE' }),
     ]);
-    expect(concurrentDecisions.map((response) => response.status).sort()).toEqual([200, 409]);
+    expect(concurrentDecisions.map((response) => response.status).sort((a, b) => a - b)).toEqual([200, 409]);
     expect(await prisma.auditLog.count({ where: { entityId: productId, action: 'PRODUCT_ACTIVE' } })).toBe(1);
 
     await http().post(`/api/v1/seller/listings/${res.body.listing.id}/status`).set('Authorization', s.auth).send({ active: true }).expect(200);

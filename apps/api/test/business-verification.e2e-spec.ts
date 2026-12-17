@@ -150,7 +150,7 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
       put(owner.auth, concurrent.uploadUrl, pdf),
       put(owner.auth, concurrent.uploadUrl, pdf),
     ]);
-    expect(concurrentResults.map((result) => result.status).sort()).toEqual([200, 409]);
+    expect(concurrentResults.map((result) => result.status).sort((a, b) => a - b)).toEqual([200, 409]);
 
     await http()
       .post('/api/v1/uploads')
@@ -304,7 +304,7 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
       decide(again.body.id, { decision: 'APPROVE' }),
       decide(again.body.id, { decision: 'APPROVE' }),
     ]);
-    expect(concurrentDecisions.map((response) => response.status).sort()).toEqual([200, 409]);
+    expect(concurrentDecisions.map((response) => response.status).sort((a, b) => a - b)).toEqual([200, 409]);
 
     const shop = await prisma.shop.findFirst({
       where: { sellerId: owner.id },
