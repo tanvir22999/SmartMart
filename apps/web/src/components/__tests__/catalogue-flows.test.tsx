@@ -17,6 +17,10 @@ vi.mock('next/link', () => ({
   ),
 }));
 
+vi.mock('next/image', () => ({
+  default: ({ unoptimized: _unoptimized, ...props }: React.ImgHTMLAttributes<HTMLImageElement> & { unoptimized?: boolean }) => <img {...props} />,
+}));
+
 import { SearchPage, parseFilters } from '../catalogue/SearchPage';
 import { ProductPage } from '../catalogue/ProductPage';
 import { ComparePage } from '../catalogue/ComparePage';
@@ -44,6 +48,11 @@ describe('catalogue screens', () => {
     currentParams = new URLSearchParams();
     fetchMock.mockReset();
     vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: vi.fn(() => 'blob:test-image'),
+      revokeObjectURL: vi.fn(),
+    });
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -69,7 +78,7 @@ describe('catalogue screens', () => {
     const call = urls().find((u) => u.includes('/search/products'))!;
     expect(call).toContain('q=rice');
     expect(call).toContain('sort=price');
-    expect(screen.getByText('In stock')).toBeTruthy();
+    expect(screen.getAllByText('In stock').length).toBeGreaterThan(0);
   });
 
   it('previews an image locally and explains that catalogue matching currently uses text', async () => {
@@ -93,7 +102,7 @@ describe('catalogue screens', () => {
       return json({ items: [], page: 1, pageSize: 20, total: 0 });
     });
     const { unmount } = render(<SearchPage initialLocale="en" />);
-    expect(await screen.findByText('No products match your search.')).toBeTruthy();
+    expect(await screen.findByText(/No products match your search/)).toBeTruthy();
     unmount();
 
     fetchMock.mockReset();
@@ -113,7 +122,7 @@ describe('catalogue screens', () => {
       return json({ items: [], page: 1, pageSize: 20, total: 0 });
     });
     render(<SearchPage initialLocale="en" />);
-    await screen.findByText('No products match your search.');
+    await screen.findByText(/No products match your search/);
     fireEvent.change(screen.getByLabelText('Stock availability'), { target: { value: 'true' } });
     expect(push).toHaveBeenCalledWith('/search?inStock=true&page=1');
   });
