@@ -136,6 +136,7 @@ export class OfflineSalesService {
                 sku: line.inventory.listing.sku,
                 quantity: line.quantity,
                 unitPrice: line.unitPrice,
+                requestedUnitPrice: line.unitPriceRequest === undefined ? null : new Prisma.Decimal(line.unitPriceRequest),
                 lineTotal: line.lineTotal,
               })),
             },
@@ -206,7 +207,7 @@ export class OfflineSalesService {
   }
 
   private assertReplay(
-    sale: { id: string; branchId: string; totalAmount: Prisma.Decimal; lines: Array<{ inventoryId: string; quantity: Prisma.Decimal; unitPrice: Prisma.Decimal }> },
+    sale: { id: string; branchId: string; totalAmount: Prisma.Decimal; lines: Array<{ inventoryId: string; quantity: Prisma.Decimal; unitPrice: Prisma.Decimal; requestedUnitPrice: Prisma.Decimal | null }> },
     dto: CreateOfflineSaleDto,
     normalized: ReturnType<OfflineSalesService['normalize']>,
   ) {
@@ -217,7 +218,8 @@ export class OfflineSalesService {
         const requested = normalized[index];
         return line.inventoryId === requested.inventoryId
           && line.quantity.equals(requested.quantity)
-          && (requested.unitPrice === undefined || line.unitPrice.equals(requested.unitPrice));
+          && ((requested.unitPrice === undefined && line.requestedUnitPrice === null)
+            || (requested.unitPrice !== undefined && line.requestedUnitPrice?.equals(requested.unitPrice) === true));
       });
     if (!matches) throw new ConflictException('This sale reference was already used for a different request.');
     return { sale, replayed: true };
