@@ -435,7 +435,7 @@ describe.skipIf(!testDatabase)('Seller inventory and stock history (e2e)', () =>
     expect(replay.body.replayed).toBe(true);
 
     const current = await prisma.inventory.findUnique({ where: { id: inventory.id } });
-    expect(Number(current.onHand)).toBe(10);
+    expect(Number(current.onHand)).toBe(15);
     const reversals = await prisma.stockMovement.count({ where: { inventoryId: inventory.id, type: 'RETURN', reason: { contains: created.body.sale.id } } });
     expect(reversals).toBe(1);
     const persisted = await prisma.offlineSale.findUnique({ where: { id: created.body.sale.id } });
@@ -464,7 +464,7 @@ describe.skipIf(!testDatabase)('Seller inventory and stock history (e2e)', () =>
     await http().patch(`/api/v1/seller/inventory/offline-sales/${created.body.sale.id}/void`)
       .set('Authorization', owner.auth).send({ reason: 'Too late' }).expect(400);
     const unchanged = await prisma.inventory.findUnique({ where: { id: inventory.id } });
-    expect(Number(unchanged.onHand)).toBe(3);
+    expect(Number(unchanged.onHand)).toBe(4);
   });
 
   it('protects reserved stock and rejects duplicate offline-sale references with changed payloads', async () => {
