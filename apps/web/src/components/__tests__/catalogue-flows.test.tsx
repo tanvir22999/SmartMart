@@ -120,9 +120,10 @@ describe('catalogue screens', () => {
 
   it('compares offers and warns when products differ', async () => {
     currentParams = new URLSearchParams('ids=l1,l2');
-    fetchMock.mockResolvedValue(json({ items: [offer(), offer({ listingId: 'l2' })], differentProducts: true }));
+    fetchMock.mockResolvedValue(json({ items: [offer({ total: null }), offer({ listingId: 'l2', total: null })], differentProducts: true }));
     render(<ComparePage initialLocale="en" />);
     expect(await screen.findByRole('note')).toBeTruthy();
+    expect(await screen.findByText('Delivery charge unavailable')).toBeTruthy();
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toContain('/compare');
     expect(JSON.parse(String(init?.body))).toEqual({ listingIds: ['l1', 'l2'] });
