@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { LocalDiskStorage } from './local-disk.storage.js';
@@ -38,6 +38,7 @@ describe('LocalDiskStorage', () => {
 
     expect(onDisk.subarray(0, 4).toString()).toBe('SMF1');
     expect(onDisk.includes(plaintext)).toBe(false);
+    expect((await stat(join(root, key))).mode & 0o777).toBe(0o600);
     await expect(storage.get(key)).resolves.toEqual(plaintext);
   });
 
