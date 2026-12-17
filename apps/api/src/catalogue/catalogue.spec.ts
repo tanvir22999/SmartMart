@@ -17,7 +17,6 @@ describe('expandTokens', () => {
   const synonyms = [
     { term: 'chal', canonical: 'rice' },
     { term: 'চাল', canonical: 'rice' },
-    { term: 'rice', canonical: 'rice' },
   ];
 
   it('links romanised Bangla, Bangla and English words', () => {
