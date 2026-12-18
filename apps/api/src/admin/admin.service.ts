@@ -1,4 +1,4 @@
-﻿import { BadRequestException, Injectable } from '@nestjs/common';
+﻿import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 @Injectable()
@@ -108,6 +108,117 @@ export class AdminService {
     });
   }
 
+
+
+  private maskCustomerEmail(value: string | null) {
+    if (!value) return null;
+    const [local = '', domain = ''] = value.split('@');
+    return `${local.slice(0, 1) || '*'}***@${domain}`;
+  }
+
+  private maskCustomerPhone(value: string | null) {
+    if (!value) return null;
+    return `${'*'.repeat(Math.max(0, value.length - 4))}${value.slice(-4)}`;
+  }
+
+  async getCustomerDetail(actorId: string, customerId: string, ipAddress?: string) {
+    const customer = await this.prisma.user.findFirst({
+      where: { id: customerId, roles: { some: { role: 'CUSTOMER' } } },
+      select: {
+        id: true, name: true, email: true, phone: true, status: true,
+        language: true, emailVerifiedAt: true, phoneVerifiedAt: true,
+        createdAt: true, updatedAt: true,
+        customerProfile: { select: { createdAt: true, updatedAt: true } },
+      },
+    });
+    if (!customer) throw new NotFoundException('Customer account not found.');
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId, action: 'ADMIN_CUSTOMER_VIEW', entityType: 'User',
+        entityId: customer.id, ipAddress,
+        after: { status: customer.status },
+      },
+    });
+
+    const [sessionCount, activeSessionCount, latestSession] = await Promise.all([
+      this.prisma.userSession.count({ where: { userId: customer.id } }),
+      this.prisma.userSession.count({
+        where: { userId: customer.id, revokedAt: null, expiresAt: { gt: new Date() } },
+      }),
+      this.prisma.userSession.findFirst({
+        where: { userId: customer.id },
+        orderBy: [{ lastUsedAt: 'desc' }, { createdAt: 'desc' }],
+        select: { lastUsedAt: true, createdAt: true },
+      }),
+    ]);
+
+    return {
+      id: customer.id,
+      name: customer.name,
+      email: this.maskCustomerEmail(customer.email),
+      phone: this.maskCustomerPhone(customer.phone),
+      status: customer.status,
+      language: customer.language,
+      verification: {
+        emailVerified: customer.emailVerifiedAt !== null,
+        phoneVerified: customer.phoneVerifiedAt !== null,
+        emailVerifiedAt: customer.emailVerifiedAt,
+        phoneVerifiedAt: customer.phoneVerifiedAt,
+      },
+      createdAt: customer.createdAt,
+      updatedAt: customer.updatedAt,
+      profileCreatedAt: customer.customerProfile?.createdAt ?? null,
+      profileUpdatedAt: customer.customerProfile?.updatedAt ?? null,
+      sessionActivity: {
+        total: sessionCount,
+        active: activeSessionCount,
+        lastSeenAt: latestSession?.lastUsedAt ?? latestSession?.createdAt ?? null,
+      },
+      orderHistoryAvailable: false,
+    };
+  }
+
+  async getCustomerActivity(customerId: string, query: { page?: number; pageSize?: number } = {}) {
+    const customer = await this.prisma.user.findFirst({
+      where: { id: customerId, roles: { some: { role: 'CUSTOMER' } } },
+      select: { id: true },
+    });
+    if (!customer) throw new NotFoundException('Customer account not found.');
+
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 20;
+    const where = { entityType: 'User', entityId: customer.id };
+    const [records, total] = await Promise.all([
+      this.prisma.auditLog.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: { id: true, actorId: true, action: true, before: true, after: true, ipAddress: true, createdAt: true },
+      }),
+      this.prisma.auditLog.count({ where }),
+    ]);
+
+    const safeSnapshot = (value: unknown) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+      const source = value as Record<string, unknown>;
+      const safe: Record<string, string> = {};
+      for (const key of ['status', 'sellerStatus', 'reason']) {
+        if (typeof source[key] === 'string') safe[key] = source[key] as string;
+      }
+      return Object.keys(safe).length ? safe : null;
+    };
+
+    return {
+      items: records.map((record) => ({
+        id: record.id, actorId: record.actorId, action: record.action,
+        before: safeSnapshot(record.before), after: safeSnapshot(record.after),
+        ipAddress: record.ipAddress, createdAt: record.createdAt,
+      })),
+      total, page, pageSize, pageCount: Math.ceil(total / pageSize),
+    };
+  }
 
   async getAuditLogs(query: {
     action?: string; entityType?: string; actorId?: string; entityId?: string;
