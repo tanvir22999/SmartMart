@@ -62,6 +62,7 @@ const checkoutCartInclude = {
 const money = (value: Prisma.Decimal) => value.toDecimalPlaces(2);
 const normalize = (value: string) => value.trim().normalize('NFKC').toLocaleLowerCase('en');
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const ORDER_STATUSES = new Set(['PLACED', 'CONFIRMED', 'PROCESSING', 'READY_FOR_DELIVERY', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED']);
 
 function livePrice(
   listing: Pick<CheckoutInventory['listing'], 'regularPrice' | 'salePrice' | 'saleStarts' | 'saleEnds'>,
@@ -444,6 +445,8 @@ export class OrdersService {
     customerId: string, page = 1, limit = 20,
     filters: { status?: string; from?: string; to?: string } = {},
   ) {
+    if (!Number.isFinite(page) || !Number.isFinite(limit)) throw new BadRequestException('Page and limit must be valid numbers.');
+    if (filters.status && !ORDER_STATUSES.has(filters.status)) throw new BadRequestException('Invalid order status filter.');
     const safePage = Math.max(1, Math.floor(page));
     const safeLimit = Math.min(50, Math.max(1, Math.floor(limit)));
     const createdAt: Prisma.DateTimeFilter = {};
