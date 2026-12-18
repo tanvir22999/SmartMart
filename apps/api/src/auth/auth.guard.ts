@@ -15,6 +15,7 @@ type AccessPayload = {
 };
 
 type AuthenticatedRequest = Request & {
+  sessionId?: string;
   user?: {
     id: string;
     name: string;
@@ -90,6 +91,7 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException('Session is invalid or revoked.');
     }
 
+    request.sessionId = payload.sid;
     request.user = {
       id: session.user.id,
       name: session.user.name,

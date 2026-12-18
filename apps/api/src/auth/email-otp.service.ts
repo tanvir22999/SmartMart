@@ -58,4 +58,65 @@ export class EmailOtpService {
       return false;
     }
   }
+
+  /** Sends a plain-text message; returns false instead of throwing when delivery is not possible. */
+  private async deliver(to: string, subject: string, text: string): Promise<boolean> {
+    const apiKey = process.env.RESEND_API_KEY?.trim() ?? '';
+    if (!this.isValidHeaderToken(apiKey)) {
+      this.logger.warn('RESEND_API_KEY is missing or invalid; skipping outbound email.');
+      return false;
+    }
+    const rawFrom = process.env.RESEND_FROM_EMAIL?.trim();
+    const from =
+      rawFrom && this.isValidHeaderToken(rawFrom)
+        ? rawFrom
+        : 'SmartMart <onboarding@resend.dev>';
+    try {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ from, to: [to], subject, text }),
+      });
+      if (!response.ok) {
+        this.logger.error(`Resend email send failed (HTTP ${response.status}).`);
+        return false;
+      }
+      return true;
+    } catch (error: unknown) {
+      this.logger.error('Failed to send email via Resend', error);
+      return false;
+    }
+  }
+
+  /** FR-CUS-003: single-use password reset code. */
+  sendPasswordResetEmail(params: {
+    to: string;
+    name?: string;
+    otp: string;
+    expiresInMinutes: number;
+  }): Promise<boolean> {
+    const greeting = params.name?.trim() ? `Hi ${params.name.trim()},` : 'Hi,';
+    return this.deliver(
+      params.to,
+      'Reset your SmartMart password',
+      `${greeting}\n\nYour SmartMart password reset code is: ${params.otp}\nIt expires in ${params.expiresInMinutes} minutes and can be used once.\n\nIf you did not ask for this, ignore this email; your password has not changed.`,
+    );
+  }
+
+  /** FR-CUS-003: security notification after every password change or reset. */
+  sendPasswordChangedNotice(params: {
+    to: string;
+    name?: string;
+    how: 'changed' | 'reset';
+  }): Promise<boolean> {
+    const greeting = params.name?.trim() ? `Hi ${params.name.trim()},` : 'Hi,';
+    return this.deliver(
+      params.to,
+      'Your SmartMart password was changed',
+      `${greeting}\n\nYour SmartMart password was ${params.how} and every other signed-in device was signed out.\n\nIf this was not you, reset your password immediately and contact support.`,
+    );
+  }
 }

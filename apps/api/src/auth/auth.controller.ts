@@ -5,6 +5,9 @@
   HttpStatus,
   Post,
   Get,
+  Delete,
+  Param,
+  ParseUUIDPipe,
   UsePipes,
   ValidationPipe,
   Req,
@@ -20,6 +23,10 @@ import {
   refreshLifetimeMs,
 } from './refresh-cookie.js';
 import { AuthService } from './auth.service.js';
+import { PasswordService } from './password.service.js';
+import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
+import { ResetPasswordDto } from './dto/reset-password.dto.js';
+import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { VerifyOtpDto } from './dto/verify-otp.dto.js';
 import { ResendOtpDto } from './dto/resend-otp.dto.js';
@@ -32,7 +39,10 @@ import { Roles } from './decorators/roles.decorator.js';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly passwordService: PasswordService,
+  ) {}
 
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
@@ -106,6 +116,66 @@ export class AuthController {
     }
     return this.authService.logout({ refreshToken });
   }
+  @Post('password/forgot')
+  @HttpCode(HttpStatus.OK)
+  @UsePipes(new ValidationPipe({
+    whitelist: true,
+    forbidNonWhitelisted: true,
+    transform: true,
+  }))
+  forgotPassword(@Body() dto: ForgotPasswordDto) {
+    return this.passwordService.requestReset(dto);
+  }
+
+  @Post('password/reset')
+  @HttpCode(HttpStatus.OK)
+  @UsePipes(new ValidationPipe({
+    whitelist: true,
+    forbidNonWhitelisted: true,
+    transform: true,
+  }))
+  resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.passwordService.resetPassword(dto);
+  }
+
+  @Post('password/change')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(AuthGuard)
+  @UsePipes(new ValidationPipe({
+    whitelist: true,
+    forbidNonWhitelisted: true,
+    transform: true,
+  }))
+  changePassword(@Body() dto: ChangePasswordDto, @Req() request: Request) {
+    const { id, sessionId } = this.currentSession(request);
+    return this.passwordService.changePassword(id, sessionId, dto);
+  }
+
+  @Get('sessions')
+  @UseGuards(AuthGuard)
+  listSessions(@Req() request: Request) {
+    const { id, sessionId } = this.currentSession(request);
+    return this.passwordService.listSessions(id, sessionId);
+  }
+
+  @Delete('sessions/:id')
+  @UseGuards(AuthGuard)
+  revokeSession(
+    @Param('id', new ParseUUIDPipe()) sessionId: string,
+    @Req() request: Request,
+  ) {
+    return this.passwordService.revokeSession(this.currentSession(request).id, sessionId);
+  }
+
+  private currentSession(request: Request) {
+    const { user, sessionId } = request as Request & {
+      user?: { id: string };
+      sessionId?: string;
+    };
+    if (!user || !sessionId) throw new UnauthorizedException('Session is invalid or revoked.');
+    return { id: user.id, sessionId };
+  }
+
   @Get('me')
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthGuard)

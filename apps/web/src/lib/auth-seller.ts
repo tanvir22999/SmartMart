@@ -80,7 +80,42 @@ export interface NotificationItem {
   createdAt?: string;
 }
 
+export interface SessionInfo {
+  id: string;
+  userAgent: string | null;
+  ipAddress: string | null;
+  createdAt: string;
+  lastUsedAt: string | null;
+  current: boolean;
+}
+
 export const authApi = {
+  /** Always succeeds with the same message, whether or not the account exists. */
+  forgotPassword: (identifier: string) =>
+    apiRequest<{ message: string; expiresInSeconds: number }>('/auth/password/forgot', {
+      method: 'POST',
+      body: { identifier },
+      skipAuthRefresh: true,
+    }),
+
+  resetPassword: (payload: { identifier: string; code: string; newPassword: string }) =>
+    apiRequest<{ message: string }>('/auth/password/reset', {
+      method: 'POST',
+      body: payload,
+      skipAuthRefresh: true,
+    }),
+
+  changePassword: (payload: { currentPassword: string; newPassword: string }) =>
+    apiRequest<{ message: string; otherSessionsRevoked: number }>('/auth/password/change', {
+      method: 'POST',
+      body: payload,
+    }),
+
+  listSessions: () => apiRequest<{ items: SessionInfo[] }>('/auth/sessions'),
+
+  revokeSession: (id: string) =>
+    apiRequest<{ message: string }>(`/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
   register: (payload: RegisterPayload) =>
     apiRequest<{
       message?: string;
