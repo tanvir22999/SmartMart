@@ -85,7 +85,7 @@ describe.skipIf(!testDatabase)('Administrator MFA and access gate (e2e)', () => 
     const enabled = await http().post('/api/v1/admin/auth/mfa/enable')
       .set('Authorization', auth)
       .send({ code })
-      .expect(201);
+      .expect(200);
     expect(enabled.body.enabled).toBe(true);
     expect(enabled.body.backupCodes).toHaveLength(10);
     await http().get('/api/v1/admin/users').set('Authorization', auth).expect(200);
