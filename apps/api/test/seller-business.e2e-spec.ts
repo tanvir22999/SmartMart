@@ -12,6 +12,7 @@ describe.skipIf(!testDatabase)('Seller business registration (e2e)', () => {
   let prisma: any;
   let categoryId: string;
   const password = 'Test-Password-123';
+  const productIds: string[] = [];
   const emails: string[] = [];
 
   beforeAll(async () => {
@@ -35,6 +36,7 @@ describe.skipIf(!testDatabase)('Seller business registration (e2e)', () => {
 
   afterAll(async () => {
     await prisma?.user.deleteMany({ where: { email: { in: emails } } });
+    await prisma?.product.deleteMany({ where: { id: { in: productIds } } });
     await app?.close();
   });
 
@@ -230,6 +232,129 @@ describe.skipIf(!testDatabase)('Seller business registration (e2e)', () => {
       .set('Authorization', user.auth)
       .send({ openingHours: [{ dayOfWeek: 0, isClosed: true }] })
       .expect(400);
+  });
+
+  it('saves seller-owned branch delivery methods, areas, fees, ETA and product exceptions', async () => {
+    const user = await signedInUser();
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/seller/business')
+      .set('Authorization', user.auth)
+      .send(business({ businessName: `Delivery Shop ${randomInt(100000, 999999)}` }))
+      .expect(201);
+    const branchId = created.body.shops[0].branches[0].id;
+
+    const product = await prisma.product.create({
+      data: {
+        categoryId,
+        nameEn: 'Delivery exception test product',
+        status: 'ACTIVE',
+        variants: { create: { variantKey: 'default', attributes: {} } },
+      },
+      include: { variants: true },
+    });
+    productIds.push(product.id);
+    const listing = await prisma.listing.create({
+      data: {
+        shopId: created.body.shops[0].id,
+        variantId: product.variants[0].id,
+        sku: `DLV-${randomInt(100000, 999999)}`,
+        title: 'Delivery exception test item',
+        regularPrice: '120.00',
+      },
+    });
+    const inventory = await prisma.inventory.create({
+      data: { listingId: listing.id, branchId, onHand: 5 },
+    });
+
+    const payload = {
+      methods: ['HOME_DELIVERY', 'PICKUP', 'COURIER'],
+      defaultFreeDeliveryThreshold: '1000.00',
+      estimatedMinMinutes: 60,
+      estimatedMaxMinutes: 180,
+      zones: [
+        {
+          method: 'HOME_DELIVERY',
+          district: 'Dhaka',
+          area: 'Mirpur',
+          deliveryFee: '60.00',
+          freeDeliveryThreshold: '1500.00',
+          estimatedMinMinutes: 45,
+          estimatedMaxMinutes: 90,
+          isActive: true,
+        },
+        {
+          method: 'COURIER',
+          district: 'Dhaka',
+          area: 'Mirpur',
+          deliveryFee: '100.00',
+          isActive: true,
+        },
+      ],
+      productExceptions: [
+        { inventoryId: inventory.id, blockedMethods: ['COURIER'] },
+      ],
+    };
+
+    const saved = await request(app.getHttpServer())
+      .patch(`/api/v1/seller/business/branches/${branchId}/delivery-settings`)
+      .set('Authorization', user.auth)
+      .send(payload)
+      .expect(200);
+    expect(saved.body.deliveryAvailable).toBe(true);
+    expect(saved.body.settings.methods).toEqual(payload.methods);
+    expect(saved.body.settings.zones).toHaveLength(2);
+    expect(saved.body.inventoryItems[0]).toMatchObject({
+      inventoryId: inventory.id,
+      blockedMethods: ['COURIER'],
+    });
+
+    const loaded = await request(app.getHttpServer())
+      .get(`/api/v1/seller/business/branches/${branchId}/delivery-settings`)
+      .set('Authorization', user.auth)
+      .expect(200);
+    expect(loaded.body.settings.defaultFreeDeliveryThreshold).toBe('1000');
+    expect(loaded.body.inventoryItems[0].blockedMethods).toEqual(['COURIER']);
+
+    const other = await signedInUser();
+    const otherBusiness = await request(app.getHttpServer())
+      .post('/api/v1/seller/business')
+      .set('Authorization', other.auth)
+      .send(business({ businessName: `Other Shop ${randomInt(100000, 999999)}` }))
+      .expect(201);
+    expect(otherBusiness.body.shops[0].branches[0].id).not.toBe(branchId);
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/seller/business/branches/${branchId}/delivery-settings`)
+      .set('Authorization', other.auth)
+      .expect(404);
+  });
+
+  it('rejects a delivery zone for a method not enabled at the branch', async () => {
+    const user = await signedInUser();
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/seller/business')
+      .set('Authorization', user.auth)
+      .send(business({ businessName: `Invalid Delivery Shop ${randomInt(100000, 999999)}` }))
+      .expect(201);
+    const branchId = created.body.shops[0].branches[0].id;
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/seller/business/branches/${branchId}/delivery-settings`)
+      .set('Authorization', user.auth)
+      .send({
+        methods: ['PICKUP'],
+        defaultFreeDeliveryThreshold: null,
+        estimatedMinMinutes: null,
+        estimatedMaxMinutes: null,
+        zones: [{
+          method: 'COURIER', district: 'Dhaka', area: 'Uttara',
+          deliveryFee: '80.00', isActive: true,
+        }],
+        productExceptions: [],
+      })
+      .expect(400);
+
+    expect(await prisma.branchDeliverySettings.count({ where: { branchId } })).toBe(0);
   });
 
 });

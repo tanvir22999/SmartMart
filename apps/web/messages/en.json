@@ -23,7 +23,8 @@
     "navAdminCatalogue": "Product review",
     "navAdminVerification": "Seller verification",
     "navInventory": "Inventory",
-    "navMarketplace": "Marketplace"
+    "navMarketplace": "Marketplace",
+    "navDeliverySettings": "Delivery settings"
   },
   "auth": {
     "registerTitle": "Create your account",
