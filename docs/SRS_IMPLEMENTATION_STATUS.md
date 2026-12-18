@@ -2,7 +2,7 @@
 
 **Source:** SmartMart Software Requirements Specification v1.0 (12 December 2026)  
 **Review date:** 18 December 2026  
-**Reviewed branch:** `main` at `db2c59214b0d83bfcecb9e0f6c4fd314609e6dee`  
+**Reviewed branch:** `main` at `152a2ad131d4c2171fe1085f12f53e108006fc19`  
 **Purpose:** Evidence-based implementation status. This document deliberately does not claim that the full SRS is complete.
 
 The SRS lists 136 functional requirements across Customer, Seller, Administrator, AI and Additional modules. Priorities are 88 Must Have, 32 Should Have, 14 Could Have and 2 Won't. The roadmap has seven phases; Release 1 targets Must Have work across Phases 1–3 with COD, and later releases add AI, payment and wider admin/production capabilities.
@@ -24,6 +24,7 @@ The SRS lists 136 functional requirements across Customer, Seller, Administrator
 | #26 — customer profile shell integration | `b97d761d1ad30660e557a6651a0ad0f54a13a40f` | [CI run 50286208341](https://github.com/tanvir22999/SmartMart/actions/runs/50286208341) — integration checks passed. |
 | #27 — public-schema RLS lockdown | `290bafa4444e9a552ffd13c48c1d8383f6d9cea2` | [CI run 50286440944](https://github.com/tanvir22999/SmartMart/actions/runs/50286440944) — integration checks passed; Supabase empty-project lockdown was separately verified. |
 | #28 — listing media foundation (FR-SEL-008) | `db2c59214b0d83bfcecb9e0f6c4fd314609e6dee` | [CI run 50290165121](https://github.com/tanvir22999/SmartMart/actions/runs/50290165121) — final PR head passed; an earlier head failed because a seller-listing test fixture omitted the now-required `media` array, then the fixture was aligned before merge. |
+| #29 — legacy listing media UI fallback | `152a2ad131d4c2171fe1085f12f53e108006fc19` | [CI run 50293977169](https://github.com/tanvir22999/SmartMart/actions/runs/50293977169) — API/Web typechecks, lint, unit tests, API/browser E2E and both production builds passed. Vercel preview was rate-limited by the free-tier deployment quota. |
 
 PR #26 integrates the already-merged customer profile screen into the shared responsive marketplace shell and removes a nested `main` landmark.
 
@@ -35,7 +36,7 @@ PR #26 integrates the already-merged customer profile screen into the shared res
 | FR-CUS-002 — sign-in, sign-out and sessions | **VERIFIED** | Access/refresh token flow, HttpOnly refresh cookie, rotating refresh token, session-backed guard, revocation and security tests are present. |
 | FR-CUS-003 — password recovery and account security | **PARTIAL** | Password change, reset, session list/revocation and email OTP flow exist. SMS recovery and live provider delivery still depend on external configuration. |
 | FR-CUS-004 — customer profile and picture | **VERIFIED** | `GET/PATCH /customer/profile`, name/language update, private JPEG/PNG/WebP avatar upload (5 MB), server-side metadata stripping, owner checks, short-lived signed avatar URL, audit log, verified email/phone change requests and OTP confirmation are merged. Current contact remains active until the new value is verified. Phone change cannot complete in production until SMS is configured. |
-| FR-CUS-005 — delivery addresses | **NOT IMPLEMENTED** | Address book/default-address and order-address snapshot behavior remain to be built. |
+| FR-CUS-005 — delivery addresses | **PARTIAL** | Customer-owned address CRUD, Bangladesh phone validation, optional PostGIS location, a 10-address cap, exactly-one-default transaction/DB invariant, audit events, soft deletion, and a bilingual account UI are included. Historical order snapshots depend on future checkout/order tables (FR-CUS-034); interactive map drop-pin selection is not yet included. |
 | FR-CUS-006 — order and purchase history | **NOT IMPLEMENTED** | Customer order history and pagination remain to be built. |
 | FR-CUS-008 — product search | **PARTIAL** | Search, bilingual normalization/synonyms, category/brand filtering and pagination exist. A complete spelling-suggestion/notify-me experience and the SRS bilingual accuracy benchmark remain. |
 | FR-CUS-009 — Bangla and English search | **PARTIAL** | Bangla/English normalization and synonym handling exist; the SRS 100-pair accuracy acceptance set has not been measured. |
@@ -92,6 +93,6 @@ PR #26 integrates the already-merged customer profile screen into the shared res
 
 ## Overall completion statement
 
-**The full SRS is not complete.** Several Phase 1 customer discovery and seller modules are merged and tested, but the nearby-shop multi-pin map, listing thumbnail generation, full rating/review data, customer delivery addresses/wishlist, cart/checkout/orders/COD, returns, messaging, AI, online payments, admin MFA/dashboard and production operations remain. Release 1 is therefore not complete until all Must Have acceptance criteria for Phases 1–3 are implemented and verified.
+**The full SRS is not complete.** Several Phase 1 customer discovery and seller modules are merged and tested, but the nearby-shop multi-pin map, listing thumbnail generation, full rating/review data, customer wishlist, order-address snapshots, cart/checkout/orders/COD, returns, messaging, AI, online payments, admin MFA/dashboard and production operations remain. Release 1 is therefore not complete until all Must Have acceptance criteria for Phases 1–3 are implemented and verified.
 
 Do not count a feature as complete solely because a route or component exists. The acceptance criteria and test/production evidence must also pass.
