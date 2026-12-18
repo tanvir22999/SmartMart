@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SiteHeader } from '../common/SiteHeader';
 import { useLocale } from '../i18n/LocaleProvider';
 import { apiRequest } from '../../lib/api-client';
@@ -19,20 +19,23 @@ export function SellerSalesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const load = useCallback(async () => {
-    
-    try {
-      const params = new URLSearchParams({ page: String(page), pageSize: '20' });
-      if (from) params.set('from', from);
-      if (to) params.set('to', to);
-      if (product.trim()) params.set('product', product.trim());
-      setData(await apiRequest<SalesResponse>(`/seller/inventory/offline-sales?${params.toString()}`));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : (bn ? 'বিক্রির তথ্য লোড করা যায়নি।' : 'Could not load sales.'));
-    } finally { setLoading(false); }
+  useEffect(() => {
+    let active = true;
+    const run = async () => {
+      try {
+        const params = new URLSearchParams({ page: String(page), pageSize: '20' });
+        if (from) params.set('from', from);
+        if (to) params.set('to', to);
+        if (product.trim()) params.set('product', product.trim());
+        const result = await apiRequest<SalesResponse>(`/seller/inventory/offline-sales?${params.toString()}`);
+        if (active) setData(result);
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : (bn ? 'বিক্রির তথ্য লোড করা যায়নি।' : 'Could not load sales.'));
+      } finally { if (active) setLoading(false); }
+    };
+    void run();
+    return () => { active = false; };
   }, [bn, from, to, product, page]);
-
-  useEffect(() => { void load(); }, [load]);
   const money = (value: number | string) => new Intl.NumberFormat(bn ? 'bn-BD' : 'en-BD', { style: 'currency', currency: 'BDT' }).format(Number(value));
   const t = (en: string, bangla: string) => bn ? bangla : en;
 
