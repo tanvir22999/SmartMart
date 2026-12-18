@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { ApiError, apiRequest } from '../../lib/api-client';
 import { authApi, OtpPurpose } from '../../lib/auth-seller';
 import { useLocale } from '../i18n/LocaleProvider';
@@ -185,9 +186,14 @@ export function CustomerProfile() {
 
   return (
     <section className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
-      <header className="space-y-1 border-b pb-4">
-        <h1 className="text-2xl font-semibold">{t('আমার প্রোফাইল', 'My profile')}</h1>
-        <p className="text-sm text-slate-600">{t('আপনার ব্যক্তিগত তথ্য ও যোগাযোগের পছন্দ পরিচালনা করুন।', 'Manage your personal information and contact preferences.')}</p>
+      <header className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-semibold">{t('আমার প্রোফাইল', 'My profile')}</h1>
+          <p className="text-sm text-slate-600">{t('আপনার ব্যক্তিগত তথ্য ও যোগাযোগের পছন্দ পরিচালনা করুন।', 'Manage your personal information and contact preferences.')}</p>
+        </div>
+        <Link href="/account/addresses" className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 text-sm font-semibold hover:bg-brand-50">
+          {t('ডেলিভারি ঠিকানা', 'Delivery addresses')}
+        </Link>
       </header>
 
       {error && <p role="alert" className="rounded-lg border border-red-300 p-3 text-sm">{error}</p>}
