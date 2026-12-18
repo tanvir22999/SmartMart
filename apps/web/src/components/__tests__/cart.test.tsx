@@ -74,7 +74,7 @@ describe('shopping cart screen (FR-CUS-033)', () => {
 
     expect(await screen.findByRole('heading', { name: 'Your shopping cart' })).toBeTruthy();
     expect(screen.getByText('Your cart is empty')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Checkout not available yet' })).toBeDisabled();
+    expect((screen.getByRole('button', { name: 'Checkout not available yet' }) as HTMLButtonElement).disabled).toBe(true);
     expect(fetchMock).toHaveBeenCalled();
   });
 });
