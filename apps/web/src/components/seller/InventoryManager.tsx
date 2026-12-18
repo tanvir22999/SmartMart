@@ -49,7 +49,7 @@ function InventoryContent() {
   const [salesProduct, setSalesProduct] = useState('');
   const [voidingSaleId, setVoidingSaleId] = useState<string | null>(null);
   const [voidReason, setVoidReason] = useState('');
-  const [currentTime, setCurrentTime] = useState(0);
+  const currentTime = Date.now();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -103,8 +103,7 @@ function InventoryContent() {
   });
 
   useEffect(() => {
-    setCurrentTime(Date.now());
-    void load();
+      void load();
     void loadSales({ page: 1 });
   }, [load, loadSales]);
 
