@@ -32,7 +32,7 @@ describe('AdminService user management', () => {
     const prisma = { $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)) };
     const service = new AdminService(prisma as unknown as PrismaService);
     const result = await service.changeUserStatus('admin-1', 'customer-1', 'SUSPENDED', 'Fraud investigation', '127.0.0.1');
-    expect(result).toEqual({ userId: 'customer-1', status: 'SUSPENDED', replayed: false });
+    expect(result).toEqual({ userId: 'customer-1', status: 'SUSPENDED', replayed: false, notification: 'NOT_SENT' });
     expect(tx.userSession.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { userId: 'customer-1', revokedAt: null },
     }));
