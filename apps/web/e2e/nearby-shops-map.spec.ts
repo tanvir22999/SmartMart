@@ -87,7 +87,7 @@ test.describe('nearby shop multi-pin map (FR-CUS-016)', () => {
 
     await page.locator('.smartmart-map-div-icon[title^="2."]').click();
     await expect(page.getByRole('heading', { name: 'Second Market' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'দোকানের বিস্তারিত' })).toHaveAttribute('href', '/shops/second-market');
+    await expect(page.getByRole('complementary').getByRole('link', { name: 'দোকানের বিস্তারিত' })).toHaveAttribute('href', '/shops/second-market');
   });
 
   test('returns to the list when the configured map tile provider fails', async ({ page }) => {
@@ -101,7 +101,7 @@ test.describe('nearby shop multi-pin map (FR-CUS-016)', () => {
     await expect(page.getByText('3টি কাছের শাখা পাওয়া গেছে')).toBeVisible();
 
     await page.getByRole('button', { name: 'মানচিত্র' }).click();
-    await expect(page.getByRole('alert')).toContainText('মানচিত্র লোড করা যায়নি');
+    await expect(page.getByText('মানচিত্র লোড করা যায়নি। কাছের দোকানের তালিকা নিচে পাওয়া যাবে।')).toBeVisible();
     await expect(page.getByRole('button', { name: 'তালিকা' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('heading', { name: 'North Market' })).toBeVisible();
   });
