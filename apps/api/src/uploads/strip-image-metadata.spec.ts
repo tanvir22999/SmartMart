@@ -47,8 +47,12 @@ describe('stripImageMetadata', () => {
       header.writeUInt32LE(data.length, 4);
       return Buffer.concat([header, data, data.length % 2 ? Buffer.alloc(1) : Buffer.alloc(0)]);
     };
+    const vp8x = Buffer.alloc(18);
+    vp8x.write('VP8X', 0, 'ascii');
+    vp8x.writeUInt32LE(10, 4);
+    vp8x[8] = 0x0c; // EXIF and XMP feature flags are set.
     const body = Buffer.concat([
-      Buffer.from('WEBP'), chunk('EXIF', 'GPS'), chunk('XMP ', 'Location'), chunk('VP8 ', 'pixels'),
+      Buffer.from('WEBP'), vp8x, chunk('EXIF', 'GPS'), chunk('XMP ', 'Location'), chunk('VP8 ', 'pixels'),
     ]);
     const header = Buffer.alloc(8);
     header.write('RIFF', 0, 'ascii');
@@ -57,7 +61,15 @@ describe('stripImageMetadata', () => {
     expect(output.includes(Buffer.from('GPS'))).toBe(false);
     expect(output.includes(Buffer.from('Location'))).toBe(false);
     expect(output.includes(Buffer.from('pixels'))).toBe(true);
+    const vp8xOffset = output.indexOf(Buffer.from('VP8X'));
+    expect(vp8xOffset).toBeGreaterThanOrEqual(12);
+    expect(output[vp8xOffset + 8] & 0x0c).toBe(0);
     expect(output.readUInt32LE(4)).toBe(output.length - 8);
+  });
+
+  it('rejects a WebP RIFF length that does not match the file bytes', () => {
+    const invalid = Buffer.from('RIFF\\x00\\x00\\x00\\x00WEBP');
+    expect(() => stripImageMetadata(invalid, 'image/webp')).toThrow();
   });
 
   it('rejects malformed image content', () => {
