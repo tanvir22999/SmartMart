@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import React, { useEffect, useState } from 'react';
 import { ApiError, type Locale } from '../../lib/api-client';
-import { Offer, OfferLabel, ProductDetail, getOffers, getProduct, toQuery } from '../../lib/catalogue';
+import { Offer, OfferLabel, ProductDetail, getOffers, getProduct, normalizeListingMedia, toQuery } from '../../lib/catalogue';
 import { useLocale } from '../i18n/LocaleProvider';
 import { CatalogueShell, StatePanel, formatPrice, useTr } from './CatalogueShell';
 
@@ -101,16 +101,16 @@ function ProductContent({ id }: { id: string }) {
           {offers.map((o) => (
             <li key={o.listingId} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-4">
               <div className="min-w-0 flex-1">
-                {o.media?.filter((item) => item.type === 'IMAGE' && item.url).length > 0 && (
+                {normalizeListingMedia(o.media).filter((item) => item.type === 'IMAGE' && item.url).length > 0 && (
                   <div className="mb-3 flex flex-wrap gap-2" aria-label={tr('Seller product photos', 'বিক্রেতার পণ্যের ছবি')}>
-                    {o.media.filter((item) => item.type === 'IMAGE' && item.url).map((item) => (
+                    {normalizeListingMedia(o.media).filter((item) => item.type === 'IMAGE' && item.url).map((item) => (
                       <a key={item.id} href={item.url ?? '#'} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border border-slate-100">
                         <Image src={item.url!} alt={item.altText} width={128} height={112} unoptimized className="h-24 w-28 object-cover transition hover:scale-105" />
                       </a>
                     ))}
                   </div>
                 )}
-                {o.media?.filter((item) => item.type === 'VIDEO_LINK' && item.videoUrl).map((item) => (
+                {normalizeListingMedia(o.media).filter((item) => item.type === 'VIDEO_LINK' && item.videoUrl).map((item) => (
                   <a key={item.id} href={item.videoUrl!} target="_blank" rel="noreferrer" className="mb-2 inline-flex items-center gap-1 text-xs font-semibold text-blue-700 underline">
                     <span aria-hidden="true">▶</span>{item.altText}
                   </a>

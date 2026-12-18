@@ -13,6 +13,36 @@ export interface ListingMediaItem {
   url: string | null;
 }
 
+/**
+ * Normalizes media from older or partially cached API responses at the UI boundary.
+ * The API contract remains a required media array; this only prevents stale payloads
+ * from breaking pages that render a listing or offer.
+ */
+export function normalizeListingMedia(value: unknown): ListingMediaItem[] {
+  if (!Array.isArray(value)) return [];
+
+  return value.flatMap((entry: unknown) => {
+    if (entry === null || typeof entry !== 'object') return [];
+
+    const item = entry as Record<string, unknown>;
+    if (
+      typeof item.id !== 'string' ||
+      (item.type !== 'IMAGE' && item.type !== 'VIDEO_LINK')
+    ) return [];
+
+    return [{
+      id: item.id,
+      type: item.type,
+      fileId: typeof item.fileId === 'string' ? item.fileId : null,
+      altText: typeof item.altText === 'string' ? item.altText : '',
+      videoUrl: typeof item.videoUrl === 'string' ? item.videoUrl : null,
+      sortOrder: typeof item.sortOrder === 'number' && Number.isFinite(item.sortOrder) ? item.sortOrder : 0,
+      isCover: item.isCover === true,
+      url: typeof item.url === 'string' && item.url.length > 0 ? item.url : null,
+    }];
+  });
+}
+
 export interface SearchParams {
   q?: string;
   categoryId?: string;
