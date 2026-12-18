@@ -598,4 +598,29 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     expect(results.filter((r) => r.status === 409)).toHaveLength(3);
     expect(await prisma.auditLog.count({ where: { entityId: id, action: { in: ['PRODUCT_ACTIVE', 'PRODUCT_REJECTED'] } } })).toBe(1);
   });
+  it('publishes nearby active shops and their public profile with Dhaka opening status', async () => {
+    const s = await seller(true, 23.87, 90.4);
+    const openingHours = Array.from({ length: 7 }, (_, dayOfWeek) => ({
+      dayOfWeek, isClosed: false, opensAt: '00:00', closesAt: '23:59',
+    }));
+    await http().patch(`/api/v1/seller/business/branches/${s.branchId}/schedule`)
+      .set('Authorization', s.auth)
+      .send({ openingHours, deliveryAvailable: true })
+      .expect(200);
+
+    const nearby = await http().get('/api/v1/shops/nearby?lat=23.87&lng=90.4&radiusKm=5').expect(200);
+    expect(nearby.body.items.some((item: any) => item.shopId === s.shopId)).toBe(true);
+    const shop = await prisma.shop.findUnique({ where: { id: s.shopId }, select: { slug: true } });
+    const profile = await http().get(`/api/v1/shops/${shop.slug}`).expect(200);
+    expect(profile.body.id).toBe(s.shopId);
+    expect(profile.body.branches[0].deliveryAvailable).toBe(true);
+    expect(profile.body.branches[0].openingHours).toHaveLength(7);
+  });
+
+  it('does not return shops outside the requested nearby radius', async () => {
+    const s = await seller(true, 23.87, 90.4);
+    const nearby = await http().get('/api/v1/shops/nearby?lat=23.80&lng=90.4&radiusKm=1').expect(200);
+    expect(nearby.body.items.some((item: any) => item.shopId === s.shopId)).toBe(false);
+  });
+
 });
