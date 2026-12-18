@@ -441,6 +441,48 @@ export class OrdersService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 
+  async cancelSellerOrder(customerId: string, orderId: string, sellerOrderId: string, reason: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "CustomerOrder" WHERE "id" = ${orderId}::uuid AND "customerId" = ${customerId}::uuid FOR UPDATE`;
+      const sellerOrder = await tx.sellerOrder.findFirst({
+        where: { id: sellerOrderId, orderId, order: { customerId } },
+        select: { id: true, orderId: true, status: true },
+      });
+      if (!sellerOrder) throw new NotFoundException('Order not found.');
+      if (sellerOrder.status === 'CANCELLED') return { sellerOrderId, cancelled: true, replayed: true, releasedReservations: 0 };
+      if (!['PLACED', 'ACCEPTED', 'PROCESSING'].includes(sellerOrder.status)) {
+        throw new ConflictException('This seller order can no longer be cancelled by the customer.');
+      }
+
+      await tx.$queryRaw`SELECT "id" FROM "SellerOrder" WHERE "id" = ${sellerOrderId}::uuid FOR UPDATE`;
+      const activeReservations = await tx.inventoryReservation.findMany({
+        where: { orderItem: { sellerOrderId }, status: 'RESERVED' },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      });
+      for (const reservation of activeReservations) {
+        await this.reservations.releaseInTransaction(tx, customerId, reservation.id);
+      }
+      await tx.sellerOrder.update({
+        where: { id: sellerOrderId },
+        data: {
+          status: 'CANCELLED', cancelledAt: new Date(),
+          cancelledById: customerId, cancelReason: reason.trim(),
+        },
+      });
+      const remaining = await tx.sellerOrder.count({
+        where: { orderId, status: { not: 'CANCELLED' } },
+      });
+      if (remaining === 0) {
+        await tx.customerOrder.update({ where: { id: orderId }, data: { status: 'CANCELLED' } });
+      }
+      return {
+        sellerOrderId, cancelled: true, replayed: false,
+        releasedReservations: activeReservations.length,
+      };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+  }
+
   async listOrders(
     customerId: string, page = 1, limit = 20,
     filters: { status?: string; from?: string; to?: string } = {},
