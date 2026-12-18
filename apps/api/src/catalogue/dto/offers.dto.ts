@@ -7,11 +7,8 @@ import {
   IsLatitude,
   IsLongitude,
   IsNumber,
-  Max,
-  Min,
   IsOptional,
   IsUUID,
-  IsNumber,
   Max,
   Min,
 } from 'class-validator';
