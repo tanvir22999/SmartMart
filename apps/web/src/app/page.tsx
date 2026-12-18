@@ -7,6 +7,7 @@ import { apiRequest } from '../lib/api-client';
 import { CategoryNode, ProductSummary, getCategories, searchProducts, toQuery } from '../lib/catalogue';
 import type { NearbyBranch } from '../components/catalogue/NearbyShopsMap';
 import { LocaleProvider, useLocale } from '../components/i18n/LocaleProvider';
+import { SiteHeader } from '../components/common/SiteHeader';
 
 function HomeContent() {
   const router = useRouter();
@@ -80,54 +81,21 @@ function HomeContent() {
   }, [key, search, category, coordinates]);
 
   return (
-    <main className="min-h-screen bg-[#f7f9fc] text-slate-800">
+    <main id="page-content" className="min-h-screen bg-[#f7f9fc] text-slate-800">
       <div className="bg-[#102b52] px-4 py-2 text-center text-xs font-medium text-white sm:text-sm">
         {bn ? 'আপনার এলাকার বিশ্বস্ত দোকান, এখন এক জায়গায়!' : 'Your neighbourhood shops, all in one place!'}
       </div>
 
-      <header className="sticky top-0 z-30 border-b border-slate-100 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-4 lg:px-8">
-          <Link href="/" className="flex shrink-0 items-center gap-2">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-700 text-xl font-bold text-white">S</span>
-            <span className="text-xl font-extrabold tracking-tight text-[#102b52]">Smart<span className="text-blue-600">Mart</span></span>
-          </Link>
-
-          <div className="hidden items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600 md:flex">
-            <span>📍</span>
-            <button type="button" onClick={useMyLocation} disabled={locationLoading} className="font-semibold disabled:opacity-50">
-              {locationLoading ? (bn ? 'লোকেশন নিচ্ছে…' : 'Getting location…') : coordinates ? (bn ? 'বর্তমান লোকেশন সক্রিয়' : 'Current location active') : (bn ? 'আমার লোকেশন' : 'Use my location')}
-            </button>
-          </div>
-
-          <div className="hidden flex-1 items-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 focus-within:border-blue-500 md:flex md:max-w-xl">
-            <span className="mr-2 text-lg">⌕</span>
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={bn ? 'পণ্য বা দোকান খুঁজুন...' : 'Search products or shops...'} className="w-full bg-transparent text-sm outline-none" />
-            <button onClick={() => router.push(`/search${toQuery({ q: search.trim() })}`)} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">
-              {bn ? 'খুঁজুন' : 'Search'}
-            </button>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            <button onClick={() => setLocale(bn ? 'en' : 'bn')} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-[#102b52] hover:bg-slate-50">
-              {bn ? 'English' : 'বাংলা'}
-            </button>
-            <Link href="/onboarding" className="hidden rounded-lg bg-[#102b52] px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-900 sm:inline-flex">
-              {bn ? 'লগইন' : 'Sign in'}
-            </Link>
-          </div>
-        </div>
-
-        <div className="mx-auto flex max-w-7xl items-center gap-2 px-4 pb-3 md:hidden">
-          <span>📍</span>
-          <button type="button" onClick={useMyLocation} disabled={locationLoading} className="rounded-lg bg-slate-100 px-2 py-2 text-sm font-semibold disabled:opacity-50">
-            {locationLoading ? (bn ? '…' : '…') : coordinates ? (bn ? 'লোকেশন চালু' : 'Location on') : (bn ? 'লোকেশন' : 'Use location')}
+      <SiteHeader
+        searchValue={search}
+        onSearchChange={setSearch}
+        onSearchSubmit={(value) => router.push(`/search${toQuery({ q: value })}`)}
+        locationAction={
+          <button type="button" onClick={useMyLocation} disabled={locationLoading} className="min-h-11 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">
+            {locationLoading ? (bn ? 'অবস্থান নেওয়া হচ্ছে…' : 'Getting location…') : coordinates ? (bn ? 'অবস্থান সক্রিয়' : 'Location active') : (bn ? 'আমার অবস্থান' : 'Use my location')}
           </button>
-          <form onSubmit={(e) => { e.preventDefault(); router.push(`/search${toQuery({ q: search.trim() })}`); }} className="flex min-w-0 flex-1 items-center rounded-lg border border-slate-200 bg-white px-3">
-            <input value={search} onChange={(e) => setSearch(e.target.value)} aria-label={bn ? 'পণ্য খুঁজুন' : 'Search products'} placeholder={bn ? 'পণ্য খুঁজুন...' : 'Search products...'} className="w-full py-2.5 text-sm outline-none" />
-            <button type="submit" aria-label={bn ? 'খুঁজুন' : 'Search'}>⌕</button>
-          </form>
-        </div>
-      </header>
+        }
+      />
 
       {locationError && (
         <p role="alert" className="mx-auto max-w-7xl px-4 pt-3 text-sm text-amber-800">
@@ -221,8 +189,10 @@ function HomeContent() {
               <Link key={product.productId} href={`/products/${product.productId}`} className="rounded-2xl border border-slate-100 bg-white p-4 transition hover:-translate-y-1 hover:shadow-lg">
                 <h3 className="line-clamp-2 text-sm font-bold text-[#102b52]">{bn && product.nameBn ? product.nameBn : product.nameEn}</h3>
                 <p className="mt-1 text-xs text-slate-500">{[product.brand, bn ? product.category.nameBn : product.category.nameEn].filter(Boolean).join(' · ')}</p>
-                <p className="mt-3 text-base font-extrabold text-blue-700">৳{product.lowestPrice}</p>
+                <p className="mt-3 text-base font-extrabold text-blue-700">৳{new Intl.NumberFormat(bn ? 'bn-BD' : 'en-BD').format(product.lowestPrice)}</p>
                 <p className="text-xs text-slate-500">{bn ? `${product.shopCount}টি দোকান` : `${product.shopCount} shop(s)`}</p>
+                <p className={`mt-1 text-xs font-semibold ${product.inStock ? 'text-emerald-700' : 'text-slate-500'}`}>{product.inStock ? (bn ? 'স্টকে আছে' : 'In stock') : (bn ? 'স্টকে নেই' : 'Out of stock')}</p>
+                {product.nearestDistanceKm !== null && <p className="mt-1 text-xs text-slate-500">{bn ? 'নিকটতম দোকান' : 'Nearest shop'} · {new Intl.NumberFormat(bn ? 'bn-BD' : 'en-BD', { maximumFractionDigits: 1 }).format(product.nearestDistanceKm)} km</p>}
               </Link>
             ))}
           </div>
