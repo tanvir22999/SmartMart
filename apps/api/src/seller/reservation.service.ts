@@ -125,39 +125,46 @@ export class InventoryReservationService implements OnModuleInit, OnModuleDestro
   }
 
   async release(customerId: string, reservationId: string) {
-    return this.prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRawUnsafe<ReservationRow[]>(
-        'SELECT "id", "inventoryId", "customerId", "reference", "quantity", "status", "expiresAt" FROM "InventoryReservation" WHERE "id" = $1::uuid AND "customerId" = $2::uuid FOR UPDATE',
-        reservationId, customerId,
-      );
-      const reservation = rows[0];
-      if (!reservation) throw new NotFoundException('Reservation not found.');
-      if (reservation.status === 'RELEASED' || reservation.status === 'EXPIRED') {
-        return { reservation, replayed: true };
-      }
-      if (reservation.status === 'FULFILLED') throw new ConflictException('A fulfilled reservation cannot be released.');
+    return this.prisma.$transaction(
+      (tx) => this.releaseInTransaction(tx, customerId, reservationId),
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+  }
 
-      const inventory = await this.lockInventory(tx, reservation.inventoryId);
-      const expired = reservation.expiresAt <= new Date() && (!reservation.sellerOrderId || reservation.sellerOrderStatus === 'PLACED');
-      const status = expired ? 'EXPIRED' : 'RELEASED';
-      const updated = await tx.inventoryReservation.update({
-        where: { id: reservation.id }, data: { status, releasedAt: new Date() },
-      });
-      await tx.inventory.update({
-        where: { id: inventory.id }, data: { reserved: { decrement: reservation.quantity } },
-      });
-      await tx.stockMovement.create({
-        data: {
-          inventoryId: inventory.id, type: 'RELEASE', onHandDelta: 0,
-          reservedDelta: reservation.quantity.negated(), onHandAfter: inventory.onHand,
-          source: expired ? 'SYSTEM' : 'ORDER',
-          reason: expired ? 'Reservation expired' : 'Reservation cancelled',
-          opKey: reservationOpKey(reservation.customerId, reservation.reference, 'release'),
-          actorId: expired ? null : customerId,
-        },
-      });
-      return { reservation: updated, replayed: false };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+  /** Release a reservation inside a parent order transaction. */
+  async releaseInTransaction(tx: Prisma.TransactionClient, customerId: string, reservationId: string) {
+    const rows = await tx.$queryRawUnsafe<ReservationRow[]>(
+      'SELECT r."id", r."inventoryId", r."customerId", r."reference", r."quantity", r."status", r."expiresAt", so."id" AS "sellerOrderId", so."status" AS "sellerOrderStatus" FROM "InventoryReservation" r LEFT JOIN "OrderItem" oi ON oi."id" = r."orderItemId" LEFT JOIN "SellerOrder" so ON so."id" = oi."sellerOrderId" WHERE r."id" = $1::uuid AND r."customerId" = $2::uuid FOR UPDATE OF r',
+      reservationId, customerId,
+    );
+    const reservation = rows[0];
+    if (!reservation) throw new NotFoundException('Reservation not found.');
+    if (reservation.status === 'RELEASED' || reservation.status === 'EXPIRED') {
+      return { reservation, replayed: true };
+    }
+    if (reservation.status === 'FULFILLED') throw new ConflictException('A fulfilled reservation cannot be released.');
+
+    const inventory = await this.lockInventory(tx, reservation.inventoryId);
+    const expired = reservation.expiresAt <= new Date() &&
+      (!reservation.sellerOrderId || reservation.sellerOrderStatus === 'PLACED');
+    const status = expired ? 'EXPIRED' : 'RELEASED';
+    const updated = await tx.inventoryReservation.update({
+      where: { id: reservation.id }, data: { status, releasedAt: new Date() },
+    });
+    await tx.inventory.update({
+      where: { id: inventory.id }, data: { reserved: { decrement: reservation.quantity } },
+    });
+    await tx.stockMovement.create({
+      data: {
+        inventoryId: inventory.id, type: 'RELEASE', onHandDelta: 0,
+        reservedDelta: reservation.quantity.negated(), onHandAfter: inventory.onHand,
+        source: expired ? 'SYSTEM' : 'ORDER',
+        reason: expired ? 'Reservation expired' : 'Reservation cancelled',
+        opKey: reservationOpKey(reservation.customerId, reservation.reference, 'release'),
+        actorId: expired ? null : customerId,
+      },
+    });
+    return { reservation: updated, replayed: false };
   }
 
   async fulfill(sellerId: string, reservationId: string) {
