@@ -33,16 +33,17 @@ function ProductContent({ id }: { id: string }) {
   const lng = params.get('lng') ? Number(params.get('lng')) : undefined;
   const loc = lat !== undefined && lng !== undefined ? { lat, lng } : undefined;
   const [data, setData] = useState<{ key: string; product: ProductDetail | null; offers: Offer[] | null; error: string | null } | null>(null);
-  const key = `${id}|${lat}|${lng}`;
+  const key = `${id}|${lat}|${lng}|${sort}`;
   const current = data?.key === key ? data : null;
   const product = current?.product ?? null;
   const offers = current?.offers ?? null;
   const error = current?.error ?? null;
   const [selected, setSelected] = useState<string[]>([]);
+  const [sort, setSort] = useState<'price' | 'distance' | 'balanced'>('price');
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([getProduct(id), getOffers(id, loc)])
+    Promise.all([getProduct(id), getOffers(id, loc, sort, 10)])
       .then(([p, o]) => { if (!cancelled) setData({ key, product: p, offers: o.items, error: null }); })
       .catch((e: unknown) => {
         if (cancelled) return;
@@ -50,7 +51,7 @@ function ProductContent({ id }: { id: string }) {
       });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, lat, lng]);
+  }, [id, lat, lng, sort]);
 
   if (error) return <StatePanel kind="error">{error}</StatePanel>;
   if (!product || !offers) return <StatePanel kind="loading">{tr('Loading…', 'লোড হচ্ছে…')}</StatePanel>;
@@ -65,8 +66,15 @@ function ProductContent({ id }: { id: string }) {
       <p className="text-sm text-slate-500">{[product.brand?.name, locale === 'bn' ? product.category.nameBn : product.category.nameEn, product.model].filter(Boolean).join(' · ')}</p>
       {product.description && <p className="mt-3 max-w-2xl text-sm text-slate-700">{product.description}</p>}
 
-      <div className="mt-6 flex items-center justify-between">
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-bold">{tr('Where to buy', 'কোথায় কিনবেন')}</h2>
+        <label className="text-sm text-slate-600">{tr('Sort offers', 'অফার সাজান')}
+          <select className="ml-2 rounded-lg border px-2 py-1.5" value={sort} onChange={(event) => setSort(event.target.value as 'price' | 'distance' | 'balanced')}>
+            <option value="price">{tr('Lowest price', 'কম দাম')}</option>
+            <option value="distance" disabled={!loc}>{tr('Nearest', 'কাছের')}</option>
+            <option value="balanced" disabled={!loc}>{tr('Price + distance (৳10/km)', 'দাম + দূরত্ব (৳১০/কিমি)')}</option>
+          </select>
+        </label>
         {selected.length >= 2 && (
           <Link href={`/compare${toQuery({ ids: selected.join(','), ...loc })}`} className="rounded-lg bg-[#102b52] px-4 py-2 text-sm font-semibold text-white">
             {tr(`Compare ${selected.length}`, `${selected.length}টি তুলনা করুন`)}
