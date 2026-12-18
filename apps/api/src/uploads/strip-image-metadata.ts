@@ -85,6 +85,7 @@ function stripWebpMetadata(data: Buffer): Buffer {
   if (
     data.length < 12 ||
     data.toString('ascii', 0, 4) !== 'RIFF' ||
+    data.readUInt32LE(4) !== data.length - 8 ||
     data.toString('ascii', 8, 12) !== 'WEBP'
   ) {
     throw new Error('Invalid WebP image.');
@@ -99,7 +100,14 @@ function stripWebpMetadata(data: Buffer): Buffer {
     const end = offset + 8 + paddedLength;
     if (end > data.length) throw new Error('Invalid WebP chunk length.');
     if (type !== 'EXIF' && type !== 'XMP ') {
-      chunks.push(data.subarray(offset, end));
+      const chunk = Buffer.from(data.subarray(offset, end));
+      if (type === 'VP8X') {
+        // VP8X flags: EXIF is bit 3 and XMP is bit 2. Clear both after
+        // removing their chunks so the RIFF feature flags remain consistent.
+        if (length < 10) throw new Error('Invalid WebP extended header.');
+        chunk[8] &= ~0x0c;
+      }
+      chunks.push(chunk);
     }
     offset = end;
   }
