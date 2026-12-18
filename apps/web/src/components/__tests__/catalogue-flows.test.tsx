@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { localeStore, tokenStore } from '../../lib/api-client';
-import { toQuery } from '../../lib/catalogue';
+import { normalizeListingMedia, toQuery } from '../../lib/catalogue';
 
 const push = vi.fn();
 let currentParams = new URLSearchParams();
@@ -55,6 +55,26 @@ describe('catalogue screens', () => {
     });
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it('normalizes missing and malformed media from legacy API payloads', () => {
+    expect(normalizeListingMedia(undefined)).toEqual([]);
+    expect(normalizeListingMedia(null)).toEqual([]);
+    expect(normalizeListingMedia({ items: [] })).toEqual([]);
+    expect(normalizeListingMedia([
+      null,
+      { id: 'invalid', type: 'AUDIO' },
+      { id: 'image-1', type: 'IMAGE', altText: 'Rice bag', url: '/api/v1/files/listing-media/image-1', sortOrder: 1, isCover: true },
+    ])).toEqual([{
+      id: 'image-1',
+      type: 'IMAGE',
+      fileId: null,
+      altText: 'Rice bag',
+      videoUrl: null,
+      sortOrder: 1,
+      isCover: true,
+      url: '/api/v1/files/listing-media/image-1',
+    }]);
+  });
 
   it('builds queries without empty values and parses filters from the URL', () => {
     expect(toQuery({ q: 'rice', minPrice: undefined, inStock: true, page: '' })).toBe('?q=rice&inStock=true');
@@ -234,6 +254,29 @@ describe('catalogue screens', () => {
         variantAttributes: { ram: 8 },
       },
     });
+  });
+
+  it('keeps the seller media editor usable when a legacy response omits media', async () => {
+    fetchMock.mockImplementation(async (url) => {
+      const u = String(url);
+      if (u.includes('/seller/listings')) return json({
+        items: [{
+          id: 'legacy-listing', sku: 'SM-LEGACY', title: 'Legacy Rice', condition: 'NEW',
+          regularPrice: '1000', salePrice: null, effectivePrice: 1000, status: 'ACTIVE',
+          variant: { id: 'v', product: { id: 'p', nameEn: 'Rice', nameBn: null, status: 'ACTIVE' } },
+          stock: [{ branchId: 'b', onHand: 5, reserved: 1, available: 4 }],
+          // Deliberately emulate a cached response from before FR-SEL-008 added `media`.
+        }],
+        page: 1, pageSize: 20, total: 1,
+      });
+      if (u.includes('/seller/business')) return json({ shops: [{ branches: [{ id: 'b', name: 'Main', area: 'Uttara' }] }] });
+      return json([]);
+    });
+
+    render(<ListingsManager initialLocale="en" />);
+    expect(await screen.findByText('Legacy Rice')).toBeTruthy();
+    fireEvent.click(screen.getByText('Manage photos'));
+    expect(await screen.findByText('No product photos yet.')).toBeTruthy();
   });
 
   it('lists seller listings and validates the price before creating one', async () => {

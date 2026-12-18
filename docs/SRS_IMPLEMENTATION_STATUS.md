@@ -2,7 +2,7 @@
 
 **Source:** SmartMart Software Requirements Specification v1.0 (12 December 2026)  
 **Review date:** 18 December 2026  
-**Reviewed branch:** `main` at `eef2bc635e3492df582ae6a5cc78c62ab06a236b`  
+**Reviewed branch:** `main` at `db2c59214b0d83bfcecb9e0f6c4fd314609e6dee`  
 **Purpose:** Evidence-based implementation status. This document deliberately does not claim that the full SRS is complete.
 
 The SRS lists 136 functional requirements across Customer, Seller, Administrator, AI and Additional modules. Priorities are 88 Must Have, 32 Should Have, 14 Could Have and 2 Won't. The roadmap has seven phases; Release 1 targets Must Have work across Phases 1–3 with COD, and later releases add AI, payment and wider admin/production capabilities.
@@ -21,8 +21,11 @@ The SRS lists 136 functional requirements across Customer, Seller, Administrator
 | #22 — branch hours and nearby shop discovery | `357b0eaa8afef79c1ea5b2dd6dd5d853a996c078` | [CI run 50281849987](https://github.com/tanvir22999/SmartMart/actions/runs/50281849987) — schema/migrations, typechecks, lint, unit tests, API E2E, browser E2E and API/Web builds passed. |
 | #23 — responsive bilingual UI and admin product review | `9858b3bfb864dc09595c280904923425d2650af8` | [CI run 50284304037](https://github.com/tanvir22999/SmartMart/actions/runs/50284304037) — all required integration checks and both production builds passed. |
 | #24 — customer profile and verified contact changes | `eef2bc635e3492df582ae6a5cc78c62ab06a236b` | [CI run 50284993082](https://github.com/tanvir22999/SmartMart/actions/runs/50284993082) — full CI passed before merge. |
+| #26 — customer profile shell integration | `b97d761d1ad30660e557a6651a0ad0f54a13a40f` | [CI run 50286208341](https://github.com/tanvir22999/SmartMart/actions/runs/50286208341) — integration checks passed. |
+| #27 — public-schema RLS lockdown | `290bafa4444e9a552ffd13c48c1d8383f6d9cea2` | [CI run 50286440944](https://github.com/tanvir22999/SmartMart/actions/runs/50286440944) — integration checks passed; Supabase empty-project lockdown was separately verified. |
+| #28 — listing media foundation (FR-SEL-008) | `db2c59214b0d83bfcecb9e0f6c4fd314609e6dee` | [CI run 50290165121](https://github.com/tanvir22999/SmartMart/actions/runs/50290165121) — final PR head passed; an earlier head failed because a seller-listing test fixture omitted the now-required `media` array, then the fixture was aligned before merge. |
 
-PR #26 is a small follow-up to put the merged customer profile screen inside the shared responsive marketplace shell and remove a nested `main` landmark. Its CI is tracked separately; it is not part of the merged-feature claims above.
+PR #26 integrates the already-merged customer profile screen into the shared responsive marketplace shell and removes a nested `main` landmark.
 
 ## Customer requirements
 
@@ -37,7 +40,7 @@ PR #26 is a small follow-up to put the merged customer profile screen inside the
 | FR-CUS-008 — product search | **PARTIAL** | Search, bilingual normalization/synonyms, category/brand filtering and pagination exist. A complete spelling-suggestion/notify-me experience and the SRS bilingual accuracy benchmark remain. |
 | FR-CUS-009 — Bangla and English search | **PARTIAL** | Bangla/English normalization and synonym handling exist; the SRS 100-pair accuracy acceptance set has not been measured. |
 | FR-CUS-010 — filtering and sorting | **PARTIAL** | Price/category/brand/condition/stock and distance-based filters exist. Rating/review and delivery filters await their underlying data/workflows. |
-| FR-CUS-012 — product details | **PARTIAL** | Product and offer details exist. Full image/video gallery, specifications, warranty and delivery information remain incomplete. |
+| FR-CUS-012 — product details | **PARTIAL** | Product and offer details plus the seller-provided image/video-link gallery exist. Specifications, warranty and delivery information remain incomplete. |
 | FR-CUS-013 — product comparison | **PARTIAL** | Comparison and product-identity validation exist. Complete side-by-side media/specification coverage and all missing-data states remain. |
 | FR-CUS-014 — best-option highlights | **PARTIAL** | Cheapest/nearest and weighted offer ranking are available where data supports them. Delivery-inclusive lowest-total and best-rated labels remain unavailable until real delivery charges and review data exist. |
 | FR-CUS-015 — current or manual location | **PARTIAL** | Browser geolocation and manual latitude/longitude are supported. District/area selector, map-point picking and saved-location preferences remain. |
@@ -54,8 +57,8 @@ PR #26 is a small follow-up to put the merged customer profile screen inside the
 | FR-SEL-002 — business verification | **PARTIAL** | Private document upload, content-based MIME validation, review, resubmission and audit flows exist. Production managed object storage, key management/rotation and provider configuration remain deployment work. |
 | FR-SEL-003 — business profile and media | **PARTIAL** | Seller/business profile foundation exists; complete public media management and all profile acceptance criteria remain. |
 | FR-SEL-004 — branch hours and closures | **VERIFIED** | Seven-day opening schedule, temporary closure periods, delivery availability and seller management UI are implemented. Bangladesh timezone conversion/display and API tests are included. |
-| FR-SEL-006/007 — product listing creation and lifecycle | **PARTIAL** | Seller listing creation/edit/activation/deactivation/archive and category-defined attributes exist. Product media, full warranty/return/delivery entry and remaining acceptance states are incomplete. |
-| FR-SEL-008 — product images and videos | **NOT IMPLEMENTED** | Verification/avatar upload is not equivalent to public product-media management, thumbnail/cover ordering or video support. |
+| FR-SEL-006/007 — product listing creation and lifecycle | **PARTIAL** | Seller listing creation/edit/activation/deactivation/archive and category-defined attributes exist. Full warranty/return/delivery entry and remaining acceptance states are incomplete. |
+| FR-SEL-008 — product images and videos | **PARTIAL** | Up to 8 owned JPEG/PNG/WebP images, required alt text, ordering, one cover image, removal, approved YouTube/Vimeo links, public-visibility gating and customer/seller galleries are merged and covered by CI. Required generated thumbnail sizes are still missing; video-file upload is a Could Have follow-up. |
 | FR-SEL-009 — category attributes and brand | **PARTIAL** | Category-defined product/variant attributes and brand selection exist; seller brand suggestions and full admin merge/approval workflow remain. |
 | FR-SEL-010–013 — stock changes, write-offs, low-stock alerts and movement history | **VERIFIED** | Inventory adjustments, write-offs, thresholds/alerts and append-only stock movement history have API/UI and database integrity coverage. |
 | FR-SEL-014 — reservation and oversell prevention | **PARTIAL** | Reservation and stock-integrity foundations exist; SRS-scale 100-way concurrency/expiry acceptance evidence remains. |
@@ -89,6 +92,6 @@ PR #26 is a small follow-up to put the merged customer profile screen inside the
 
 ## Overall completion statement
 
-**The full SRS is not complete.** Several Phase 1 customer discovery and seller modules are merged and tested, but the nearby-shop multi-pin map, product media, full rating/review data, customer delivery addresses/wishlist, cart/checkout/orders/COD, returns, messaging, AI, online payments, admin MFA/dashboard and production operations remain. Release 1 is therefore not complete until all Must Have acceptance criteria for Phases 1–3 are implemented and verified.
+**The full SRS is not complete.** Several Phase 1 customer discovery and seller modules are merged and tested, but the nearby-shop multi-pin map, listing thumbnail generation, full rating/review data, customer delivery addresses/wishlist, cart/checkout/orders/COD, returns, messaging, AI, online payments, admin MFA/dashboard and production operations remain. Release 1 is therefore not complete until all Must Have acceptance criteria for Phases 1–3 are implemented and verified.
 
 Do not count a feature as complete solely because a route or component exists. The acceptance criteria and test/production evidence must also pass.
