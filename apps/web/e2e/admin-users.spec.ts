@@ -23,7 +23,7 @@ test.describe('Admin user management', () => {
     await page.getByRole('button', { name: 'Suspend' }).click();
     await page.getByLabel('Reason (required)').fill('Fraud investigation');
     await page.getByRole('button', { name: 'Confirm' }).click();
-    await expect(page.getByText('SUSPENDED')).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'SUSPENDED', exact: true })).toBeVisible();
     expect(action).toEqual({ status: 'SUSPENDED', reason: 'Fraud investigation' });
     expect(queries.some(url => url.includes('q=Demo'))).toBe(true);
   });
