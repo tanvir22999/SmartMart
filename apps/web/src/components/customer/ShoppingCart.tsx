@@ -123,7 +123,10 @@ export function ShoppingCart() {
           <h1 className="text-2xl font-bold">{t('আপনার শপিং কার্ট', 'Your shopping cart')}</h1>
           <p className="mt-1 text-sm text-muted">{t('দাম ও স্টক সার্ভার থেকে যাচাই করা হয়; কার্ট কোনো স্টক সংরক্ষণ করে না।', 'Prices and stock are checked by the server; the cart does not reserve inventory.')}</p>
         </div>
-        <Link href="/search" className="min-h-11 rounded-xl border border-border px-4 py-2 text-sm font-semibold">{t('কেনাকাটা চালিয়ে যান', 'Continue shopping')}</Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/checkout" className="min-h-11 rounded-xl bg-brand-action px-4 py-2 text-sm font-semibold text-white">{t('চেকআউট', 'Checkout')}</Link>
+          <Link href="/search" className="min-h-11 rounded-xl border border-border px-4 py-2 text-sm font-semibold">{t('কেনাকাটা চালিয়ে যান', 'Continue shopping')}</Link>
+        </div>
       </header>
 
       {error && <p role="alert" className="rounded-xl border border-red-300 p-3 text-sm text-red-800">{error}</p>}
