@@ -25,8 +25,16 @@ export class OrdersController {
     @Req() request: SignedInRequest,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('status') status?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ) {
-    return this.orders.listOrders(request.user.id, page === undefined ? 1 : Number(page), limit === undefined ? 20 : Number(limit));
+    return this.orders.listOrders(
+      request.user.id,
+      page === undefined ? 1 : Number(page),
+      limit === undefined ? 20 : Number(limit),
+      { status, from, to },
+    );
   }
 
   @Get(':id')
