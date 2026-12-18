@@ -106,7 +106,7 @@ export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,  async checkout(customerId: string, dto: CreateOrderDto) {
     const confirmed = dto.confirmGrandTotal !== undefined;
-    const sortedChoices = [...dto.deliveries].sort((left, right) => left.shopId.localeCompare(right.shopId));
+    const sortedChoices = [...dto.deliveries].sort((left, right) => (left.shopId ?? left.branchId ?? '').localeCompare(right.shopId ?? right.branchId ?? ''));
     const requestHash = confirmed ? hash({
       addressId: dto.addressId ?? null,
       deliveries: sortedChoices,
@@ -144,7 +144,20 @@ export class OrdersService {
       if (!cart?.items.length) throw new BadRequestException('Your cart is empty.');
       const items = cart.items as CartRow[];
       const shopIds = [...new Set(items.map((item) => item.inventory.listing.shopId))].sort();
-      const choices = new Map(dto.deliveries.map((choice) => [choice.shopId, choice.method]));
+      const cartBranchToShop = new Map(items.map((item) => [item.inventory.branchId, item.inventory.listing.shopId]));
+      const choices = new Map<string, DeliveryMethod>();
+      for (const choice of dto.deliveries) {
+        if (choice.shopId && choice.branchId) {
+          throw new BadRequestException('Specify either shopId or legacy branchId, not both.');
+        }
+        const shopId = choice.shopId ?? (choice.branchId ? cartBranchToShop.get(choice.branchId) : undefined);
+        if (!shopId) throw new BadRequestException('A delivery choice must reference a shop in the current cart.');
+        const previous = choices.get(shopId);
+        if (previous && previous !== choice.method) {
+          throw new BadRequestException('All branches in one shop must use the same delivery method.');
+        }
+        choices.set(shopId, choice.method);
+      }
       if (choices.size !== shopIds.length || shopIds.some((id) => !choices.has(id))) {
         throw new BadRequestException('Choose exactly one delivery method for every shop in your cart.');
       }
@@ -310,6 +323,13 @@ export class OrdersService {
             branchId: branch.branchId, deliveryFee: money(branch.fee).toFixed(2),
             estimatedMinMinutes: branch.min, estimatedMaxMinutes: branch.max,
           })),
+        })),
+        // Legacy branch-level alias for the existing customer client; new clients use shops.
+        branches: [...branchGroups.values()].map((branch) => ({
+          branchId: branch.branchId, method: branch.method,
+          subtotal: money(branch.subtotal).toFixed(2), deliveryFee: money(branch.fee).toFixed(2),
+          total: money(branch.subtotal.plus(branch.fee)).toFixed(2),
+          estimatedMinMinutes: branch.min, estimatedMaxMinutes: branch.max,
         })),
         quoteFingerprint,
       };
