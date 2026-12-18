@@ -18,16 +18,16 @@ import {
   ValidateNested,
 } from 'class-validator';
 
-const MONEY_PATTERN = /^\\d{1,10}(?:\\.\\d{1,2})?$/u;
+const MONEY_PATTERN = /^\d{1,10}(?:\.\d{1,2})?$/u;
 
 export class DeliveryZoneInputDto {
   @IsEnum(DeliveryMethod)
   method!: DeliveryMethod;
 
-  @IsString() @MaxLength(60) @Matches(/\\S/u)
+  @IsString() @MaxLength(60) @Matches(/\S/u)
   district!: string;
 
-  @IsString() @MaxLength(80) @Matches(/\\S/u)
+  @IsString() @MaxLength(80) @Matches(/\S/u)
   area!: string;
 
   @IsString() @Matches(MONEY_PATTERN)
