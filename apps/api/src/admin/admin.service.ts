@@ -5,30 +5,102 @@ import { PrismaService } from '../prisma/prisma.service.js';
 export class AdminService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getUsers() {
-    const users = await this.prisma.user.findMany({
-      orderBy: { createdAt: 'desc' },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        phone: true,
-        status: true,
-        language: true,
-        createdAt: true,
-        roles: {
-          select: {
-            role: true,
-          },
-        },
-      },
-    });
-
-    return {
-      count: users.length,
-      users,
+  async getUsers(query: {
+    q?: string;
+    role?: 'CUSTOMER' | 'BUSINESS' | 'ADMIN';
+    status?: 'PENDING_VERIFICATION' | 'ACTIVE' | 'SUSPENDED' | 'CLOSED';
+    page?: number;
+    pageSize?: number;
+  } = {}) {
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 20;
+    const search = query.q?.trim();
+    const where = {
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.role ? { roles: { some: { role: query.role } } } : {}),
+      ...(search ? {
+        OR: [
+          { name: { contains: search, mode: 'insensitive' as const } },
+          { email: { contains: search, mode: 'insensitive' as const } },
+          { phone: { contains: search, mode: 'insensitive' as const } },
+        ],
+      } : {}),
     };
+    const [users, total] = await Promise.all([
+      this.prisma.user.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: {
+          id: true, name: true, email: true, phone: true, status: true,
+          language: true, createdAt: true,
+          roles: { select: { role: true } },
+          sellerProfile: { select: { businessName: true, status: true } },
+        },
+      }),
+      this.prisma.user.count({ where }),
+    ]);
+    return { items: users, total, page, pageSize, pageCount: Math.ceil(total / pageSize) };
   }
+
+  async changeUserStatus(
+    actorId: string,
+    targetId: string,
+    status: 'ACTIVE' | 'SUSPENDED',
+    reason: string,
+    ipAddress?: string,
+  ) {
+    const normalizedReason = reason.trim();
+    if (normalizedReason.length < 5 || normalizedReason.length > 500) {
+      throw new BadRequestException('Provide a reason between 5 and 500 characters.');
+    }
+    if (actorId === targetId && status === 'SUSPENDED') {
+      throw new BadRequestException('Administrators cannot suspend their own account.');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const target = await tx.user.findUnique({
+        where: { id: targetId },
+        select: { id: true, status: true, roles: { select: { role: true } } },
+      });
+      if (!target) throw new BadRequestException('User not found.');
+      if (target.roles.some((entry) => entry.role === 'ADMIN')) {
+        throw new BadRequestException('Administrator accounts cannot be suspended through user management.');
+      }
+      if (status === 'SUSPENDED' && target.status === 'SUSPENDED') {
+        return { userId: targetId, status, replayed: true };
+      }
+      if (status === 'ACTIVE' && target.status !== 'SUSPENDED') {
+        throw new BadRequestException('Only suspended accounts can be reactivated.');
+      }
+      if (status === 'SUSPENDED' && target.status !== 'ACTIVE') {
+        throw new BadRequestException('Only active accounts can be suspended.');
+      }
+
+      const now = new Date();
+      await tx.user.update({ where: { id: targetId }, data: { status } });
+      if (status === 'SUSPENDED') {
+        await tx.userSession.updateMany({
+          where: { userId: targetId, revokedAt: null },
+          data: { revokedAt: now },
+        });
+      }
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          action: status === 'SUSPENDED' ? 'ADMIN_USER_SUSPEND' : 'ADMIN_USER_REACTIVATE',
+          entityType: 'User',
+          entityId: targetId,
+          ipAddress,
+          before: { status: target.status },
+          after: { status, reason: normalizedReason },
+        },
+      });
+      return { userId: targetId, status, replayed: false };
+    });
+  }
+
   async getDashboard(period: { from?: string; to?: string }) {
     const now = new Date();
     const defaultFrom = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
