@@ -196,6 +196,56 @@ describe.skipIf(!testDatabase)('Multi-shop checkout integrity (PostgreSQL e2e)',
     expect(await prisma.stockMovement.count({ where: { inventoryId: stockOwner.inventory.id, type: 'RESERVE' } })).toBe(1);
   });
 
+  it('matches the SRS 100-parallel-request / 10-unit reservation acceptance test', async () => {
+    const stockOwner = await shopWithInventory({ stock: '10.000' });
+    const buyers = await Promise.all(Array.from({ length: 100 }, () => customer()));
+    await Promise.all(buyers.map((buyer) => addToCart(buyer.id, stockOwner.inventory.id, '10.000')));
+    const requests = await Promise.all(buyers.map(async (buyer) => {
+      const idempotencyKey = randomUUID();
+      const deliveries = [{ shopId: stockOwner.shop.id, method: 'PICKUP' as const }];
+      const preview = await orders.checkout(buyer.id, { idempotencyKey, deliveries });
+      if (!('quote' in preview)) throw new Error('Expected quote.');
+      return {
+        buyerId: buyer.id, idempotencyKey, deliveries,
+        confirmGrandTotal: preview.quote.grandTotal,
+        quoteFingerprint: preview.quote.quoteFingerprint,
+      };
+    }));
+    const outcomes = await Promise.allSettled(requests.map((request) => orders.checkout(request.buyerId, request)));
+    expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(10);
+    expect(outcomes.filter((outcome) => outcome.status === 'rejected')).toHaveLength(90);
+    const stock = await prisma.inventory.findUnique({ where: { id: stockOwner.inventory.id } });
+    expect(Number(stock.onHand)).toBe(10);
+    expect(Number(stock.reserved)).toBe(10);
+    expect(await prisma.stockMovement.count({ where: { inventoryId: stockOwner.inventory.id, type: 'RESERVE' } })).toBe(10);
+  });
+
+  it('cancels one customer seller-order and releases all its reservations exactly once', async () => {
+    const buyer = await apiUser('CUSTOMER');
+    const stockOwner = await shopWithInventory();
+    await addToCart(buyer.user.id, stockOwner.inventory.id);
+    const key = randomUUID();
+    const deliveries = [{ shopId: stockOwner.shop.id, method: 'PICKUP' as const }];
+    const preview = await orders.checkout(buyer.user.id, { idempotencyKey: key, deliveries });
+    if (!('quote' in preview)) throw new Error('Expected quote.');
+    const placed = await http().post('/api/v1/me/orders').set('Authorization', buyer.auth).send({
+      idempotencyKey: key, deliveries,
+      confirmGrandTotal: preview.quote.grandTotal,
+      quoteFingerprint: preview.quote.quoteFingerprint,
+    }).expect(201);
+    const sellerOrderId = placed.body.order.sellerOrders[0].id;
+    const path = `/api/v1/me/orders/${placed.body.order.id}/seller-orders/${sellerOrderId}/cancel`;
+    await http().post(path).set('Authorization', buyer.auth).send({ reason: 'Customer changed their mind' }).expect(201);
+    await http().post(path).set('Authorization', buyer.auth).send({ reason: 'Customer changed their mind' })
+      .expect(201).expect(({ body }) => expect(body.replayed).toBe(true));
+    const stock = await prisma.inventory.findUnique({ where: { id: stockOwner.inventory.id } });
+    expect(Number(stock.onHand)).toBe(5);
+    expect(Number(stock.reserved)).toBe(0);
+    expect(await prisma.inventoryReservation.count({ where: { customerId: buyer.user.id, status: 'RELEASED' } })).toBe(1);
+    expect(await prisma.stockMovement.count({ where: { inventoryId: stockOwner.inventory.id, type: 'RELEASE' } })).toBe(1);
+    expect((await prisma.customerOrder.findUnique({ where: { id: placed.body.order.id } })).status).toBe('CANCELLED');
+  });
+
   it('expires a pending COD reservation, releases stock and cancels its order', async () => {
     const buyer = await customer();
     const stockOwner = await shopWithInventory();
