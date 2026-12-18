@@ -517,10 +517,8 @@ export class OrdersService {
         select: { id: true, orderId: true, status: true },
       });
       if (!lockedOrder) throw new NotFoundException('Order not found.');
-      if (lockedOrder.status === 'CANCELLED') {
-        return { sellerOrderId, cancelled: true, replayed: true, releasedReservations: 0 };
-      }
-      if (!['PLACED', 'ACCEPTED', 'PROCESSING'].includes(lockedOrder.status)) {
+      const alreadyCancelled = lockedOrder.status === 'CANCELLED';
+      if (!alreadyCancelled && !['PLACED', 'ACCEPTED', 'PROCESSING'].includes(lockedOrder.status)) {
         throw new ConflictException('This seller order can no longer be cancelled by the customer.');
       }
 
@@ -531,13 +529,15 @@ export class OrdersService {
       for (const reservation of activeReservations) {
         await this.reservations.releaseInTransaction(tx, customerId, reservation.id);
       }
-      await tx.sellerOrder.update({
-        where: { id: sellerOrderId },
-        data: {
-          status: 'CANCELLED', cancelledAt: new Date(),
-          cancelledById: customerId, cancelReason: reason.trim(),
-        },
-      });
+      if (!alreadyCancelled) {
+        await tx.sellerOrder.update({
+          where: { id: sellerOrderId },
+          data: {
+            status: 'CANCELLED', cancelledAt: new Date(),
+            cancelledById: customerId, cancelReason: reason.trim(),
+          },
+        });
+      }
       const remaining = await tx.sellerOrder.count({
         where: { orderId, status: { not: 'CANCELLED' } },
       });
@@ -545,7 +545,7 @@ export class OrdersService {
         await tx.customerOrder.update({ where: { id: orderId }, data: { status: 'CANCELLED' } });
       }
       return {
-        sellerOrderId, cancelled: true, replayed: false,
+        sellerOrderId, cancelled: true, replayed: alreadyCancelled,
         releasedReservations: activeReservations.length,
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
