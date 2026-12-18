@@ -27,6 +27,8 @@ describe.skipIf(!testDatabase)('Administrator MFA and access gate (e2e)', () => 
     process.env.JWT_REFRESH_SECRET = 'e2e-admin-refresh-secret-only';
     process.env.LOGIN_ATTEMPT_SECRET = 'e2e-admin-mfa-attempt-secret-1234567890';
     process.env.ADMIN_MFA_ENCRYPTION_KEY = 'a'.repeat(64);
+    delete process.env.RESEND_API_KEY;
+    delete process.env.RESEND_FROM_EMAIL;
 
     const { AppModule } = await import('../src/app.module.js');
     const { configureApp } = await import('../src/configure-app.js');
