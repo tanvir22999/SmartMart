@@ -93,10 +93,11 @@ export function CheckoutPage() {
     setSubmitting(true);
     setError('');
     try {
-      const result = await apiRequest<{ requiresConfirmation: true; quote: OrderQuote }>('/me/orders', {
+      const result = await apiRequest<{ requiresConfirmation: true; quote: OrderQuote } | OrderResult>('/me/orders', {
         method: 'POST', body: checkoutPayload(),
       });
-      setQuote(result.quote);
+      if ('order' in result) router.push(`/account/orders/${result.order.id}`);
+      else setQuote(result.quote);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('চূড়ান্ত মূল্য হিসাব করা যায়নি।', 'Could not calculate the final total.'));
     } finally { setSubmitting(false); }
