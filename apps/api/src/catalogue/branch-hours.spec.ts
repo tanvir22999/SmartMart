@@ -22,6 +22,7 @@ describe('branchIsOpen (FR-CUS-017)', () => {
   it('supports overnight hours that continue after midnight', () => {
     const hours = weekly('09:00', '18:00');
     hours[6] = { dayOfWeek: 6, opensAt: '22:00', closesAt: '02:00', isClosed: false };
+    hours[0] = { dayOfWeek: 0, opensAt: null, closesAt: null, isClosed: true };
     expect(branchIsOpen(hours, [], new Date('2026-12-19T19:00:00.000Z'))).toBe(true); // Sunday 01:00
   });
 
