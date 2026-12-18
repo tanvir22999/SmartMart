@@ -1,9 +1,13 @@
-﻿import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+﻿import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { EmailOtpService } from '../auth/email-otp.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 @Injectable()
 export class AdminService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly emailOtp?: EmailOtpService,
+  ) {}
 
   async getUsers(query: {
     q?: string;
@@ -59,17 +63,17 @@ export class AdminService {
       throw new BadRequestException('Administrators cannot suspend their own account.');
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const target = await tx.user.findUnique({
         where: { id: targetId },
-        select: { id: true, status: true, roles: { select: { role: true } }, sellerProfile: { select: { status: true } } },
+        select: { id: true, name: true, email: true, status: true, roles: { select: { role: true } }, sellerProfile: { select: { status: true } } },
       });
       if (!target) throw new BadRequestException('User not found.');
       if (target.roles.some((entry) => entry.role === 'ADMIN')) {
         throw new BadRequestException('Administrator accounts cannot be suspended through user management.');
       }
       if (status === 'SUSPENDED' && target.status === 'SUSPENDED') {
-        return { userId: targetId, status, replayed: true };
+        return { userId: targetId, status, replayed: true, email: null as string | null, name: null as string | null, reason: normalizedReason };
       }
       if (status === 'ACTIVE' && target.status !== 'SUSPENDED') {
         throw new BadRequestException('Only suspended accounts can be reactivated.');
@@ -107,8 +111,14 @@ export class AdminService {
           after: { status, reason: normalizedReason, sellerStatus: resultingSellerStatus },
         },
       });
-      return { userId: targetId, status, replayed: false };
+      return { userId: targetId, status, replayed: false, email: target.email, name: target.name, reason: normalizedReason };
     });
+
+    if (result.replayed) return { userId: targetId, status, replayed: true, notification: 'NOT_REQUIRED' as const };
+    const notified = result.email && this.emailOtp
+      ? await this.emailOtp.sendAccountStatusNotice({ to: result.email, name: result.name ?? undefined, status, reason: result.reason })
+      : false;
+    return { userId: targetId, status, replayed: false, notification: notified ? 'SENT' as const : 'NOT_SENT' as const };
   }
 
 
