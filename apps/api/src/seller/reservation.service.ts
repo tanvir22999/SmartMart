@@ -19,7 +19,7 @@ type LockedInventory = { id: string; onHand: Prisma.Decimal; reserved: Prisma.De
 type ReservationRow = {
   id: string; inventoryId: string; customerId: string; reference: string;
   quantity: Prisma.Decimal; status: 'RESERVED' | 'RELEASED' | 'FULFILLED' | 'EXPIRED';
-  expiresAt: Date;
+  expiresAt: Date; sellerOrderId?: string | null; sellerOrderStatus?: string | null;
 };
 
 @Injectable()
@@ -138,7 +138,7 @@ export class InventoryReservationService implements OnModuleInit, OnModuleDestro
       if (reservation.status === 'FULFILLED') throw new ConflictException('A fulfilled reservation cannot be released.');
 
       const inventory = await this.lockInventory(tx, reservation.inventoryId);
-      const expired = reservation.expiresAt <= new Date();
+      const expired = reservation.expiresAt <= new Date() && (!reservation.sellerOrderId || reservation.sellerOrderStatus === 'PLACED');
       const status = expired ? 'EXPIRED' : 'RELEASED';
       const updated = await tx.inventoryReservation.update({
         where: { id: reservation.id }, data: { status, releasedAt: new Date() },
@@ -163,7 +163,7 @@ export class InventoryReservationService implements OnModuleInit, OnModuleDestro
   async fulfill(sellerId: string, reservationId: string) {
     return this.prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRawUnsafe<Array<ReservationRow & { sellerId: string }>>(
-        'SELECT r."id", r."inventoryId", r."customerId", r."reference", r."quantity", r."status", r."expiresAt", s."sellerId" FROM "InventoryReservation" r JOIN "Inventory" i ON i."id" = r."inventoryId" JOIN "Listing" l ON l."id" = i."listingId" JOIN "Shop" s ON s."id" = l."shopId" WHERE r."id" = $1::uuid FOR UPDATE OF r',
+        'SELECT r."id", r."inventoryId", r."customerId", r."reference", r."quantity", r."status", r."expiresAt", s."sellerId", so."id" AS "sellerOrderId", so."status" AS "sellerOrderStatus" FROM "InventoryReservation" r JOIN "Inventory" i ON i."id" = r."inventoryId" JOIN "Listing" l ON l."id" = i."listingId" JOIN "Shop" s ON s."id" = l."shopId" LEFT JOIN "OrderItem" oi ON oi."id" = r."orderItemId" LEFT JOIN "SellerOrder" so ON so."id" = oi."sellerOrderId" WHERE r."id" = $1::uuid FOR UPDATE OF r',
         reservationId,
       );
       const reservation = rows[0];
@@ -219,10 +219,27 @@ export class InventoryReservationService implements OnModuleInit, OnModuleDestro
     for (let batch = 0; batch < 10; batch += 1) {
       const count = await this.prisma.$transaction(async (tx) => {
         const due = await tx.$queryRawUnsafe<ReservationRow[]>(
-          'SELECT "id", "inventoryId", "customerId", "reference", "quantity", "status", "expiresAt" FROM "InventoryReservation" WHERE "status" = $1::"ReservationStatus" AND "expiresAt" <= NOW() ORDER BY "expiresAt", "id" LIMIT 100 FOR UPDATE SKIP LOCKED',
-          'RESERVED',
+          'SELECT r."id", r."inventoryId", r."customerId", r."reference", r."quantity", r."status", r."expiresAt", oi."sellerOrderId", so."status" AS "sellerOrderStatus" FROM "InventoryReservation" r LEFT JOIN "OrderItem" oi ON oi."id" = r."orderItemId" LEFT JOIN "SellerOrder" so ON so."id" = oi."sellerOrderId" WHERE r."status" = $1::"ReservationStatus" AND r."expiresAt" <= NOW() AND (r."orderItemId" IS NULL OR so."status" = $2::"SellerOrderStatus") ORDER BY r."expiresAt", r."id" LIMIT 100 FOR UPDATE OF r SKIP LOCKED',
+          'RESERVED', 'PLACED',
         );
         for (const reservation of due) {
+          if (reservation.sellerOrderId) {
+            await tx.sellerOrder.updateMany({
+              where: { id: reservation.sellerOrderId, status: 'PLACED' },
+              data: { status: 'CANCELLED' },
+            });
+            const parent = await tx.sellerOrder.findUnique({
+              where: { id: reservation.sellerOrderId }, select: { orderId: true },
+            });
+            if (parent) {
+              const activeSiblings = await tx.sellerOrder.count({
+                where: { orderId: parent.orderId, status: { not: 'CANCELLED' } },
+              });
+              if (activeSiblings === 0) {
+                await tx.customerOrder.update({ where: { id: parent.orderId }, data: { status: 'CANCELLED' } });
+              }
+            }
+          }
           const inventory = await this.lockInventory(tx, reservation.inventoryId);
           await tx.inventoryReservation.update({
             where: { id: reservation.id }, data: { status: 'EXPIRED', releasedAt: new Date() },
