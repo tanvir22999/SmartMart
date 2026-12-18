@@ -247,7 +247,7 @@ export class OfflineSalesService {
   }
 
   private dateBoundary(value: string, endOfDay: boolean) {
-    const dateOnly = /^\\d{4}-\\d{2}-\\d{2}$/.test(value);
+    const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
     const normalized = dateOnly
       ? value + (endOfDay ? 'T23:59:59.999+06:00' : 'T00:00:00.000+06:00')
       : value;
