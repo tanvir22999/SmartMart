@@ -20,6 +20,7 @@ import { Roles } from '../auth/decorators/roles.decorator.js';
 import { AdminMfaGuard } from './admin-mfa.guard.js';
 import { AdminDashboardQueryDto } from './dto/admin-dashboard.dto.js';
 import { AdminUsersQueryDto, AdminUserStatusDto } from './dto/admin-users.dto.js';
+import { AdminAuditQueryDto } from './dto/admin-audit.dto.js';
 import type { Request } from 'express';
 type AdminRequest = Request & { user: { id: string } };
 
@@ -41,6 +42,13 @@ export class AdminController {
   @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
   getUsers(@Query() query: AdminUsersQueryDto) {
     return this.adminService.getUsers(query);
+  }
+
+  @Get('audit-logs')
+  @HttpCode(HttpStatus.OK)
+  @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
+  getAuditLogs(@Query() query: AdminAuditQueryDto) {
+    return this.adminService.getAuditLogs(query);
   }
 
   @Patch('users/:userId/status')
