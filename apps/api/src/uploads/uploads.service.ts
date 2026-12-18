@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  GoneException,
   Injectable,
   NotFoundException,
   PayloadTooLargeException,
@@ -17,6 +18,22 @@ import { detectMime, MAX_UPLOAD_BYTES } from './file-type.js';
 const LINK_SECONDS = 300;
 const MAX_PENDING_UPLOADS = 20;
 
+/**
+ * A PENDING row is only a reserved slot: the browser asks for it and sends the
+ * bytes straight afterwards (see submitVerification in the web app), so nothing
+ * is stored yet. Slots nobody filled would otherwise count against the limit
+ * forever and lock the user out. Uploaded files are never touched here.
+ */
+export function pendingUploadTtlSeconds(): number {
+  const raw = process.env.UPLOAD_PENDING_TTL_SECONDS?.trim();
+  if (!raw) return 3600;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 60 || value > 7 * 24 * 3600) {
+    throw new Error('UPLOAD_PENDING_TTL_SECONDS must be between 60 and 604800.');
+  }
+  return value;
+}
+
 @Injectable()
 export class UploadsService {
   constructor(
@@ -27,6 +44,14 @@ export class UploadsService {
 
   /** All uploads are private. Public media will need its own purpose. */
   async create(userId: string, dto: CreateUploadDto) {
+    // Drop this user's expired empty slots first (never uploaded content).
+    await this.prisma.storedFile.deleteMany({
+      where: {
+        ownerUserId: userId,
+        status: 'PENDING',
+        createdAt: { lt: new Date(Date.now() - pendingUploadTtlSeconds() * 1000) },
+      },
+    });
     const pending = await this.prisma.storedFile.count({
       where: { ownerUserId: userId, status: 'PENDING' },
     });
@@ -56,6 +81,9 @@ export class UploadsService {
     // An uploaded file is never replaced, so reviewed evidence cannot change.
     if (file.status !== 'PENDING') {
       throw new ConflictException('This file was already uploaded.');
+    }
+    if (file.createdAt.getTime() < Date.now() - pendingUploadTtlSeconds() * 1000) {
+      throw new GoneException('This upload slot expired. Start the upload again.');
     }
 
     const chunks: Buffer[] = [];

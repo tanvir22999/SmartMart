@@ -265,9 +265,13 @@ export class PublicCatalogueService {
           : null,
         available: Number(inventory.onHand) - Number(inventory.reserved),
       }));
-      const nearest = branches
+      // A branch with nothing to sell is not where the customer can buy it.
+      const sellable = branches.some((branch) => branch.available > 0)
+        ? branches.filter((branch) => branch.available > 0)
+        : branches;
+      const nearest = sellable
         .filter((branch) => branch.distanceKm !== null)
-        .sort((a, b) => a.distanceKm! - b.distanceKm!)[0] ?? branches[0] ?? null;
+        .sort((a, b) => a.distanceKm! - b.distanceKm!)[0] ?? sellable[0] ?? null;
       const price = effectivePrice(listing);
       const regular = Number(listing.regularPrice);
       return {

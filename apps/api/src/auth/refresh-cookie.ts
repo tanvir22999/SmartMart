@@ -1,4 +1,5 @@
 import type { CookieOptions, Request } from 'express';
+import { getAuthTtls } from './auth-config.js';
 
 export const REFRESH_COOKIE = 'smartmart_refresh';
 
@@ -12,7 +13,7 @@ export function refreshCookieOptions(): CookieOptions {
 }
 
 export function refreshLifetimeMs(): number {
-  return Number(process.env.JWT_REFRESH_TTL ?? 604800) * 1000;
+  return getAuthTtls().refreshSeconds * 1000;
 }
 
 export function readRefreshCookie(request: Request): string | undefined {

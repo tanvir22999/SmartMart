@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { localeStore, tokenStore } from '../../lib/api-client';
-import { toQuery } from '../../lib/catalogue';
+import { buildAttributePayload, toQuery } from '../../lib/catalogue';
 
 const push = vi.fn();
 let currentParams = new URLSearchParams();
@@ -46,6 +46,19 @@ describe('catalogue screens', () => {
     vi.stubGlobal('fetch', fetchMock);
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it('splits attribute values by type and placement', () => {
+    const defs = [
+      { key: 'ram_gb', labelEn: '', labelBn: '', dataType: 'NUMBER', unit: null, isRequired: true, isVariant: false },
+      { key: 'waterproof', labelEn: '', labelBn: '', dataType: 'BOOLEAN', unit: null, isRequired: false, isVariant: false },
+      { key: 'colour', labelEn: '', labelBn: '', dataType: 'TEXT', unit: null, isRequired: false, isVariant: true },
+    ] as const;
+    expect(buildAttributePayload([...defs], { ram_gb: '8', waterproof: 'false', colour: ' Red ', ignored: 'x' })).toEqual({
+      attributes: { ram_gb: 8, waterproof: false },
+      variantAttributes: { colour: 'Red' },
+    });
+    expect(buildAttributePayload([...defs], { ram_gb: '', colour: '' })).toEqual({ attributes: {}, variantAttributes: {} });
+  });
 
   it('builds queries without empty values and parses filters from the URL', () => {
     expect(toQuery({ q: 'rice', minPrice: undefined, inStock: true, page: '' })).toBe('?q=rice&inStock=true');
@@ -169,5 +182,44 @@ describe('catalogue screens', () => {
     const post = fetchMock.mock.calls.find((c) => c[1]?.method === 'POST')!;
     expect(JSON.parse(String(post[1]?.body))).toMatchObject({ variantId: 'v', regularPrice: 1200, stock: [{ branchId: 'b', quantity: 7 }] });
     expect(await screen.findByText('Listing published.')).toBeTruthy();
+  });
+
+  it('asks for the category attributes of a new product and sends them split by product and variant', async () => {
+    fetchMock.mockImplementation(async (url, init) => {
+      const u = String(url);
+      if (u.includes('/categories/c1/attributes')) {
+        return json([
+          { key: 'ram_gb', labelEn: 'RAM', labelBn: 'র‍্যাম', dataType: 'NUMBER', unit: 'GB', isRequired: true, isVariant: false },
+          { key: 'storage', labelEn: 'Storage', labelBn: 'স্টোরেজ', dataType: 'TEXT', unit: null, isRequired: false, isVariant: true },
+        ]);
+      }
+      if (u.includes('/categories')) return json([{ id: 'c1', name: 'Phones', slug: 'phones', children: [] }]);
+      if (u.includes('/seller/listings') && init?.method === 'POST') return json({ listing: {}, published: false, notPublishedReason: 'PRODUCT_PENDING_APPROVAL' }, 201);
+      if (u.includes('/seller/listings')) return json({ items: [], page: 1, pageSize: 20, total: 0 });
+      if (u.includes('/seller/business')) return json({ shops: [{ branches: [{ id: 'b', name: 'Main', area: 'Uttara' }] }] });
+      if (u.includes('/seller/catalog/match')) return json({ exact: false, candidates: [] });
+      return json([]);
+    });
+    render(<ListingsManager initialLocale="en" />);
+    fireEvent.click(await screen.findByText('+ New listing'));
+    fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Galaxy X' } });
+    fireEvent.click(screen.getByText('Find in catalogue'));
+    const category = await screen.findByLabelText('Category');
+    fireEvent.change(category, { target: { value: 'c1' } });
+    expect(await screen.findByLabelText('RAM (GB) *')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Price ৳'), { target: { value: '500' } });
+    fireEvent.click(screen.getByText('Save listing'));
+    expect((await screen.findByRole('alert')).textContent).toBe('Fill in: RAM');
+    expect(fetchMock.mock.calls.some((c) => c[1]?.method === 'POST')).toBe(false);
+
+    fireEvent.change(screen.getByLabelText('RAM (GB) *'), { target: { value: '8' } });
+    fireEvent.change(screen.getByLabelText('Storage'), { target: { value: '128GB' } });
+    fireEvent.click(screen.getByText('Save listing'));
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => c[1]?.method === 'POST')).toBe(true));
+    const post = fetchMock.mock.calls.find((c) => c[1]?.method === 'POST')!;
+    expect(JSON.parse(String(post[1]?.body)).newProduct).toEqual({
+      nameEn: 'Galaxy X', categoryId: 'c1', attributes: { ram_gb: 8 }, variantAttributes: { storage: '128GB' },
+    });
   });
 });

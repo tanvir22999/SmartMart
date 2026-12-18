@@ -306,4 +306,144 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     expect(JSON.stringify(res.body)).toContain('storage');
     await http().post('/api/v1/seller/listings').set('Authorization', s.auth).send(body({ storage: '128GB' })).expect(201);
   });
+
+  // ---- Regression tests for the integration review ----
+
+  async function extraBranch(shopId: string, lat: number, lng: number, status: 'ACTIVE' | 'DRAFT' = 'ACTIVE') {
+    const branch = await prisma.shopBranch.create({
+      data: { shopId, name: `Branch ${randomInt(1e6)}`, addressLine: '2 Road', district: 'Dhaka', area: 'Mirpur', latitude: lat, longitude: lng, status },
+    });
+    return branch.id as string;
+  }
+
+  it('flags offers for different products but not for variants of one product', async () => {
+    const a = await seller();
+    const b = await seller();
+    const one = await catalogProduct(`${tag} Variant Phone`);
+    const second = await prisma.productVariant.create({ data: { productId: one.productId, variantKey: 'storage=256gb', attributes: { storage: '256gb' } } });
+    const la = (await list(a, one.variantId).expect(201)).body.listing.id;
+    const lb = (await list(b, second.id).expect(201)).body.listing.id;
+    const same = await http().post('/api/v1/compare').send({ listingIds: [la, lb] }).expect(200);
+    expect(same.body.differentProducts).toBe(false);
+
+    const other = await catalogProduct(`${tag} Other Phone`);
+    const lc = (await list(await seller(), other.variantId).expect(201)).body.listing.id;
+    const diff = await http().post('/api/v1/compare').send({ listingIds: [la, lc] }).expect(200);
+    expect(diff.body.differentProducts).toBe(true);
+  });
+
+  it('honours inStock=true and inStock=false', async () => {
+    const s = await seller();
+    const { variantId, productId } = await catalogProduct(`${tag} Stockless Gadget`);
+    await list(s, variantId, { stock: [{ branchId: s.branchId, quantity: 0 }] }).expect(201);
+    const find = async (inStock: string) =>
+      JSON.stringify((await http().get('/api/v1/search/products').query({ q: `${tag} stockless`, inStock }).expect(200)).body);
+    expect(await find('false')).toContain(productId);
+    expect(await find('true')).not.toContain(productId);
+  });
+
+  it('measures the nearest distance only from active branches that have stock', async () => {
+    const s = await seller(true, 23.9, 90.4);
+    const nearEmpty = await extraBranch(s.shopId, 23.8103, 90.4125);
+    const nearInactive = await extraBranch(s.shopId, 23.8104, 90.4126, 'DRAFT');
+    const { variantId, productId } = await catalogProduct(`${tag} Distance Item`);
+    const listingId = (await list(s, variantId, { stock: [{ branchId: s.branchId, quantity: 5 }] }).expect(201)).body.listing.id;
+    // Closest to the customer: one branch with no stock and one that is not active.
+    await prisma.inventory.create({ data: { listingId, branchId: nearEmpty, onHand: 0 } });
+    await prisma.inventory.create({ data: { listingId, branchId: nearInactive, onHand: 9 } });
+
+    const here = { lat: 23.8103, lng: 90.4125 };
+    const offers = (await http().get(`/api/v1/products/${productId}/offers`).query(here).expect(200)).body.items;
+    expect(offers[0].branch.id).toBe(s.branchId);
+    expect(offers[0].branch.distanceKm).toBeGreaterThan(5);
+    const search = (await http().get('/api/v1/search/products').query({ q: `${tag} distance`, ...here }).expect(200)).body.items;
+    expect(search[0].nearestDistanceKm).toBeGreaterThan(5);
+  });
+
+  it('shows archived listings only under the archived filter', async () => {
+    const s = await seller();
+    const { variantId } = await catalogProduct(`${tag} Archive Filter Item`);
+    const id = (await list(s, variantId).expect(201)).body.listing.id;
+    await http().delete(`/api/v1/seller/listings/${id}`).set('Authorization', s.auth).expect(204);
+    const all = await http().get('/api/v1/seller/listings').set('Authorization', s.auth).expect(200);
+    expect(all.body.items).toHaveLength(0);
+    const archived = await http().get('/api/v1/seller/listings').query({ status: 'ARCHIVED' }).set('Authorization', s.auth).expect(200);
+    expect(archived.body.items.map((i: { id: string }) => i.id)).toEqual([id]);
+  });
+
+  it('validates category attributes by type and placement, and again on reactivation', async () => {
+    const s = await seller();
+    const admin = await user('ADMIN');
+    const cat = (await http().post('/api/v1/admin/categories').set('Authorization', admin.auth)
+      .send({ nameEn: 'Phones', nameBn: 'ফোন', slug: `${tag}-phones` }).expect(201)).body;
+    const definitions = (extra: object[] = []) => ({
+      attributes: [
+        { key: 'ram_gb', labelEn: 'RAM', labelBn: 'র‍্যাম', dataType: 'NUMBER', isRequired: true },
+        { key: 'storage', labelEn: 'Storage', labelBn: 'স্টোরেজ', dataType: 'TEXT', isVariant: true },
+        ...extra,
+      ],
+    });
+    await http().put(`/api/v1/admin/categories/${cat.id}/attributes`).set('Authorization', admin.auth).send(definitions()).expect(200);
+    const post = (newProduct: object) =>
+      http().post('/api/v1/seller/listings').set('Authorization', s.auth).send({
+        newProduct: { nameEn: `${tag} Attr ${randomInt(1e6)}`, categoryId: cat.id, ...newProduct },
+        condition: 'NEW', regularPrice: 100, stock: [{ branchId: s.branchId, quantity: 1 }],
+      });
+    // sellers read the definitions without needing an admin account
+    const defs = (await http().get(`/api/v1/categories/${cat.id}/attributes`).expect(200)).body;
+    expect(defs.map((d: { key: string; isRequired: boolean }) => [d.key, d.isRequired])).toEqual([['ram_gb', true], ['storage', false]]);
+    await http().get('/api/v1/categories/not-a-uuid/attributes').expect(400);
+    await http().get(`/api/v1/categories/${'0'.repeat(8)}-0000-4000-8000-${'0'.repeat(12)}/attributes`).expect(404);
+    // missing, wrong type, and a variant attribute placed on the product
+    expect((await post({}).expect(422)).body.fields).toEqual(['ram_gb']);
+    expect((await post({ attributes: { ram_gb: '8' } }).expect(422)).body.fields).toEqual(['ram_gb']);
+    expect((await post({ attributes: { ram_gb: 8, storage: '128' } }).expect(422)).body.fields).toEqual(['storage']);
+    const ok = await post({ attributes: { ram_gb: 8 }, variantAttributes: { storage: '128GB' } }).expect(201);
+    expect(ok.body.published).toBe(false); // new products wait for approval
+
+    // An approved product listed while valid is rejected on reactivation once the category demands more.
+    await http().post(`/api/v1/admin/products/${ok.body.listing.variant.product.id}/decision`).set('Authorization', admin.auth).send({ decision: 'APPROVE' }).expect(200);
+    productIds.push(ok.body.listing.variant.product.id);
+    await http().post(`/api/v1/seller/listings/${ok.body.listing.id}/status`).set('Authorization', s.auth).send({ active: true }).expect(200);
+    await http().post(`/api/v1/seller/listings/${ok.body.listing.id}/status`).set('Authorization', s.auth).send({ active: false }).expect(200);
+    await http().put(`/api/v1/admin/categories/${cat.id}/attributes`).set('Authorization', admin.auth)
+      .send(definitions([{ key: 'colour', labelEn: 'Colour', labelBn: 'রং', dataType: 'TEXT', isRequired: true }])).expect(200);
+    const again = await http().post(`/api/v1/seller/listings/${ok.body.listing.id}/status`).set('Authorization', s.auth).send({ active: true });
+    expect(again.status).toBe(422);
+    expect(again.body.fields).toEqual(['colour']);
+  });
+
+  it('lets only one of two simultaneous product decisions win', async () => {
+    const s = await seller();
+    const admin = await user('ADMIN');
+    const res = await http().post('/api/v1/seller/listings').set('Authorization', s.auth).send({
+      newProduct: { nameEn: `${tag} Race Item`, categoryId }, condition: 'NEW', regularPrice: 10,
+      stock: [{ branchId: s.branchId, quantity: 1 }],
+    }).expect(201);
+    const id = res.body.listing.variant.product.id;
+    productIds.push(id);
+    const decide = (decision: string) =>
+      http().post(`/api/v1/admin/products/${id}/decision`).set('Authorization', admin.auth).send({ decision, reason: 'race' });
+    const results = await Promise.all([decide('APPROVE'), decide('REJECT'), decide('APPROVE'), decide('REJECT')]);
+    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(results.filter((r) => r.status === 409)).toHaveLength(3);
+    expect(await prisma.auditLog.count({ where: { entityId: id, action: { in: ['PRODUCT_ACTIVE', 'PRODUCT_REJECTED'] } } })).toBe(1);
+  });
+
+  it('keeps stock history append-only and protects inventory that has history', async () => {
+    const s = await seller();
+    const { variantId } = await catalogProduct(`${tag} History Item`);
+    const listingId = (await list(s, variantId).expect(201)).body.listing.id;
+    const inventory = await prisma.inventory.findFirst({ where: { listingId } });
+    const movement = await prisma.stockMovement.findFirst({ where: { inventoryId: inventory.id } });
+    expect(movement.type).toBe('OPENING');
+
+    await expect(prisma.stockMovement.update({ where: { id: movement.id }, data: { reason: 'edited' } })).rejects.toThrow();
+    await expect(prisma.stockMovement.delete({ where: { id: movement.id } })).rejects.toThrow();
+    await expect(prisma.$executeRaw`DELETE FROM "StockMovement" WHERE "id" = ${movement.id}::uuid`).rejects.toThrow();
+    // Deleting the inventory, its listing or the shop must not silently erase history.
+    await expect(prisma.inventory.delete({ where: { id: inventory.id } })).rejects.toThrow();
+    await expect(prisma.listing.delete({ where: { id: listingId } })).rejects.toThrow();
+    expect(await prisma.stockMovement.count({ where: { inventoryId: inventory.id } })).toBe(1);
+  });
 });

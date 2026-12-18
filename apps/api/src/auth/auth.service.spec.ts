@@ -252,6 +252,20 @@ describe('AuthService login security and email OTP', () => {
     );
   });
 
+  it('reports whether the registration email was actually delivered', async () => {
+    prisma.user.create.mockResolvedValue({
+      id: 'user-123', name: 'Test Customer', email: 'customer@example.com',
+      phone: '+8801712345678', status: 'PENDING_VERIFICATION', createdAt: new Date(),
+    });
+    const input = {
+      name: 'Test Customer', email: 'customer@example.com', phone: '+8801712345678',
+      password: 'CorrectPassword123!', ageConfirmed: true, acceptedTerms: true, acceptedPrivacy: true,
+    };
+    expect((await service.register(input)).emailOtpDelivered).toBe(true);
+    emailOtpService.sendOtpEmail.mockResolvedValueOnce(false);
+    expect((await service.register(input)).emailOtpDelivered).toBe(false);
+  });
+
   it('should send a new email OTP when resending for unverified email', async () => {
     prisma.user.findFirst.mockResolvedValue({
       id: 'user-123',

@@ -56,8 +56,22 @@ describe('highlightOffers (SRS FR-CUS-014 example)', () => {
       { id: 'X', price: 10, deliveryCharge: null, inStock: true, distanceKm: null, rating: 5, reviewCount: 2 },
       { id: 'Y', price: 10, deliveryCharge: null, inStock: true, distanceKm: null, rating: 4, reviewCount: 3 },
     ]);
-    expect(labels.get('X')).toEqual(['CHEAPEST', 'LOWEST_TOTAL']);
-    expect(labels.get('Y')).toEqual(['CHEAPEST', 'LOWEST_TOTAL', 'BEST_RATED']);
+    expect(labels.get('X')).toEqual(['CHEAPEST']);
+    expect(labels.get('Y')).toEqual(['CHEAPEST', 'BEST_RATED']);
+  });
+
+  it('omits LOWEST_TOTAL while no delivery charge is known, and awards it once one is', () => {
+    const none = highlightOffers([
+      { id: 'P', price: 10, deliveryCharge: null, inStock: true, distanceKm: null },
+      { id: 'Q', price: 12, deliveryCharge: null, inStock: true, distanceKm: null },
+    ]);
+    expect([...none.labels.values()].flat()).not.toContain('LOWEST_TOTAL');
+    const some = highlightOffers([
+      { id: 'P', price: 10, deliveryCharge: 60, inStock: true, distanceKm: null },
+      { id: 'Q', price: 12, deliveryCharge: 0, inStock: true, distanceKm: null },
+    ]);
+    expect(some.labels.get('Q')).toContain('LOWEST_TOTAL');
+    expect(some.labels.get('P')).not.toContain('LOWEST_TOTAL');
   });
 
   it('gives no label when nothing is in stock', () => {

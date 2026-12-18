@@ -39,7 +39,11 @@ export function highlightOffers(offers: HighlightInput[], quantity = 1) {
   };
 
   award('CHEAPEST', (offer) => offer.price);
-  award('LOWEST_TOTAL', (offer) => totals.get(offer.id)!);
+  // Without any known delivery charge the total equals the price, so the label
+  // would only repeat CHEAPEST. Delivery charges arrive with Phase 3.
+  if (offers.some((offer) => offer.deliveryCharge !== null)) {
+    award('LOWEST_TOTAL', (offer) => totals.get(offer.id)!);
+  }
   award('NEAREST', (offer) => offer.distanceKm);
   award('BEST_RATED', (offer) =>
     offer.rating != null && (offer.reviewCount ?? 0) >= MIN_REVIEWS_FOR_BEST_RATED

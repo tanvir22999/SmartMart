@@ -3,8 +3,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ApiError, type Locale } from '../../lib/api-client';
 import {
-  CatalogCandidate, CategoryNode, Condition, MyBranch, MyListing, archiveListing, createListing, flattenCategories,
-  getCategories, getMyBranches, listMyListings, matchCatalog, setListingActive, updateListingPrice,
+  CatalogCandidate, CategoryAttribute, CategoryNode, Condition, MyBranch, MyListing, archiveListing, createListing, flattenCategories,
+  buildAttributePayload, getCategories, getCategoryAttributes, getMyBranches, listMyListings, matchCatalog, setListingActive, updateListingPrice,
 } from '../../lib/catalogue';
 import { CatalogueShell, StatePanel, formatPrice, useTr } from '../catalogue/CatalogueShell';
 import { useLocale } from '../i18n/LocaleProvider';
@@ -30,6 +30,8 @@ function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (messa
   const [nameBn, setNameBn] = useState('');
   const [categories, setCategories] = useState<CategoryNode[]>([]);
   const [categoryId, setCategoryId] = useState('');
+  const [definitions, setDefinitions] = useState<CategoryAttribute[]>([]);
+  const [attrValues, setAttrValues] = useState<Record<string, string>>({});
   const [condition, setCondition] = useState<Condition>('NEW');
   const [price, setPrice] = useState('');
   const [sale, setSale] = useState('');
@@ -40,6 +42,18 @@ function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (messa
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => { getCategories(locale).then(setCategories).catch(() => undefined); }, [locale]);
+
+  // Each category defines what must be said about its products.
+  useEffect(() => {
+    let cancelled = false;
+    if (!proposeNew || !categoryId) return;
+    getCategoryAttributes(categoryId)
+      .then((defs) => { if (!cancelled) { setDefinitions(defs); setAttrValues({}); } })
+      .catch(() => { if (!cancelled) setDefinitions([]); });
+    return () => { cancelled = true; };
+  }, [proposeNew, categoryId]);
+
+  const activeDefinitions = proposeNew && categoryId ? definitions : [];
 
   const search = async () => {
     setError(null);
@@ -58,10 +72,14 @@ function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (messa
     if (!(regularPrice > 0)) return setError(tr('Enter a price above 0.', '০-এর বেশি দাম দিন।'));
     if (!proposeNew && !variantId) return setError(tr('Choose a catalogue product or propose a new one.', 'ক্যাটালগের পণ্য বাছুন বা নতুন প্রস্তাব করুন।'));
     if (proposeNew && (!name.trim() || !categoryId)) return setError(tr('Product name and category are required.', 'পণ্যের নাম ও ক্যাটাগরি আবশ্যক।'));
+    const missing = activeDefinitions.filter((d) => d.isRequired && !(attrValues[d.key] ?? '').trim());
+    if (proposeNew && missing.length) {
+      return setError(tr('Fill in: ', 'পূরণ করুন: ') + missing.map((d) => (locale === 'bn' ? d.labelBn : d.labelEn)).join(', '));
+    }
     setBusy(true);
     try {
       const result = await createListing({
-        ...(proposeNew ? { newProduct: { nameEn: name.trim(), nameBn: nameBn.trim() || undefined, categoryId } } : { variantId }),
+        ...(proposeNew ? { newProduct: { nameEn: name.trim(), nameBn: nameBn.trim() || undefined, categoryId, ...buildAttributePayload(activeDefinitions, attrValues) } } : { variantId }),
         condition,
         regularPrice,
         ...(sale ? { salePrice: Number(sale) } : {}),
@@ -72,7 +90,7 @@ function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (messa
       onDone(result.published ? tr('Listing published.', 'তালিকা প্রকাশিত হয়েছে।') : reason ? tr(reason[0], reason[1]) : tr('Saved as draft.', 'খসড়া সংরক্ষিত।'));
     } catch (err) {
       const message = err instanceof ApiError ? err.message : tr('Could not save.', 'সংরক্ষণ করা যায়নি।');
-      setError(message);
+      setError(err instanceof ApiError && err.fields?.length ? `${message} (${err.fields.join(', ')})` : message);
     } finally { setBusy(false); }
   };
 
@@ -114,6 +132,34 @@ function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (messa
               {flattenCategories(categories).map((c) => <option key={c.id} value={c.id}>{`${'— '.repeat(c.depth)}${c.name}`}</option>)}
             </select></label>
         </div>
+      )}
+
+      {activeDefinitions.length > 0 && (
+        <fieldset className="grid gap-3 sm:grid-cols-2">
+          <legend className="mb-1 text-sm font-semibold">{tr('Product details', 'পণ্যের বিবরণ')}</legend>
+          {activeDefinitions.map((d) => {
+            const label = `${locale === 'bn' ? d.labelBn : d.labelEn}${d.unit ? ` (${d.unit})` : ''}${d.isRequired ? ' *' : ''}`;
+            return (
+              <label key={d.key}>
+                <span className="mb-1 block text-sm">{label}</span>
+                {d.dataType === 'BOOLEAN' ? (
+                  <select value={attrValues[d.key] ?? ''} onChange={(e) => setAttrValues((v) => ({ ...v, [d.key]: e.target.value }))} className={input}>
+                    <option value="">—</option>
+                    <option value="true">{tr('Yes', 'হ্যাঁ')}</option>
+                    <option value="false">{tr('No', 'না')}</option>
+                  </select>
+                ) : (
+                  <input
+                    type={d.dataType === 'NUMBER' ? 'number' : 'text'}
+                    value={attrValues[d.key] ?? ''}
+                    onChange={(e) => setAttrValues((v) => ({ ...v, [d.key]: e.target.value }))}
+                    className={input}
+                  />
+                )}
+              </label>
+            );
+          })}
+        </fieldset>
       )}
 
       <div className="grid gap-3 sm:grid-cols-4">

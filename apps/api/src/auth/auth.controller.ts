@@ -1,4 +1,4 @@
-﻿import {
+import {
   Body,
   Controller,
   HttpCode,
@@ -131,11 +131,11 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const refreshToken = dto?.refreshToken ?? readRefreshCookie(request);
-    if (!refreshToken) {
+    const presented = dto?.refreshToken ?? readRefreshCookie(request);
+    if (!presented) {
       throw new UnauthorizedException('Refresh token is required.');
     }
-    const result = await this.authService.refresh({ refreshToken });
+    const result = await this.authService.refresh({ refreshToken: presented });
     const { refreshToken, ...publicResult } = result;
     this.setRefreshCookie(response, refreshToken);
     return publicResult;

@@ -1,4 +1,5 @@
 import {
+  Logger,
   BadRequestException,
   ConflictException,
   Injectable,
@@ -17,6 +18,7 @@ import { VerifyOtpDto } from './dto/verify-otp.dto.js';
 import { ResendOtpDto } from './dto/resend-otp.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { JwtService } from '@nestjs/jwt';
+import { getAuthTtls, getReuseGraceSeconds } from './auth-config.js';
 import { LogoutDto } from './dto/logout.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 
@@ -34,12 +36,17 @@ type RefreshPayload = {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly loginAttemptService: LoginAttemptService,
     private readonly emailOtpService: EmailOtpService,
-  ) {}
+  ) {
+    // Reject a bad JWT_ACCESS_TTL / JWT_REFRESH_TTL when the app starts.
+    getAuthTtls();
+  }
 
   private normalizeEmail(email: string) {
     return email.trim().toLowerCase();
@@ -134,14 +141,14 @@ export class AuthService {
         },
       });
 
-      await this.emailOtpService.sendOtpEmail({
+      const emailOtpDelivered = await this.emailOtpService.sendOtpEmail({
         to: email,
         name: user.name,
         otp: emailOtp,
         expiresInMinutes: 5,
       });
 
-      if (process.env.NODE_ENV !== 'production') {
+      if (['development', 'test'].includes(process.env.NODE_ENV ?? '')) {
         console.info(
           `[DEV OTP] EMAIL (${this.maskTarget(email, 'EMAIL')}): ${emailOtp}`,
         );
@@ -152,6 +159,8 @@ export class AuthService {
 
       return {
         message: 'Registration successful. Please verify your email and phone.',
+        // False when the email could not be sent; the client should offer "resend".
+        emailOtpDelivered,
         user,
       };
     } catch (error: unknown) {
@@ -256,8 +265,9 @@ export class AuthService {
       });
     });
 
+    let delivered = purpose !== 'EMAIL';
     if (purpose === 'EMAIL') {
-      await this.emailOtpService.sendOtpEmail({
+      delivered = await this.emailOtpService.sendOtpEmail({
         to: target,
         name: user.name,
         otp,
@@ -265,7 +275,7 @@ export class AuthService {
       });
     }
 
-    if (process.env.NODE_ENV !== 'production') {
+    if (['development', 'test'].includes(process.env.NODE_ENV ?? '')) {
       console.info(
         `[DEV OTP] ${purpose} (${this.maskTarget(target, purpose)}): ${otp}`,
       );
@@ -273,6 +283,7 @@ export class AuthService {
 
     return {
       message: `A new ${purpose === 'EMAIL' ? 'email' : 'phone'} verification OTP has been generated.`,
+      delivered,
       expiresInSeconds: 300,
       retryAfterSeconds: 60,
     };
@@ -457,7 +468,8 @@ export class AuthService {
     const roles = user.roles.map((r) => r.role);
     const refreshRawToken = randomBytes(32).toString('hex');
     const refreshTokenHash = this.hashToken(refreshRawToken);
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const ttl = getAuthTtls();
+    const expiresAt = new Date(Date.now() + ttl.refreshSeconds * 1000);
 
     const session = await this.prisma.userSession.create({
       data: {
@@ -473,7 +485,7 @@ export class AuthService {
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(
         { sub: user.id, sid: session.id, roles },
-        { secret: accessSecret, expiresIn: '15m' },
+        { secret: accessSecret, expiresIn: ttl.accessSeconds },
       ),
       this.jwtService.signAsync(
         {
@@ -482,7 +494,7 @@ export class AuthService {
           jti: refreshRawToken,
           type: 'refresh',
         },
-        { secret: refreshSecret, expiresIn: '7d' },
+        { secret: refreshSecret, expiresIn: ttl.refreshSeconds },
       ),
     ]);
 
@@ -542,6 +554,9 @@ export class AuthService {
       select: {
         id: true,
         userId: true,
+        refreshTokenHash: true,
+        previousRefreshTokenHash: true,
+        rotatedAt: true,
         user: {
           select: {
             roles: { select: { role: true } },
@@ -554,17 +569,39 @@ export class AuthService {
       throw new UnauthorizedException('Session is invalid or expired.');
     }
 
+    if (session.refreshTokenHash !== incomingHash) {
+      // An older token was presented. Right after a rotation that is a
+      // harmless race (two tabs); later it means the token was copied.
+      const withinGrace =
+        session.previousRefreshTokenHash === incomingHash &&
+        session.rotatedAt !== null &&
+        now.getTime() - session.rotatedAt.getTime() <=
+          getReuseGraceSeconds() * 1000;
+      if (!withinGrace) {
+        await this.prisma.userSession.updateMany({
+          where: { id: session.id, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        this.logger.warn(
+          `Refresh token reuse detected; session ${session.id} was revoked.`,
+        );
+      }
+      throw new UnauthorizedException(
+        'Refresh token is invalid, expired, or already used.',
+      );
+    }
+
+    const ttl = getAuthTtls();
     const nextRefreshRaw = randomBytes(32).toString('hex');
     const nextRefreshHash = this.hashToken(nextRefreshRaw);
-    const nextExpiresAt = new Date(
-      Date.now() + 7 * 24 * 60 * 60 * 1000,
-    );
+    const nextExpiresAt = new Date(Date.now() + ttl.refreshSeconds * 1000);
 
     const roles = session.user.roles.map((r) => r.role);
+    // Sign first: a signing failure must not consume the current token.
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(
         { sub: session.userId, sid: session.id, roles },
-        { secret: accessSecret, expiresIn: '15m' },
+        { secret: accessSecret, expiresIn: ttl.accessSeconds },
       ),
       this.jwtService.signAsync(
         {
@@ -573,10 +610,11 @@ export class AuthService {
           jti: nextRefreshRaw,
           type: 'refresh',
         },
-        { secret: refreshSecret, expiresIn: '7d' },
+        { secret: refreshSecret, expiresIn: ttl.refreshSeconds },
       ),
     ]);
 
+    // Compare-and-swap on the current hash: only one concurrent caller wins.
     const rotated = await this.prisma.userSession.updateMany({
       where: {
         id: session.id,
@@ -587,6 +625,8 @@ export class AuthService {
       },
       data: {
         refreshTokenHash: nextRefreshHash,
+        previousRefreshTokenHash: incomingHash,
+        rotatedAt: now,
         expiresAt: nextExpiresAt,
         lastUsedAt: now,
       },
@@ -604,6 +644,7 @@ export class AuthService {
       refreshToken,
     };
   }
+
   async logout(dto: Required<LogoutDto>) {
     const refreshSecret = process.env.JWT_REFRESH_SECRET;
     if (!refreshSecret) {

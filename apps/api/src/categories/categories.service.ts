@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 export type CategoryNode = {
@@ -34,5 +34,19 @@ export class CategoriesService {
         }));
 
     return build(null);
+  }
+
+  /** What a seller must describe about a product in this category. */
+  async attributes(categoryId: string) {
+    const category = await this.prisma.category.findFirst({
+      where: { id: categoryId, isActive: true },
+      select: { id: true },
+    });
+    if (!category) throw new NotFoundException('Category not found.');
+    return this.prisma.attribute.findMany({
+      where: { categoryId },
+      orderBy: [{ isRequired: 'desc' }, { key: 'asc' }],
+      select: { key: true, labelEn: true, labelBn: true, dataType: true, unit: true, isRequired: true, isVariant: true },
+    });
   }
 }

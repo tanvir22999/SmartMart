@@ -236,4 +236,67 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
       prisma.auditLog.delete({ where: { id: log.id } }),
     ).rejects.toThrow();
   });
+
+  it('expires unfilled upload slots instead of locking the user out', async () => {
+    const owner = await signedInUser();
+    const old = new Date(Date.now() - 2 * 3600 * 1000); // older than the 1 hour default
+    // 20 abandoned slots would block every further upload.
+    for (let i = 0; i < 20; i++) {
+      const slot = await createUpload(owner.auth);
+      await prisma.storedFile.update({ where: { id: slot.fileId }, data: { createdAt: old } });
+    }
+    const fresh = await createUpload(owner.auth);
+    expect(await prisma.storedFile.count({ where: { ownerUserId: owner.id, status: 'PENDING' } })).toBe(1);
+
+    // A slot that expired before its bytes arrived is refused.
+    const late = await createUpload(owner.auth);
+    await prisma.storedFile.update({ where: { id: late.fileId }, data: { createdAt: old } });
+    await put(owner.auth, late.uploadUrl, pdf).expect(410);
+    await put(owner.auth, fresh.uploadUrl, pdf).expect(200);
+
+    // Unexpired slots still count against the limit of 20.
+    const busy = await signedInUser();
+    for (let i = 0; i < 20; i++) await createUpload(busy.auth);
+    await http().post('/api/v1/uploads').set('Authorization', busy.auth).send({ mime: 'application/pdf', size: 10 }).expect(409);
+  });
+
+  it('never deletes an uploaded file when slots expire', async () => {
+    const owner = await signedInUser();
+    const done = await createUpload(owner.auth);
+    await put(owner.auth, done.uploadUrl, pdf).expect(200);
+    await prisma.storedFile.update({ where: { id: done.fileId }, data: { createdAt: new Date(Date.now() - 48 * 3600 * 1000) } });
+    await createUpload(owner.auth);
+    expect(await prisma.storedFile.count({ where: { id: done.fileId, status: 'UPLOADED' } })).toBe(1);
+  });
+
+  it('lets only one of several simultaneous decisions on a request win', async () => {
+    const owner = await seller();
+    const admin = await signedInUser('ADMIN');
+    const submitted = await submit(owner.auth, await documents(owner.auth)).expect(202);
+    const decide = (body: object) =>
+      http()
+        .post(`/api/v1/admin/verifications/${submitted.body.id}/decision`)
+        .set('Authorization', admin.auth)
+        .send(body);
+    const results = await Promise.all([
+      decide({ decision: 'APPROVE' }),
+      decide({ decision: 'REJECT', reason: 'Blurry documents' }),
+      decide({ decision: 'APPROVE' }),
+      decide({ decision: 'REJECT', reason: 'Blurry documents' }),
+    ]);
+    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(results.filter((r) => r.status === 409)).toHaveLength(3);
+
+    const verification = await prisma.businessVerification.findUnique({ where: { id: submitted.body.id } });
+    const profile = await prisma.sellerProfile.findUnique({ where: { userId: owner.id } });
+    const shop = await prisma.shop.findFirst({ where: { sellerId: owner.id } });
+    // The three records must agree with the one decision that won.
+    if (verification.status === 'APPROVED') {
+      expect(profile.status).toBe('APPROVED');
+      expect(shop.status).toBe('ACTIVE');
+    } else {
+      expect(profile.status).not.toBe('APPROVED');
+      expect(shop.status).not.toBe('ACTIVE');
+    }
+  });
 });
