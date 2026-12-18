@@ -362,6 +362,7 @@ export class SellerService {
 
       const settingsData = {
         methods: dto.methods,
+        ...(dto.cashOnDeliveryEnabled !== undefined ? { cashOnDeliveryEnabled: dto.cashOnDeliveryEnabled } : {}),
         defaultFreeDeliveryThreshold: dto.defaultFreeDeliveryThreshold ?? null,
         estimatedMinMinutes: dto.estimatedMinMinutes ?? null,
         estimatedMaxMinutes: dto.estimatedMaxMinutes ?? null,
