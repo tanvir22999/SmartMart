@@ -394,6 +394,43 @@ export class ListingsService {
     return this.view(userId, listingId);
   }
 
+  async updateMediaAltText(userId: string, listingId: string, mediaId: string, altTextInput: string, ipAddress?: string) {
+    const altText = altTextInput.trim();
+    if (altText.length < 3 || altText.length > 200) {
+      throw new BadRequestException('Alternative text must be between 3 and 200 characters.');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT l."id"
+        FROM "Listing" l
+        JOIN "Shop" s ON s."id" = l."shopId"
+        WHERE l."id" = ${listingId}::uuid
+          AND l."deletedAt" IS NULL
+          AND s."sellerId" = ${userId}::uuid
+        FOR UPDATE OF l
+      `;
+      if (locked.length !== 1) throw new NotFoundException('Listing not found.');
+      const current = await tx.listingMedia.findFirst({
+        where: { id: mediaId, listingId, type: 'IMAGE' },
+        select: { id: true, altText: true },
+      });
+      if (!current) throw new NotFoundException('Listing image not found.');
+      await tx.listingMedia.update({ where: { id: mediaId }, data: { altText } });
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'LISTING_MEDIA_UPDATE',
+          entityType: 'ListingMedia',
+          entityId: mediaId,
+          ipAddress,
+          before: { altText: current.altText },
+          after: { altText },
+        },
+      });
+    });
+    return this.view(userId, listingId);
+  }
+
   async removeMedia(userId: string, listingId: string, mediaId: string, ipAddress?: string) {
     await this.prisma.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<Array<{ id: string }>>`
