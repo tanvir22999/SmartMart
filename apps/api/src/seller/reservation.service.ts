@@ -48,54 +48,10 @@ export class InventoryReservationService implements OnModuleInit, OnModuleDestro
     if (prior) return this.assertReplay(prior, inventoryId, quantity);
 
     try {
-      return await this.prisma.$transaction(async (tx) => {
-        const duplicate = await tx.inventoryReservation.findUnique({
-          where: { customerId_reference: { customerId, reference } },
-        });
-        if (duplicate) return this.assertReplay(duplicate, inventoryId, quantity);
+      return await this.prisma.$transaction((tx) =>
+        this.reserveInTransaction(tx, customerId, inventoryId, quantity, reference),
+      );
 
-        const rows = await tx.$queryRawUnsafe<LockedInventory[]>(
-          'SELECT i."id", i."onHand", i."reserved" FROM "Inventory" i JOIN "Listing" l ON l."id" = i."listingId" JOIN "Shop" s ON s."id" = l."shopId" JOIN "ShopBranch" b ON b."id" = i."branchId" WHERE i."id" = $1::uuid AND l."status" = $2::"ListingStatus" AND l."deletedAt" IS NULL AND s."status" = $3::"ShopStatus" AND b."status" = $4::"ShopStatus" FOR UPDATE OF i',
-          inventoryId, 'ACTIVE', 'ACTIVE', 'ACTIVE',
-        );
-        const inventory = rows[0];
-        if (!inventory) throw new NotFoundException('Active inventory not found.');
-        // Recheck after the inventory lock so concurrent retries of one reference replay
-        // even when the first request consumed the remaining available stock.
-        const lockedDuplicate = await tx.inventoryReservation.findUnique({
-          where: { customerId_reference: { customerId, reference } },
-        });
-        if (lockedDuplicate) return this.assertReplay(lockedDuplicate, inventoryId, quantity);
-        const available = inventory.onHand.minus(inventory.reserved);
-        if (available.lessThan(quantity)) {
-          throw new ConflictException({
-            code: 'STOCK_INSUFFICIENT',
-            message: 'Insufficient available stock.',
-            available: available.toNumber(),
-            requested: quantity.toNumber(),
-          });
-        }
-
-        const now = new Date();
-        const expiresAt = new Date(now.getTime() + RESERVATION_MINUTES * 60_000);
-        const reservation = await tx.inventoryReservation.create({
-          data: { inventoryId, customerId, reference, quantity, expiresAt },
-        });
-        await tx.inventory.update({
-          where: { id: inventoryId },
-          data: { reserved: { increment: quantity } },
-        });
-        await tx.stockMovement.create({
-          data: {
-            inventoryId, type: 'RESERVE', onHandDelta: 0, reservedDelta: quantity,
-            onHandAfter: inventory.onHand, source: 'ORDER',
-            reason: 'Order stock reservation',
-            opKey: reservationOpKey(customerId, reference, 'reserve'),
-            actorId: customerId,
-          },
-        });
-        return { reservation, replayed: false, availableAfter: available.minus(quantity).toNumber() };
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     } catch (error) {
       const known = error as { code?: string };
       if (known.code === 'P2002') {
@@ -106,6 +62,66 @@ export class InventoryReservationService implements OnModuleInit, OnModuleDestro
       }
       throw error;
     }
+  }
+
+  /** Reserve stock using the caller's transaction so order rows, stock and ledger commit together. */
+  async reserveInTransaction(
+    tx: Prisma.TransactionClient,
+    customerId: string,
+    inventoryId: string,
+    quantityValue: Prisma.Decimal | string | number,
+    reference: string,
+    options: { orderItemId?: string; expiresAt?: Date } = {},
+  ) {
+    const quantity = new Prisma.Decimal(quantityValue);
+    const duplicate = await tx.inventoryReservation.findUnique({
+      where: { customerId_reference: { customerId, reference } },
+    });
+    if (duplicate) return this.assertReplay(duplicate, inventoryId, quantity);
+
+    const rows = await tx.$queryRawUnsafe<LockedInventory[]>(
+      'SELECT i."id", i."onHand", i."reserved" FROM "Inventory" i JOIN "Listing" l ON l."id" = i."listingId" JOIN "Shop" s ON s."id" = l."shopId" JOIN "ShopBranch" b ON b."id" = i."branchId" WHERE i."id" = $1::uuid AND l."status" = $2::"ListingStatus" AND l."deletedAt" IS NULL AND s."status" = $3::"ShopStatus" AND b."status" = $4::"ShopStatus" FOR UPDATE OF i',
+      inventoryId, 'ACTIVE', 'ACTIVE', 'ACTIVE',
+    );
+    const inventory = rows[0];
+    if (!inventory) throw new NotFoundException('Active inventory not found.');
+    const lockedDuplicate = await tx.inventoryReservation.findUnique({
+      where: { customerId_reference: { customerId, reference } },
+    });
+    if (lockedDuplicate) return this.assertReplay(lockedDuplicate, inventoryId, quantity);
+
+    const available = inventory.onHand.minus(inventory.reserved);
+    if (available.lessThan(quantity)) {
+      throw new ConflictException({
+        code: 'STOCK_INSUFFICIENT',
+        message: 'Insufficient available stock.',
+        available: available.toNumber(),
+        requested: quantity.toNumber(),
+      });
+    }
+
+    const now = new Date();
+    const expiresAt = options.expiresAt ?? new Date(now.getTime() + RESERVATION_MINUTES * 60_000);
+    const reservation = await tx.inventoryReservation.create({
+      data: {
+        inventoryId, customerId, reference, quantity, expiresAt,
+        ...(options.orderItemId ? { orderItemId: options.orderItemId } : {}),
+      },
+    });
+    await tx.inventory.update({
+      where: { id: inventoryId },
+      data: { reserved: { increment: quantity } },
+    });
+    await tx.stockMovement.create({
+      data: {
+        inventoryId, type: 'RESERVE', onHandDelta: 0, reservedDelta: quantity,
+        onHandAfter: inventory.onHand, source: 'ORDER',
+        reason: 'Order stock reservation',
+        opKey: reservationOpKey(customerId, reference, 'reserve'),
+        actorId: customerId,
+      },
+    });
+    return { reservation, replayed: false, availableAfter: available.minus(quantity).toNumber() };
   }
 
   async release(customerId: string, reservationId: string) {
