@@ -525,7 +525,7 @@ describe.skipIf(!testDatabase)('Seller inventory and stock history (e2e)', () =>
       quantityDelta: 20, reason: 'Sales history fixture', operationId: randomUUID(),
     }).expect(201);
     const inventory = await prisma.inventory.findFirst({ where: { listingId: item.id } });
-    const first = await http().post('/api/v1/seller/inventory/offline-sales')
+    await http().post('/api/v1/seller/inventory/offline-sales')
       .set('Authorization', s.auth)
       .send({ branchId: s.branchId, reference: randomUUID(), items: [{ inventoryId: inventory.id, quantity: 2, unitPrice: 100 }] })
       .expect(201);
