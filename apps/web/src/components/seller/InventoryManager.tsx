@@ -7,6 +7,8 @@ import {
   getSellerStockMovements,
   exportSellerStockMovements,
   listSellerInventory,
+  listSellerOfflineSales,
+  voidSellerOfflineSale,
   recordOfflineSale,
   writeOffSellerStock,
   updateSellerLowStockThreshold,
@@ -14,6 +16,7 @@ import {
   type StockAdjustmentKind,
   type StockMovement,
   type StockMovementType,
+  type SellerOfflineSale,
 } from '../../lib/inventory';
 import { CatalogueShell, StatePanel, useTr } from '../catalogue/CatalogueShell';
 import { useLocale } from '../i18n/LocaleProvider';
@@ -37,6 +40,10 @@ function InventoryContent() {
   const tr = useTr();
   const { locale } = useLocale();
   const [items, setItems] = useState<SellerInventoryItem[] | null>(null);
+  const [sales, setSales] = useState<SellerOfflineSale[]>([]);
+  const [voidingSaleId, setVoidingSaleId] = useState<string | null>(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [currentTime, setCurrentTime] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -58,8 +65,9 @@ function InventoryContent() {
 
   const load = useCallback(async () => {
     try {
-      const response = await listSellerInventory();
+      const [response, recentSales] = await Promise.all([listSellerInventory(), listSellerOfflineSales()]);
       setItems(response.items);
+      setSales(recentSales);
       setError(null);
     } catch (e) {
       setError(messageFor(e));
@@ -68,18 +76,11 @@ function InventoryContent() {
   }, []);
 
   useEffect(() => {
-    let active = true;
-    listSellerInventory().then((response) => {
-      if (!active) return;
-      setItems(response.items);
-      setError(null);
-    }).catch((e: unknown) => {
-      if (!active) return;
-      setError(messageFor(e));
-      setItems([]);
+    void Promise.resolve().then(() => {
+      setCurrentTime(Date.now());
+      return load();
     });
-    return () => { active = false; };
-  }, []);
+  }, [load]);
 
   const selectedItem = useMemo(
     () => items?.find((item) => item.id === selected) ?? null,
@@ -186,6 +187,30 @@ function InventoryContent() {
     }
   };
 
+
+  const runVoidSale = async (event: React.FormEvent, saleId: string) => {
+    event.preventDefault();
+    if (!voidReason.trim()) {
+      setNotice(tr('A reason is required to void a sale.', 'বিক্রয় বাতিলের কারণ লিখুন।'));
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await voidSellerOfflineSale(saleId, voidReason.trim());
+      setNotice(result.replayed
+        ? tr('This sale was already voided.', 'এই বিক্রয়টি আগেই বাতিল করা হয়েছে।')
+        : tr('Sale voided and stock restored.', 'বিক্রয় বাতিল হয়েছে এবং স্টক ফেরত যোগ হয়েছে।'));
+      setVoidingSaleId(null);
+      setVoidReason('');
+      await load();
+    } catch (e) {
+      setNotice(messageFor(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const showHistory = async (item: SellerInventoryItem) => {
     setHistoryFor(item.id);
     setHistory(null);
@@ -269,6 +294,55 @@ function InventoryContent() {
       </div>
 
       {alerts.length > 0 && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{tr('Low-stock alerts', 'কম স্টকের সতর্কতা')}: {alerts.map((item) => item.listing.title).join(', ')}</div>}
+
+
+      <section className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-bold text-[#102b52]">{tr('Recent in-store sales', 'সাম্প্রতিক দোকানের বিক্রয়')}</h2>
+            <p className="text-xs text-slate-500">{tr('Latest 50 offline sales. Voided entries remain visible.', 'সর্বশেষ ৫০টি দোকানের বিক্রয়। বাতিল হওয়া বিক্রয়ও এখানে থাকবে।')}</p>
+          </div>
+          <span className="text-xs text-slate-500">{number(sales.length)} {tr('records', 'টি রেকর্ড')}</span>
+        </div>
+        {sales.length === 0 ? <p className="py-4 text-sm text-slate-500">{tr('No offline sales recorded yet.', 'এখনো কোনো দোকানের বিক্রয় রেকর্ড হয়নি।')}</p> : (
+          <div className="mt-3 space-y-3">
+            {sales.map((sale) => (
+              <article key={sale.id} className="rounded-xl border border-slate-100 p-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <strong className="text-sm text-[#102b52]">{sale.lines.map((line) => line.productName).join(', ')}</strong>
+                      <span className={sale.status === 'VOIDED' ? 'rounded-full bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-700' : 'rounded-full bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700'}>
+                        {sale.status === 'VOIDED' ? tr('Voided', 'বাতিল') : tr('Completed', 'সম্পন্ন')}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">{sale.branch.name} · {new Date(sale.soldAt).toLocaleString(locale === 'bn' ? 'bn-BD' : 'en-BD')}</p>
+                    <p className="mt-1 text-xs text-slate-600">{sale.lines.map((line) => `${line.productName} × ${number(Number(line.quantity))} · ৳${number(Number(line.unitPrice))}`).join('  |  ')}</p>
+                    {sale.voidReason && <p className="mt-1 text-xs text-rose-700">{tr('Void reason:', 'বাতিলের কারণ:')} {sale.voidReason}</p>}
+                  </div>
+                  <strong className="text-lg text-[#102b52]">৳{number(Number(sale.totalAmount))}</strong>
+                </div>
+                {sale.status === 'COMPLETED' && (
+                  <div className="mt-3">
+                    {voidingSaleId === sale.id ? (
+                      <form onSubmit={(event) => void runVoidSale(event, sale.id)} className="flex flex-wrap gap-2">
+                        <input aria-label={tr('Reason for voiding sale', 'বিক্রয় বাতিলের কারণ')} required maxLength={500} value={voidReason} onChange={(event) => setVoidReason(event.target.value)} className={input} placeholder={tr('Explain why this sale is incorrect', 'কেন বিক্রয়টি ভুল হয়েছে লিখুন')} />
+                        <button disabled={busy} className={`${button} bg-rose-700 text-white`}>{tr('Confirm void', 'বাতিল নিশ্চিত করুন')}</button>
+                        <button type="button" disabled={busy} onClick={() => { setVoidingSaleId(null); setVoidReason(''); }} className={`${button} border border-slate-200`}>{tr('Cancel', 'ফিরে যান')}</button>
+                      </form>
+                    ) : (
+                      <button type="button" disabled={busy || currentTime > 0 && currentTime - new Date(sale.soldAt).getTime() > 7 * 24 * 60 * 60 * 1000} onClick={() => { setVoidingSaleId(sale.id); setVoidReason(''); }} className={`${button} border border-rose-200 text-rose-700`}>
+                        {tr('Void sale', 'বিক্রয় বাতিল')}
+                      </button>
+                    )}
+                    {currentTime > 0 && currentTime - new Date(sale.soldAt).getTime() > 7 * 24 * 60 * 60 * 1000 && <p className="mt-1 text-xs text-slate-500">{tr('Older than 7 days: use a documented stock adjustment.', '৭ দিনের বেশি পুরোনো: কারণসহ স্টক সংশোধন করুন।')}</p>}
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
 
       {items.length === 0 ? (
         <StatePanel kind="empty">

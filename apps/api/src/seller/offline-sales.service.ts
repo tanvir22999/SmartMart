@@ -193,6 +193,109 @@ export class OfflineSalesService {
     }
   }
 
+
+
+  async list(sellerId: string) {
+    return this.prisma.offlineSale.findMany({
+      where: { sellerId },
+      orderBy: [{ soldAt: 'desc' }, { id: 'desc' }],
+      take: 50,
+      include: {
+        branch: { select: { name: true } },
+        lines: { select: { id: true, productName: true, sku: true, quantity: true, unitPrice: true, lineTotal: true } },
+      },
+    });
+  }
+
+  async voidSale(sellerId: string, saleId: string, reason: string) {
+    const normalizedReason = reason.trim();
+    if (!normalizedReason) throw new BadRequestException('A void reason is required.');
+    if (normalizedReason.length > 500) throw new BadRequestException('Void reason must be 500 characters or fewer.');
+
+    return this.prisma.$transaction(async (tx) => {
+      const lockedSale = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "OfflineSale"
+        WHERE "id" = ${saleId}::uuid AND "sellerId" = ${sellerId}::uuid
+        FOR UPDATE
+      `;
+      if (!lockedSale.length) throw new NotFoundException('Offline sale not found.');
+      const sale = await tx.offlineSale.findUniqueOrThrow({
+        where: { id: saleId },
+        include: { lines: true },
+      });
+
+      if (sale.status === 'VOIDED') {
+        if (sale.voidReason !== normalizedReason) {
+          throw new ConflictException('This sale was already voided with a different reason.');
+        }
+        return { sale, replayed: true };
+      }
+
+      const ageMs = Date.now() - sale.soldAt.getTime();
+      if (ageMs > 7 * 24 * 60 * 60 * 1000) {
+        throw new BadRequestException({
+          code: 'SALE_TOO_OLD_TO_VOID',
+          message: 'Sales older than 7 days must be corrected through a documented stock adjustment.',
+        });
+      }
+
+      const grouped = new Map<string, Prisma.Decimal>();
+      for (const line of sale.lines) {
+        grouped.set(line.inventoryId, (grouped.get(line.inventoryId) ?? new Prisma.Decimal(0)).plus(line.quantity));
+      }
+      const inventoryIds = [...grouped.keys()].sort();
+      for (const inventoryId of inventoryIds) {
+        await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "Inventory" WHERE "id" = ${inventoryId}::uuid FOR UPDATE
+        `;
+      }
+
+      const inventories = await tx.inventory.findMany({
+        where: { id: { in: inventoryIds }, listing: { shop: { sellerId } } },
+        select: { id: true, onHand: true, reserved: true, lowStockThreshold: true },
+      });
+      if (inventories.length !== inventoryIds.length) {
+        throw new ConflictException('A sale inventory record is no longer available; stock was not changed.');
+      }
+
+      for (const inventory of inventories) {
+        const quantity = grouped.get(inventory.id)!;
+        const nextOnHand = new Prisma.Decimal(inventory.onHand).plus(quantity);
+        const available = nextOnHand.minus(inventory.reserved);
+        await tx.inventory.update({
+          where: { id: inventory.id },
+          data: {
+            onHand: nextOnHand,
+            lowStockAlertActive: available.lessThanOrEqualTo(inventory.lowStockThreshold),
+          },
+        });
+        const digest = createHash('sha256')
+          .update(sellerId + ':' + sale.id + ':' + inventory.id)
+          .digest('hex');
+        await tx.stockMovement.create({
+          data: {
+            inventoryId: inventory.id,
+            type: 'RETURN',
+            onHandDelta: quantity,
+            reservedDelta: 0,
+            onHandAfter: nextOnHand,
+            reason: 'Voided offline sale ' + sale.id,
+            source: 'OFFLINE',
+            opKey: 'offline-void:' + digest,
+            actorId: sellerId,
+          },
+        });
+      }
+
+      const updated = await tx.offlineSale.update({
+        where: { id: sale.id },
+        data: { status: 'VOIDED', voidedAt: new Date(), voidReason: normalizedReason },
+        include: { lines: true },
+      });
+      return { sale: updated, replayed: false };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+  }
+
   private normalize(dto: CreateOfflineSaleDto) {
     if (new Set(dto.items.map((item) => item.inventoryId)).size !== dto.items.length) {
       throw new BadRequestException('Each inventory item may appear only once in a sale.');

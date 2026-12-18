@@ -57,6 +57,27 @@ export interface OfflineSaleResult {
   items: Array<{ inventoryId: string; onHandAfter: number; reserved: number; availableAfter: number }>;
 }
 
+
+export interface SellerOfflineSale {
+  id: string;
+  status: 'COMPLETED' | 'VOIDED';
+  totalAmount: string | number;
+  soldAt: string;
+  voidedAt: string | null;
+  voidReason: string | null;
+  branch: { name: string };
+  lines: Array<{ id: string; productName: string; sku: string; quantity: string | number; unitPrice: string | number; lineTotal: string | number }>;
+}
+
+export const listSellerOfflineSales = () =>
+  apiRequest<SellerOfflineSale[]>('/seller/inventory/offline-sales');
+
+export const voidSellerOfflineSale = (saleId: string, reason: string) =>
+  apiRequest<{ sale: SellerOfflineSale; replayed: boolean }>(
+    '/seller/inventory/offline-sales/' + encodeURIComponent(saleId) + '/void',
+    { method: 'PATCH', body: { reason } },
+  );
+
 export const recordOfflineSale = (input: OfflineSaleInput) =>
   apiRequest<OfflineSaleResult>('/seller/inventory/offline-sales', {
     method: 'POST',
