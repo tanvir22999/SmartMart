@@ -246,6 +246,27 @@ describe.skipIf(!testDatabase)('Multi-shop checkout integrity (PostgreSQL e2e)',
     expect((await prisma.customerOrder.findUnique({ where: { id: placed.body.order.id } })).status).toBe('CANCELLED');
   });
 
+  it('records COD only after delivery and reports collected versus pending amounts', async () => {
+    const buyer = await customer();
+    const stockOwner = await shopWithInventory();
+    await addToCart(buyer.id, stockOwner.inventory.id);
+    const placed = await quoteAndPlace(buyer.id, [stockOwner.shop.id]);
+    const sellerOrder = await prisma.sellerOrder.findFirst({ where: { orderId: placed.order.id } });
+    await expect(orders.collectCod(randomUUID(), sellerOrder.id)).rejects.toMatchObject({ status: 404 });
+    await expect(orders.collectCod(stockOwner.seller.id, sellerOrder.id)).rejects.toMatchObject({ status: 409 });
+    await prisma.sellerOrder.update({ where: { id: sellerOrder.id }, data: { status: 'DELIVERED' } });
+    const collected = await orders.collectCod(stockOwner.seller.id, sellerOrder.id);
+    expect(collected).toMatchObject({ paymentStatus: 'PAID', replayed: false, parentPaid: true });
+    const replay = await orders.collectCod(stockOwner.seller.id, sellerOrder.id);
+    expect(replay).toMatchObject({ paymentStatus: 'PAID', replayed: true });
+    const parent = await prisma.customerOrder.findUnique({ where: { id: placed.order.id } });
+    expect(parent.paymentStatus).toBe('PAID');
+    expect(await orders.getCodSummary(stockOwner.seller.id)).toEqual({
+      collected: { orderCount: 1, amount: '100.00' },
+      pending: { orderCount: 0, amount: '0.00' },
+    });
+  });
+
   it('expires a pending COD reservation, releases stock and cancels its order', async () => {
     const buyer = await customer();
     const stockOwner = await shopWithInventory();
