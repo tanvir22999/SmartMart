@@ -30,6 +30,6 @@ export class CreateOrderDto {
   /** Required on the second request after the customer accepts the server quote. */
   @IsOptional()
   @IsString()
-  @Matches(/^\\d{1,12}(?:\\.\\d{1,2})?$/u)
+  @Matches(/^\d{1,12}(?:\.\d{1,2})?$/u)
   confirmGrandTotal?: string;
 }
