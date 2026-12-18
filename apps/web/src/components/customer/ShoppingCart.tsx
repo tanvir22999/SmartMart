@@ -15,7 +15,7 @@ import { formatPrice } from '../catalogue/CatalogueShell';
 export function ShoppingCart() {
   const { locale } = useLocale();
   const bn = locale === 'bn';
-  const t = (bangla: string, english: string) => bn ? bangla : english;
+  const t = useCallback((bangla: string, english: string) => bn ? bangla : english, [bn]);
   const [cart, setCart] = useState<CartView | null>(null);
   const [guestItems, setGuestItems] = useState<GuestCartItem[]>([]);
   const [signedIn, setSignedIn] = useState(false);
@@ -107,7 +107,7 @@ export function ShoppingCart() {
   };
 
   return (
-    <main id="page-content" className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 sm:px-6">
+    <section className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 sm:px-6">
       <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-4">
         <div>
           <h1 className="text-2xl font-bold">{t('আপনার শপিং কার্ট', 'Your shopping cart')}</h1>
@@ -218,7 +218,7 @@ export function ShoppingCart() {
           </aside>
         </div>
       )}
-    </main>
+    </section>
   );
 }
 
@@ -233,7 +233,7 @@ function GuestItems({ items, locale, onRemove }: {
       {items.map(item => (
         <li key={item.listingId + item.branchId} className="flex items-center justify-between gap-3 p-4">
           <div className="min-w-0">
-            <p className="font-semibold">{bn ? item.productName : item.productName}</p>
+            <p className="font-semibold">{bn ? item.productNameBn || item.productName : item.productName}</p>
             <p className="text-xs text-muted">{item.shopName} · {item.quantity} × {formatPrice(item.unitPrice, locale)}</p>
             <p className="text-sm font-semibold">{formatPrice(item.unitPrice * item.quantity, locale)}</p>
           </div>

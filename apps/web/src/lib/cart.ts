@@ -7,6 +7,7 @@ export interface GuestCartItem {
   branchId: string;
   productId: string;
   productName: string;
+  productNameBn: string | null;
   shopName: string;
   title: string;
   unitPrice: number;
@@ -18,6 +19,7 @@ export interface AddCartOffer {
   branchId: string;
   productId: string;
   productName: string;
+  productNameBn: string | null;
   shopName: string;
   title: string;
   unitPrice: number;

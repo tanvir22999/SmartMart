@@ -147,6 +147,7 @@ function ProductContent({ id }: { id: string }) {
                         branchId: o.branch.id,
                         productId: o.productId,
                         productName: o.productName.nameEn,
+                        productNameBn: o.productName.nameBn,
                         shopName: o.shop.name,
                         title: o.title,
                         unitPrice: o.price,
@@ -154,8 +155,8 @@ function ProductContent({ id }: { id: string }) {
                       setCartFeedback((current) => ({
                         ...current,
                         [o.listingId]: result.guest
-                          ? tr('অতিথি কার্টে যোগ হয়েছে', 'Added to guest cart')
-                          : tr('কার্টে যোগ হয়েছে', 'Added to cart'),
+                          ? tr('Added to guest cart', 'অতিথি কার্টে যোগ হয়েছে')
+                          : tr('Added to cart', 'কার্টে যোগ হয়েছে'),
                       }));
                     } catch (err) {
                       setCartFeedback((current) => ({
@@ -168,7 +169,7 @@ function ProductContent({ id }: { id: string }) {
                   }}
                   className="mt-2 min-h-10 rounded-lg bg-brand-action px-3 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {addingListingId === o.listingId ? tr('যোগ হচ্ছে…', 'Adding…') : tr('কার্টে যোগ করুন', 'Add to cart')}
+                  {addingListingId === o.listingId ? tr('Adding…', 'যোগ হচ্ছে…') : tr('Add to cart', 'কার্টে যোগ করুন')}
                 </button>
                 {cartFeedback[o.listingId] && <p role="status" className="mt-1 text-xs text-muted">{cartFeedback[o.listingId]}</p>}
               </div>

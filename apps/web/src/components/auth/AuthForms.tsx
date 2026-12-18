@@ -264,7 +264,7 @@ export function LoginForm({ locale, messages, onSuccess }: AuthFormsProps) {
     setLoading(true);
     try {
       await authApi.login({ identifier, password });
-      await mergeGuestCartToAccount();
+      try { await mergeGuestCartToAccount(); } catch { /* Login remains successful if device storage is unavailable. */ }
       onSuccess?.('login');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : messages.common.required);

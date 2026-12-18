@@ -112,9 +112,10 @@ export class CartService {
       const unavailable = !visible || available.lte(0);
       const requiresAcknowledgement = priceChanged || stockChanged;
       const eligibleForCheckout = !unavailable && !quantityExceedsStock && !requiresAcknowledgement;
-      const lineSubtotal = price === null || unavailable
+      const lineSubtotalDecimal = price === null || unavailable
         ? null
-        : roundMoney(price.mul(item.quantity));
+        : price.mul(item.quantity).toDecimalPlaces(2);
+      const lineSubtotal = lineSubtotalDecimal === null ? null : roundMoney(lineSubtotalDecimal);
       const image = listing.media[0] ?? null;
       const view = {
         id: item.id,
@@ -159,7 +160,7 @@ export class CartService {
       }
       group.items.push(view);
       group.deliveryAvailable = group.deliveryAvailable && branch.deliveryAvailable;
-      if (lineSubtotal !== null) group.subtotalDecimal = group.subtotalDecimal.plus(lineSubtotal);
+      if (lineSubtotalDecimal !== null) group.subtotalDecimal = group.subtotalDecimal.plus(lineSubtotalDecimal);
       itemCount += 1;
     }
 
@@ -172,11 +173,11 @@ export class CartService {
       deliveryCharge: null as number | null,
       total: null as number | null,
     }));
-    const subtotal = presented.reduce((sum, group) => sum + group.subtotal, 0);
+    const subtotalDecimal = [...groups.values()].reduce((sum, group) => sum.plus(group.subtotalDecimal), new Prisma.Decimal(0));
     return {
       groups: presented,
       itemCount,
-      subtotal: Number(new Prisma.Decimal(subtotal).toDecimalPlaces(2).toFixed(2)),
+      subtotal: roundMoney(subtotalDecimal),
       deliveryCharge: null as number | null,
       total: null as number | null,
     };

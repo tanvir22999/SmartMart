@@ -24,6 +24,7 @@ function inventory(over: Record<string, unknown> = {}) {
       status: 'ACTIVE',
       deletedAt: null,
       title: 'Miniket Rice',
+      media: [],
       regularPrice: new Prisma.Decimal('100.00'),
       salePrice: new Prisma.Decimal('90.00'),
       saleStarts: null,
