@@ -161,6 +161,20 @@ describe.skipIf(!testDatabase)('Password recovery and sessions (FR-CUS-003, e2e)
     await login(u.email);
   });
 
+  it('counts concurrent wrong guesses atomically so the limit cannot be bypassed', async () => {
+    const u = await makeUser('parallel-guesses');
+    await forgot(u.email).expect(200);
+    const code = lastCode(u.email);
+    const wrong = code === '000000' ? '111111' : '000000';
+    const results = await Promise.all(Array.from({ length: 12 }, () => reset(u.email, wrong)));
+    expect(results.every((r) => r.status === 400)).toBe(true);
+    const row = await prisma.verificationCode.findFirstOrThrow({ where: { userId: u.id, purpose: 'PASSWORD_RESET' } });
+    expect(row.attempts).toBe(5);
+    expect(row.consumedAt).not.toBeNull();
+    await reset(u.email, code).expect(400);
+    await login(u.email); // password unchanged
+  });
+
   it('lets only one of several simultaneous resets with the same code succeed', async () => {
     const u = await makeUser('race');
     await forgot(u.email).expect(200);
