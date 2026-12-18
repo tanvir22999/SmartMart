@@ -14,6 +14,7 @@ import { EmailOtpService } from '../auth/email-otp.service.js';
 import { normalizePhone } from '../common/phone.js';
 import { UpdateCustomerProfileDto } from './dto/update-customer-profile.dto.js';
 import { RequestContactChangeDto } from './dto/request-contact-change.dto.js';
+import { CreateCustomerAddressDto, UpdateCustomerAddressDto } from './dto/customer-address.dto.js';
 
 const AVATAR_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
