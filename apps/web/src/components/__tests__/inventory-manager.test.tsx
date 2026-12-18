@@ -184,6 +184,6 @@ describe('seller inventory workspace', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
       String(url).includes('/seller/inventory/offline-sales?') && String(url).includes('product=Rice'),
     )).toBe(true));
-    expect(screen.getByText('৩')).toBeTruthy();
+    expect(screen.getByText(/৩ টি রেকর্ড/)).toBeTruthy();
   });
 });
