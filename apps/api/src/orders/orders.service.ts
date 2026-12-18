@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
+import { DeliveryMethod } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateOrderDto } from './dto/create-order.dto.js';
 
@@ -96,7 +97,7 @@ export class OrdersService {
         FOR UPDATE OF i, l
       `;
       const stockById = new Map(locked.map((row) => [row.id, row]));
-      const branchGroups = new Map<string, { items: CartRow[]; subtotal: Prisma.Decimal; fee: Prisma.Decimal; method: any; zone: any; min: number | null; max: number | null }>();
+      const branchGroups = new Map<string, { items: CartRow[]; subtotal: Prisma.Decimal; fee: Prisma.Decimal; method: DeliveryMethod; zone: any; min: number | null; max: number | null }>();
       let orderSubtotal = new Prisma.Decimal(0);
       let deliveryTotal = new Prisma.Decimal(0);
 
@@ -112,6 +113,7 @@ export class OrdersService {
         }
         const branchId = inventory.branchId;
         const method = choices.get(branchId);
+        if (!method) throw new BadRequestException('Choose a delivery method for every branch.');
         const settings = inventory.branch.deliverySettings;
         if (!settings || !settings.methods.includes(method)) {
           throw new ConflictException('The selected delivery method is not enabled for one of the branches.');
