@@ -67,7 +67,7 @@ function InventoryContent() {
     try {
       const [response, recentSales] = await Promise.all([listSellerInventory(), listSellerOfflineSales()]);
       setItems(response.items);
-      setSales(recentSales);
+      setSales(recentSales.items);
       setError(null);
     } catch (e) {
       setError(messageFor(e));
