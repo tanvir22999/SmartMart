@@ -1,13 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ApiError, apiRequest } from '../../lib/api-client';
 import type { CartView } from '../../lib/cart';
-import { useLocale } from './i18n/LocaleProvider';
+import { useLocale } from '../i18n/LocaleProvider';
 
 type DeliveryMethod = 'HOME_DELIVERY' | 'PICKUP' | 'LOCAL_DELIVERY' | 'COURIER';
-type Address = { id: string; label: string | null; recipient: string; phone: string; district: string; area: string; line: string };
+type Address = { id: string; label: string | null; recipient: string; phone: string; district: string; area: string; line: string; isDefault: boolean };
 type OrderResult = { order: { id: string; grandTotal: string | number }; replayed: boolean };
 const methodLabels: Record<DeliveryMethod, [string, string]> = {
   HOME_DELIVERY: ['হোম ডেলিভারি', 'Home delivery'],
@@ -20,7 +20,7 @@ export function CheckoutPage() {
   const router = useRouter();
   const { locale } = useLocale();
   const bn = locale === 'bn';
-  const t = (bangla: string, english: string) => bn ? bangla : english;
+  const t = useCallback((bangla: string, english: string) => bn ? bangla : english, [bn]);
   const [cart, setCart] = useState<CartView | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [addressId, setAddressId] = useState('');
@@ -61,7 +61,7 @@ export function CheckoutPage() {
         return [item.branch.id, selected];
       })));
       setMethods(defaults);
-      setAddressId(nextAddresses.items.find((address) => (address as Address & { isDefault?: boolean }).isDefault)?.id ?? nextAddresses.items[0]?.id ?? '');
+      setAddressId(nextAddresses.items.find((address) => address.isDefault)?.id ?? nextAddresses.items[0]?.id ?? '');
     }).catch((err) => {
       if (active) setError(err instanceof ApiError ? err.message : t('চেকআউট লোড করা যায়নি।', 'Could not load checkout.'));
     }).finally(() => { if (active) setLoading(false); });
