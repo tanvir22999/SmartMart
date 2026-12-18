@@ -91,6 +91,7 @@ function InventoryContent() {
       setNotice(messageFor(e));
       setSales([]);
       setSalesTotal(0);
+      setSalesTotals({ recordCount: 0, completedCount: 0, voidedCount: 0, completedAmount: 0, voidedAmount: 0 });
     }
   }, []);
 
