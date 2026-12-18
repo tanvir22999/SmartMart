@@ -78,12 +78,13 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
         status: { in: ['PENDING', 'UPLOADING', 'UPLOADED'] },
         expiresAt: { lte: now },
         document: null,
+        avatarFor: null,
       },
       data: { status: 'EXPIRED' },
     });
 
     const expired = await this.prisma.storedFile.findMany({
-      where: { status: 'EXPIRED', document: null },
+      where: { status: 'EXPIRED', document: null, avatarFor: null },
       select: { id: true, objectKey: true },
     });
     const removedIds: string[] = [];
@@ -104,6 +105,7 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
           id: { in: removedIds },
           status: 'EXPIRED',
           document: null,
+          avatarFor: null,
         },
       });
     }
