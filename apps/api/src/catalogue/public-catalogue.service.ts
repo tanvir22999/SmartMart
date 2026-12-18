@@ -421,11 +421,11 @@ export class PublicCatalogueService {
         productName: listing.variant.product,
         variant: { key: listing.variant.variantKey, attributes: listing.variant.attributes },
         shop: listing.shop,
-        branch: nearest && {
+        branch: nearest ? {
           id: nearest.id, name: nearest.name, area: nearest.area, district: nearest.district,
           addressLine: nearest.addressLine,
           distanceKm: nearest.distanceKm === null ? null : Math.round(nearest.distanceKm * 10) / 10,
-        },
+        } : null,
         condition: listing.condition,
         price,
         regularPrice: regular,
