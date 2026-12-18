@@ -34,6 +34,7 @@ export function SiteHeader({
         { href: '/admin/dashboard', label: messages.common.navAdminDashboard },
         { href: '/admin/dashboard', label: messages.common.navAdminDashboard },
         { href: '/admin/users', label: messages.common.navAdminUsers },
+        { href: '/admin/audit-logs', label: messages.common.navAdminAudit },
         { href: '/admin/catalogue', label: messages.common.navAdminCatalogue },
         { href: '/onboarding', label: messages.common.navAdminVerification },
         { href: '/', label: messages.common.navMarketplace },
