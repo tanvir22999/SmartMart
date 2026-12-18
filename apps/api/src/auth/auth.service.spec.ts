@@ -509,7 +509,7 @@ describe('AuthService login security and email OTP', () => {
       where: { pendingEmail: 'new@example.com' },
     }));
     expect(emailOtpService.sendOtpEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ to: 'new@example.com', otp: expect.stringMatching(/^\\d{6}$/) }),
+      expect.objectContaining({ to: 'new@example.com', otp: expect.stringMatching(/^[0-9]{6}$/) }),
     );
     expect(result.deliveryStatus).toBe('SENT');
   });
