@@ -164,7 +164,7 @@ function SearchContent() {
             <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{tr('Find the right product, nearby.', 'কাছের দোকানে পছন্দের পণ্য খুঁজুন।')}</h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{tr('Compare real offers from verified local shops. Search by product name, brand, model or description.', 'যাচাইকৃত স্থানীয় দোকানের আসল অফার তুলনা করুন। পণ্যের নাম, ব্র্যান্ড, মডেল বা বর্ণনা দিয়ে খুঁজুন।')}</p>
           </div>
-          <span className="rounded-full bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800">{tr('Bangla · English', 'বাংলা · English')}</span>
+          <div className="flex flex-wrap items-center gap-3"><Link href="/shops/nearby" className="rounded-full bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white">{tr('Nearby shops', 'কাছের দোকান')}</Link><span className="rounded-full bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800">{tr('Bangla · English', 'বাংলা · English')}</span></div>
         </div>
 
         <form onSubmit={submitSearch} className="mt-5 space-y-3" role="search">
