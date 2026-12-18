@@ -128,7 +128,7 @@ describe.skipIf(!testDatabase)('Administrator MFA and access gate (e2e)', () => 
 
     const detail = await http().get(`/api/v1/admin/customers/${customer.id}`)
       .set('Authorization', auth).expect(200);
-    expect(detail.body.email).toMatch(/^a\\*\\*\\*@example\\.test$/u);
+    expect(detail.body.email).toBe('a' + '*'.repeat(3) + '@example.test');
     expect(detail.body.verification.emailVerified).toBe(true);
     expect(detail.body.sessionActivity).toMatchObject({ total: 1, active: 1 });
     expect(JSON.stringify(detail.body)).not.toMatch(/passwordHash|refreshTokenHash|mfaSecret|recoveryCode/i);
