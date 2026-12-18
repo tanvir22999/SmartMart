@@ -105,7 +105,11 @@ function customerOrderView<T extends {
 @Injectable()
 export class OrdersService {
   constructor(
-    private readonly prisma: PrismaService,  async checkout(customerId: string, dto: CreateOrderDto) {
+    private readonly prisma: PrismaService,
+    private readonly reservations: InventoryReservationService,
+  ) {}
+
+  async checkout(customerId: string, dto: CreateOrderDto) {
     const confirmed = dto.confirmGrandTotal !== undefined;
     const sortedChoices = [...dto.deliveries].sort((left, right) => (left.shopId ?? left.branchId ?? '').localeCompare(right.shopId ?? right.branchId ?? ''));
     const requestHash = confirmed ? hash({
