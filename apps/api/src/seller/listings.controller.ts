@@ -8,6 +8,7 @@ import { Roles } from '../auth/decorators/roles.decorator.js';
 import { CatalogMatchDto, CreateListingDto, ListingQueryDto, ListingStatusDto, UpdateListingDto } from './dto/listing.dto.js';
 import { ListingsService } from './listings.service.js';
 import { AddListingImageDto, AddListingVideoLinkDto, ReorderListingImagesDto } from './dto/listing-media.dto.js';
+import { UpdateListingMediaDto } from './dto/update-listing-media.dto.js';
 
 type SignedInRequest = Request & { user: { id: string } };
 
@@ -57,6 +58,16 @@ export class ListingsController {
     @Body() dto: AddListingVideoLinkDto,
   ) {
     return this.listings.addVideoLink(req.user.id, id, dto, req.ip);
+  }
+
+  @Patch('listings/:id/media/:mediaId')
+  updateMediaAltText(
+    @Req() req: SignedInRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('mediaId', ParseUUIDPipe) mediaId: string,
+    @Body() dto: UpdateListingMediaDto,
+  ) {
+    return this.listings.updateMediaAltText(req.user.id, id, mediaId, dto.altText, req.ip);
   }
 
   @Delete('listings/:id/media/:mediaId')
