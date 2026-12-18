@@ -339,7 +339,7 @@ export class PublicCatalogueService {
   /** FR-CUS-012, 014: every shop selling the product, with highlights. */
   async offers(productId: string, query: OffersQueryDto) {
     const origin = this.origin(query.lat, query.lng);
-    if (query.sort === 'distance' && !origin) {
+    if ((query.sort === 'distance' || query.sort === 'balanced') && !origin) {
       throw new BadRequestException('Location is required to sort offers by distance.');
     }
     await this.product(productId);
@@ -347,7 +347,7 @@ export class PublicCatalogueService {
       where: { ...publicListing, variant: { productId, product: { status: 'ACTIVE' }, ...(query.variantId ? { id: query.variantId } : {}) } },
       include: offerInclude,
     });
-    return this.present(listings, origin, query.sort ?? 'price');
+    return this.present(listings, origin, query.sort ?? 'price', query.distanceWeightTakaPerKm ?? 10);
   }
 
   /** FR-CUS-013. Different products are allowed but flagged. */
@@ -378,7 +378,7 @@ export class PublicCatalogueService {
     return lat === undefined || lng === undefined ? null : { lat, lng };
   }
 
-  private present(listings: OfferRow[], origin: { lat: number; lng: number } | null, sort: 'price' | 'distance' | null) {
+  private present(listings: OfferRow[], origin: { lat: number; lng: number } | null, sort: 'price' | 'distance' | 'balanced' | null, distanceWeightTakaPerKm = 10) {
     const offers = listings.map((listing) => {
       const branches = listing.inventories.map((inventory) => ({
         ...inventory.branch,
@@ -421,6 +421,7 @@ export class PublicCatalogueService {
         returnPolicy: listing.returnPolicy,
         deliveryCharge: null as number | null,
         _distance: nearest?.distanceKm ?? null,
+        _rankingScore: nearest?.distanceKm == null ? null : price + nearest.distanceKm * distanceWeightTakaPerKm,
       };
     });
 
@@ -431,13 +432,15 @@ export class PublicCatalogueService {
       })),
     );
 
-    const rows = offers.map(({ _distance, ...offer }) => ({
+    const rows = offers.map(({ _distance, _rankingScore, ...offer }) => ({
       ...offer,
       total: totals.get(offer.listingId)!,
       labels: labels.get(offer.listingId)!,
+      rankingScore: _rankingScore === null ? null : Math.round(_rankingScore * 100) / 100,
     }));
     if (sort === 'price') rows.sort((a, b) => Number(b.inStock) - Number(a.inStock) || a.price - b.price);
-    if (sort === 'distance') rows.sort((a, b) => (a.branch?.distanceKm ?? Infinity) - (b.branch?.distanceKm ?? Infinity));
+    if (sort === 'distance') rows.sort((a, b) => Number(b.inStock) - Number(a.inStock) || (a.branch?.distanceKm ?? Infinity) - (b.branch?.distanceKm ?? Infinity));
+    if (sort === 'balanced') rows.sort((a, b) => Number(b.inStock) - Number(a.inStock) || (a.rankingScore ?? Infinity) - (b.rankingScore ?? Infinity));
     return { items: rows };
   }
 }
