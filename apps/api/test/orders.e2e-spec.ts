@@ -1,6 +1,8 @@
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { hash } from '@node-rs/argon2';
+import request from 'supertest';
 import { OrdersService } from '../src/orders/orders.service.js';
 import { InventoryReservationService } from '../src/seller/reservation.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
@@ -13,6 +15,8 @@ describe.skipIf(!testDatabase)('Multi-shop checkout integrity (PostgreSQL e2e)',
   let orders: OrdersService;
   let reservations: InventoryReservationService;
   let categoryId: string;
+  const password = 'Test-Password-123';
+  const http = () => request(app.getHttpServer());
 
   beforeAll(async () => {
     process.env.DATABASE_URL = testDatabase;
@@ -211,6 +215,90 @@ describe.skipIf(!testDatabase)('Multi-shop checkout integrity (PostgreSQL e2e)',
     expect((await prisma.inventoryReservation.findUnique({ where: { id: reservation.id } })).status).toBe('EXPIRED');
     expect(child.status).toBe('CANCELLED');
     expect(parent.status).toBe('CANCELLED');
+  });
+
+  async function apiUser(role: 'CUSTOMER' | 'BUSINESS', phoneVerified = true) {
+    const suffix = randomUUID();
+    const user = await prisma.user.create({
+      data: {
+        name: 'Checkout API User', email: `checkout-api-${suffix}@example.test`,
+        phone: `+88017${Math.floor(10_000_000 + Math.random() * 89_999_999)}`,
+        passwordHash: await hash(password), status: 'ACTIVE',
+        emailVerifiedAt: new Date(), phoneVerifiedAt: phoneVerified ? new Date() : null,
+        roles: { create: { role } },
+      },
+    });
+    const login = await http().post('/api/v1/auth/login')
+      .send({ identifier: user.email, password }).expect(200);
+    return { user, auth: `Bearer ${login.body.accessToken}` };
+  }
+
+  it('protects the checkout endpoint and enforces customer role and verified phone', async () => {
+    const shop = await shopWithInventory();
+    await http().post('/api/v1/me/orders').send({
+      idempotencyKey: randomUUID(), deliveries: [{ shopId: shop.shop.id, method: 'PICKUP' }],
+    }).expect(401);
+
+    const business = await apiUser('BUSINESS');
+    await http().post('/api/v1/me/orders').set('Authorization', business.auth).send({
+      idempotencyKey: randomUUID(), deliveries: [{ shopId: shop.shop.id, method: 'PICKUP' }],
+    }).expect(403);
+
+    const unverified = await apiUser('CUSTOMER', false);
+    await addToCart(unverified.user.id, shop.inventory.id);
+    const response = await http().post('/api/v1/me/orders').set('Authorization', unverified.auth).send({
+      idempotencyKey: randomUUID(), deliveries: [{ shopId: shop.shop.id, method: 'PICKUP' }],
+    }).expect(400);
+    expect(response.body.code ?? response.body.message).toBeTruthy();
+    expect(await prisma.customerOrder.count({ where: { customerId: unverified.user.id } })).toBe(0);
+  });
+
+  it('never reads another customer cart or accepts an unowned delivery address', async () => {
+    const shop = await shopWithInventory({ methods: ['HOME_DELIVERY', 'PICKUP'] });
+    const cartOwner = await apiUser('CUSTOMER');
+    const stranger = await apiUser('CUSTOMER');
+    await addToCart(cartOwner.user.id, shop.inventory.id);
+
+    await http().post('/api/v1/me/orders').set('Authorization', stranger.auth).send({
+      idempotencyKey: randomUUID(), deliveries: [{ shopId: shop.shop.id, method: 'PICKUP' }],
+    }).expect(400);
+    expect(await prisma.customerOrder.count({ where: { customerId: stranger.user.id } })).toBe(0);
+
+    const foreignAddress = await prisma.customerAddress.create({
+      data: {
+        userId: cartOwner.user.id, recipient: 'Cart Owner', phone: '+8801712345678',
+        district: 'Dhaka', area: 'Uttara', line: 'Private address', isDefault: true,
+      },
+    });
+    const buyer = await apiUser('CUSTOMER');
+    await addToCart(buyer.user.id, shop.inventory.id);
+    const response = await http().post('/api/v1/me/orders').set('Authorization', buyer.auth).send({
+      idempotencyKey: randomUUID(), addressId: foreignAddress.id,
+      deliveries: [{ shopId: shop.shop.id, method: 'HOME_DELIVERY' }],
+    }).expect(404);
+    expect(response.body.message).toBeTruthy();
+  });
+
+  it('requires cart acknowledgement when the live price or available stock changes', async () => {
+    const shop = await shopWithInventory();
+    const buyer = await apiUser('CUSTOMER');
+    await addToCart(buyer.user.id, shop.inventory.id);
+    await prisma.listing.update({ where: { id: shop.listing.id }, data: { regularPrice: '125.00' } });
+    const priceResponse = await http().post('/api/v1/me/orders').set('Authorization', buyer.auth).send({
+      idempotencyKey: randomUUID(), deliveries: [{ shopId: shop.shop.id, method: 'PICKUP' }],
+    }).expect(409);
+    expect(priceResponse.body.code ?? priceResponse.body.message).toBeTruthy();
+
+    await prisma.listing.update({ where: { id: shop.listing.id }, data: { regularPrice: '100.00' } });
+    await prisma.cartItem.updateMany({
+      where: { cart: { customerId: buyer.user.id } }, data: { acceptedUnitPrice: '100.00', acceptedAvailable: '5.000' },
+    });
+    await prisma.inventory.update({ where: { id: shop.inventory.id }, data: { reserved: '1.000' } });
+    const stockResponse = await http().post('/api/v1/me/orders').set('Authorization', buyer.auth).send({
+      idempotencyKey: randomUUID(), deliveries: [{ shopId: shop.shop.id, method: 'PICKUP' }],
+    }).expect(409);
+    expect(stockResponse.body.code ?? stockResponse.body.message).toBeTruthy();
+    expect(await prisma.customerOrder.count({ where: { customerId: buyer.user.id } })).toBe(0);
   });
 
   it('rejects an unverified phone and an address owned by another customer', async () => {
