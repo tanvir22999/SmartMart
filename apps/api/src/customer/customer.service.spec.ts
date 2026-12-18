@@ -16,6 +16,7 @@ describe('CustomerService profile requirements', () => {
     tx = {
       $queryRaw: vi.fn().mockResolvedValue([]),
       user: {
+        findFirst: vi.fn().mockResolvedValue(null),
         update: vi.fn().mockResolvedValue({
           name: 'Updated Customer',
           language: 'en',
