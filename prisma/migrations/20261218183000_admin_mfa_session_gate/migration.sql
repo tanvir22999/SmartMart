@@ -15,5 +15,3 @@ CREATE TABLE "AdminMfa" (
     REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
-CREATE INDEX "UserSession_adminMfaVerifiedAt_idx"
-  ON "UserSession"("adminMfaVerifiedAt");
