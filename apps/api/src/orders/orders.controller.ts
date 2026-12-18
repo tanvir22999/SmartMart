@@ -4,6 +4,7 @@ import { AuthGuard } from '../auth/auth.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { CreateOrderDto } from './dto/create-order.dto.js';
+import { CancelSellerOrderDto } from './dto/cancel-seller-order.dto.js';
 import { OrdersService } from './orders.service.js';
 
 type SignedInRequest = Request & { user: { id: string } };
@@ -40,5 +41,15 @@ export class OrdersController {
   @Get(':id')
   detail(@Req() request: SignedInRequest, @Param('id', ParseUUIDPipe) id: string) {
     return this.orders.getOrder(request.user.id, id);
+  }
+
+  @Post(':id/seller-orders/:sellerOrderId/cancel')
+  cancelSellerOrder(
+    @Req() request: SignedInRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('sellerOrderId', ParseUUIDPipe) sellerOrderId: string,
+    @Body() dto: CancelSellerOrderDto,
+  ) {
+    return this.orders.cancelSellerOrder(request.user.id, id, sellerOrderId, dto.reason);
   }
 }
