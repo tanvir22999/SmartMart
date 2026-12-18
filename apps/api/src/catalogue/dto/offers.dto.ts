@@ -11,6 +11,9 @@ import {
   Min,
   IsOptional,
   IsUUID,
+  IsNumber,
+  Max,
+  Min,
 } from 'class-validator';
 
 export class OffersQueryDto {
@@ -28,6 +31,12 @@ export class OffersQueryDto {
 
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1000)
   distanceWeightTakaPerKm?: number;
+
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0)
+  maxPrice?: number;
+
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0.1) @Max(500)
+  maxDistanceKm?: number;
 }
 
 export class CompareDto {
