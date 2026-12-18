@@ -17,7 +17,9 @@ describe('OrdersService (FR-CUS-034)', () => {
       cart: { findUnique: vi.fn().mockResolvedValue({ id: 'cart-1', items: [] }) },
     };
     prisma = {
-      $transaction: vi.fn(async (callback: (client: unknown) => unknown) => callback(tx)),
+      $transaction: vi.fn(async (input: unknown) => Array.isArray(input)
+        ? Promise.all(input)
+        : (input as (client: unknown) => unknown)(tx)),
       customerOrder: {
         findMany: vi.fn().mockResolvedValue([]),
         count: vi.fn().mockResolvedValue(0),
