@@ -179,6 +179,9 @@ export class InventoryReservationService implements OnModuleInit, OnModuleDestro
       if (reservation.status !== 'RESERVED') throw new ConflictException('Reservation is no longer active.');
 
       const inventory = await this.lockInventory(tx, reservation.inventoryId);
+      if (reservation.sellerOrderStatus === 'CANCELLED' || reservation.sellerOrderStatus === 'REJECTED') {
+        throw new ConflictException('A cancelled or rejected order reservation cannot be fulfilled.');
+      }
       if (reservation.expiresAt <= new Date() && (!reservation.sellerOrderId || reservation.sellerOrderStatus === 'PLACED')) {
         await tx.inventoryReservation.update({
           where: { id: reservation.id }, data: { status: 'EXPIRED', releasedAt: new Date() },
@@ -226,8 +229,8 @@ export class InventoryReservationService implements OnModuleInit, OnModuleDestro
     for (let batch = 0; batch < 10; batch += 1) {
       const count = await this.prisma.$transaction(async (tx) => {
         const due = await tx.$queryRawUnsafe<ReservationRow[]>(
-          'SELECT r."id", r."inventoryId", r."customerId", r."reference", r."quantity", r."status", r."expiresAt", oi."sellerOrderId", so."status" AS "sellerOrderStatus" FROM "InventoryReservation" r LEFT JOIN "OrderItem" oi ON oi."id" = r."orderItemId" LEFT JOIN "SellerOrder" so ON so."id" = oi."sellerOrderId" WHERE r."status" = $1::"ReservationStatus" AND r."expiresAt" <= NOW() AND (r."orderItemId" IS NULL OR so."status" = $2::"SellerOrderStatus") ORDER BY r."expiresAt", r."id" LIMIT 100 FOR UPDATE OF r SKIP LOCKED',
-          'RESERVED', 'PLACED',
+          'SELECT r."id", r."inventoryId", r."customerId", r."reference", r."quantity", r."status", r."expiresAt", oi."sellerOrderId", so."status" AS "sellerOrderStatus" FROM "InventoryReservation" r LEFT JOIN "OrderItem" oi ON oi."id" = r."orderItemId" LEFT JOIN "SellerOrder" so ON so."id" = oi."sellerOrderId" WHERE r."status" = $1::"ReservationStatus" AND r."expiresAt" <= NOW() AND (r."orderItemId" IS NULL OR so."status" IN ($2::"SellerOrderStatus", $3::"SellerOrderStatus")) ORDER BY r."expiresAt", r."id" LIMIT 100 FOR UPDATE OF r SKIP LOCKED',
+          'RESERVED', 'PLACED', 'CANCELLED',
         );
         for (const reservation of due) {
           if (reservation.sellerOrderId) {
