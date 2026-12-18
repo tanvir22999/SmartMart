@@ -1,15 +1,15 @@
-import { Transform, Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
   MaxLength,
   MinLength,
-  ValidateIf,
 } from 'class-validator';
 
 const Trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
@@ -21,7 +21,7 @@ export class AddListingImageDto {
   @Trim() @IsString() @IsNotEmpty() @MinLength(3) @MaxLength(200)
   altText!: string;
 
-  @IsOptional()
+  @IsOptional() @IsBoolean()
   isCover?: boolean;
 }
 
