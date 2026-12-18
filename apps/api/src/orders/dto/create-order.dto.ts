@@ -22,7 +22,7 @@ export class CreateOrderDto {
 
   @IsArray()
   @ArrayMaxSize(50)
-  @ArrayUnique((item: OrderDeliveryChoiceDto) => item.branchId)
+  @ArrayUnique((item: OrderDeliveryChoiceDto) => item.shopId)
   @ValidateNested({ each: true })
   @Type(() => OrderDeliveryChoiceDto)
   deliveries!: OrderDeliveryChoiceDto[];
