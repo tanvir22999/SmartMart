@@ -41,27 +41,41 @@ export function AdminCustomerDetailPage() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
 
-  const loadCustomer = useCallback(async () => {
-    try {
-      const result = await apiRequest<CustomerDetail>('/admin/customers/' + customerId);
-      setCustomer(result);
-    } catch (e) {
+  const fetchCustomer = useCallback(
+    () => apiRequest<CustomerDetail>('/admin/customers/' + customerId),
+    [customerId],
+  );
+  const fetchActivity = useCallback(
+    () => apiRequest<ActivityResult>('/admin/customers/' + customerId + '/activity?page=' + page + '&pageSize=20'),
+    [customerId, page],
+  );
+
+  useEffect(() => {
+    let active = true;
+    void fetchCustomer().then((result) => {
+      if (active) setCustomer(result);
+    }).catch((e: unknown) => {
+      if (!active) return;
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) setForbidden(true);
       setError(e instanceof Error ? e.message : t('Could not load customer.','গ্রাহকের তথ্য লোড করা যায়নি।'));
-    } finally { setLoading(false); }
-  }, [customerId, t]);
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [fetchCustomer, t]);
 
-  const loadActivity = useCallback(async () => {
-    try {
-      const result = await apiRequest<ActivityResult>('/admin/customers/' + customerId + '/activity?page=' + page + '&pageSize=20');
-      setActivity(result);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t('Could not load activity.','কার্যক্রম লোড করা যায়নি।'));
-    } finally { setActivityLoading(false); }
-  }, [customerId, page, t]);
-
-  useEffect(() => { void loadCustomer(); }, [loadCustomer]);
-  useEffect(() => { if (tab === 'activity') void loadActivity(); }, [tab, loadActivity]);
+  useEffect(() => {
+    if (tab !== 'activity') return;
+    let active = true;
+    void fetchActivity().then((result) => {
+      if (active) setActivity(result);
+    }).catch((e: unknown) => {
+      if (active) setError(e instanceof Error ? e.message : t('Could not load activity.','কার্যক্রম লোড করা যায়নি।'));
+    }).finally(() => {
+      if (active) setActivityLoading(false);
+    });
+    return () => { active = false; };
+  }, [tab, fetchActivity, t]);
 
   const changeStatus = async () => {
     if (!targetStatus || reason.trim().length < 5) return;
@@ -75,8 +89,12 @@ export function AdminCustomerDetailPage() {
       setNotice(result.notification === 'SENT'
         ? t('Account updated and customer email notification sent.','অ্যাকাউন্ট আপডেট হয়েছে এবং গ্রাহককে ইমেইল পাঠানো হয়েছে।')
         : t('Account updated, but customer notification could not be confirmed.','অ্যাকাউন্ট আপডেট হয়েছে, তবে গ্রাহকের নোটিফিকেশন নিশ্চিত করা যায়নি।'));
-      await loadCustomer();
-      if (tab === 'activity') await loadActivity();
+      const refreshedCustomer = await fetchCustomer();
+      setCustomer(refreshedCustomer);
+      if (tab === 'activity') {
+        const refreshedActivity = await fetchActivity();
+        setActivity(refreshedActivity);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : t('Account update failed.','অ্যাকাউন্ট আপডেট করা যায়নি।'));
     } finally { setSaving(false); }
@@ -126,7 +144,7 @@ export function AdminCustomerDetailPage() {
         {notice && <p role="status" className="mt-4 rounded-lg border border-border bg-surface p-3 text-sm">{notice}</p>}
         <div className="mt-5 flex gap-2 border-b border-border">
           <button onClick={() => setTab('profile')} aria-pressed={tab === 'profile'} className={'min-h-11 border-b-2 px-4 text-sm font-semibold ' + (tab === 'profile' ? 'border-brand-700 text-brand-700' : 'border-transparent')}>{t('Profile','প্রোফাইল')}</button>
-          <button onClick={() => setTab('activity')} aria-pressed={tab === 'activity'} className={'min-h-11 border-b-2 px-4 text-sm font-semibold ' + (tab === 'activity' ? 'border-brand-700 text-brand-700' : 'border-transparent')}>{t('Activity & audit','কার্যক্রম ও অডিট')}</button>
+          <button onClick={() => { setActivityLoading(true); setTab('activity'); }} aria-pressed={tab === 'activity'} className={'min-h-11 border-b-2 px-4 text-sm font-semibold ' + (tab === 'activity' ? 'border-brand-700 text-brand-700' : 'border-transparent')}>{t('Activity & audit','কার্যক্রম ও অডিট')}</button>
         </div>
         {tab === 'activity' && <section className="mt-4 overflow-hidden rounded-2xl border border-border bg-surface">
           {activityLoading ? <p role="status" className="p-6">{t('Loading activity…','কার্যক্রম লোড হচ্ছে…')}</p>
@@ -136,7 +154,7 @@ export function AdminCustomerDetailPage() {
             <p className="mt-1 text-xs text-muted-foreground">{t('Actor','কার্যসম্পাদক')}: {item.actorId ?? '—'} · IP: {item.ipAddress ?? '—'}</p>
             {(item.before || item.after) && <p className="mt-2 text-sm">{item.before?.status ?? '—'} → {item.after?.status ?? '—'}{item.after?.reason ? ' · ' + item.after.reason : ''}</p>}
           </li>)}</ul>}
-          {activity && <div className="flex items-center justify-between border-t border-border p-4 text-sm"><span>{t('Page','পৃষ্ঠা')} {activity.page}/{Math.max(1, activity.pageCount)} · {t('Total','মোট')} {activity.total}</span><div className="flex gap-2"><button disabled={page <= 1 || activityLoading} onClick={() => setPage(p => p - 1)} className="min-h-10 rounded-lg border border-border px-3 disabled:opacity-40">{t('Previous','আগের')}</button><button disabled={page >= activity.pageCount || activityLoading} onClick={() => setPage(p => p + 1)} className="min-h-10 rounded-lg border border-border px-3 disabled:opacity-40">{t('Next','পরের')}</button></div></div>}
+          {activity && <div className="flex items-center justify-between border-t border-border p-4 text-sm"><span>{t('Page','পৃষ্ঠা')} {activity.page}/{Math.max(1, activity.pageCount)} · {t('Total','মোট')} {activity.total}</span><div className="flex gap-2"><button disabled={page <= 1 || activityLoading} onClick={() => { setActivityLoading(true); setPage(p => p - 1); }} className="min-h-10 rounded-lg border border-border px-3 disabled:opacity-40">{t('Previous','আগের')}</button><button disabled={page >= activity.pageCount || activityLoading} onClick={() => { setActivityLoading(true); setPage(p => p + 1); }} className="min-h-10 rounded-lg border border-border px-3 disabled:opacity-40">{t('Next','পরের')}</button></div></div>}
         </section>}
       </>}
       {targetStatus && <div role="dialog" aria-modal="true" aria-labelledby="customer-status-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
