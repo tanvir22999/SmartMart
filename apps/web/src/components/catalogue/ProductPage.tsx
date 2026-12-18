@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import React, { useEffect, useState } from 'react';
 import { ApiError, type Locale } from '../../lib/api-client';
+import { addOfferToCart } from '../../lib/cart';
 import { Offer, OfferLabel, ProductDetail, getOffers, getProduct, normalizeListingMedia, toQuery } from '../../lib/catalogue';
 import { useLocale } from '../i18n/LocaleProvider';
 import { CatalogueShell, StatePanel, formatPrice, useTr } from './CatalogueShell';
@@ -45,6 +46,8 @@ function ProductContent({ id }: { id: string }) {
   const error = current?.error ?? null;
   const availabilityMessage = current?.message ?? null;
   const [selected, setSelected] = useState<string[]>([]);
+  const [addingListingId, setAddingListingId] = useState<string | null>(null);
+  const [cartFeedback, setCartFeedback] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -131,6 +134,44 @@ function ProductContent({ id }: { id: string }) {
                   <input type="checkbox" checked={selected.includes(o.listingId)} onChange={() => toggle(o.listingId)} />
                   {tr('Compare', 'তুলনা')}
                 </label>
+                <button
+                  type="button"
+                  disabled={!o.inStock || !o.branch || addingListingId === o.listingId}
+                  onClick={async () => {
+                    if (!o.branch) return;
+                    setAddingListingId(o.listingId);
+                    setCartFeedback((current) => ({ ...current, [o.listingId]: '' }));
+                    try {
+                      const result = await addOfferToCart({
+                        listingId: o.listingId,
+                        branchId: o.branch.id,
+                        productId: o.productId,
+                        productName: o.productName.nameEn,
+                        productNameBn: o.productName.nameBn,
+                        shopName: o.shop.name,
+                        title: o.title,
+                        unitPrice: o.price,
+                      });
+                      setCartFeedback((current) => ({
+                        ...current,
+                        [o.listingId]: result.guest
+                          ? tr('Added to guest cart', 'অতিথি কার্টে যোগ হয়েছে')
+                          : tr('Added to cart', 'কার্টে যোগ হয়েছে'),
+                      }));
+                    } catch (err) {
+                      setCartFeedback((current) => ({
+                        ...current,
+                        [o.listingId]: err instanceof ApiError ? err.message : tr('Could not add to cart', 'কার্টে যোগ করা যায়নি'),
+                      }));
+                    } finally {
+                      setAddingListingId(null);
+                    }
+                  }}
+                  className="mt-2 min-h-10 rounded-lg bg-brand-action px-3 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {addingListingId === o.listingId ? tr('Adding…', 'যোগ হচ্ছে…') : tr('Add to cart', 'কার্টে যোগ করুন')}
+                </button>
+                {cartFeedback[o.listingId] && <p role="status" className="mt-1 text-xs text-muted">{cartFeedback[o.listingId]}</p>}
               </div>
             </li>
           ))}

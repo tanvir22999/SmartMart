@@ -45,9 +45,11 @@ export function SiteHeader({
       ? [
           { href: '/', label: messages.common.navHome },
           { href: '/search', label: messages.common.navProducts },
+        { href: '/cart', label: locale === 'bn' ? 'কার্ট' : 'Cart' },
         ]
       : [
           { href: '/search', label: messages.common.navProducts },
+          { href: '/cart', label: locale === 'bn' ? 'কার্ট' : 'Cart' },
           { href: '/compare', label: messages.common.navCompare },
           { href: '/onboarding', label: messages.common.navBecomeSeller },
           { href: '/onboarding', label: messages.common.signIn, mobileOnly: true },

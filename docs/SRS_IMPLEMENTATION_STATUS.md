@@ -2,15 +2,14 @@
 
 **Source:** SmartMart Software Requirements Specification v1.0 (12 December 2026)  
 **Review date:** 18 December 2026  
-**Reviewed branch:** `feat/fr-cus-016-multi-pin-leaflet-map` based on `main` at `7e9b1ec3a7fd7c9a8283d3732f75a7a3491960f1`; tested code commit `8b9af31e9572c5ac4be30cb94bbba92dbc99c525`  
+**Reviewed branch:** `main` at `46edf0c48b558a30ee47312d7936e221a4204946`; active cart work is tracked in PR #33.  
 **Purpose:** Evidence-based implementation status. This document deliberately does not claim that the full SRS is complete.
 
-## Active PR verification
+## Recent implementation and active PR verification
 
-- **PR #32 — FR-CUS-016 nearby-shop multi-pin map:** [pull request](https://github.com/tanvir22999/SmartMart/pull/32); branch `feat/fr-cus-016-multi-pin-leaflet-map`.
-- **GitHub Actions:** [run #367 / 50299431938](https://github.com/tanvir22999/SmartMart/actions/runs/50299431938) — **SUCCESS** on code commit `8b9af31e9572c5ac4be30cb94bbba92dbc99c525`. API/Web typechecks, test typecheck, API/Web lint, API/Web unit tests, API E2E, disposable-DB migration checks, Playwright browser E2E, and API/Web production builds passed.
-- **Deployment check:** the Vercel status context reports `build-rate-limit` (free-plan deployment limit). The preview deployment is not verified; this is separate from the successful GitHub Actions workflow. The PR remains open pending external deployment/status review.
-- **FR-CUS-016 is still PARTIAL:** the multi-pin implementation is covered by CI, but production tile-provider URL/attribution configuration and staging verification are still required.
+- **PR #32 — FR-CUS-016 nearby-shop multi-pin map:** [merged](https://github.com/tanvir22999/SmartMart/pull/32) as `46edf0c48b558a30ee47312d7936e221a4204946`. [GitHub Actions run #367 / 50299431938](https://github.com/tanvir22999/SmartMart/actions/runs/50299431938) — **SUCCESS** on code commit `8b9af31e9572c5ac4be30cb94bbba92dbc99c525`; API/Web typechecks, test typecheck, lint, unit tests, API E2E, disposable DB migration checks, Playwright browser E2E and production builds passed. Production map tile URL/attribution and staging verification remain.
+- **PR #33 — FR-CUS-033 shopping cart:** [open pull request](https://github.com/tanvir22999/SmartMart/pull/33), branch `feat/fr-cus-033-shopping-cart`. [GitHub Actions run #369 / 50299987003](https://github.com/tanvir22999/SmartMart/actions/runs/50299987003) — **SUCCESS** on commit `ce84f1a9b43deb448120f0572b90622fc40863ee`; API/Web typechecks, lint, unit tests, API E2E, migration checks, Playwright browser tests and production builds passed. This branch is being synchronized with the PR #32 mainline merge; cart work remains **PARTIAL** until delivery-charge rules are implemented.
+- **Deployment check:** Vercel preview status for the map PR was rate-limited by the free-tier build quota; GitHub Actions success is separate from preview deployment. Production tile-provider and deployment configuration remain external release tasks.
 
 The SRS lists 136 functional requirements across Customer, Seller, Administrator, AI and Additional modules. Priorities are 88 Must Have, 32 Should Have, 14 Could Have and 2 Won't. The roadmap has seven phases; Release 1 targets Must Have work across Phases 1–3 with COD, and later releases add AI, payment and wider admin/production capabilities.
 
@@ -32,6 +31,8 @@ The SRS lists 136 functional requirements across Customer, Seller, Administrator
 | #27 — public-schema RLS lockdown | `290bafa4444e9a552ffd13c48c1d8383f6d9cea2` | [CI run 50286440944](https://github.com/tanvir22999/SmartMart/actions/runs/50286440944) — integration checks passed; Supabase empty-project lockdown was separately verified. |
 | #28 — listing media foundation (FR-SEL-008) | `db2c59214b0d83bfcecb9e0f6c4fd314609e6dee` | [CI run 50290165121](https://github.com/tanvir22999/SmartMart/actions/runs/50290165121) — final PR head passed; an earlier head failed because a seller-listing test fixture omitted the now-required `media` array, then the fixture was aligned before merge. |
 | #29 — legacy listing media UI fallback | `152a2ad131d4c2171fe1085f12f53e108006fc19` | [CI run 50293977169](https://github.com/tanvir22999/SmartMart/actions/runs/50293977169) — API/Web typechecks, lint, unit tests, API/browser E2E and both production builds passed. Vercel preview was rate-limited by the free-tier deployment quota. |
+| #30 — customer delivery addresses (FR-CUS-005) | `7e9b1ec3a7fd7c9a8283d3732f75a7a3491960f1` | [CI run 50296674824](https://github.com/tanvir22999/SmartMart/actions/runs/50296674824) — PostGIS migration, Prisma drift, typecheck, lint, API/Web unit and E2E tests, and both production builds passed. |
+| #32 — nearby-shop multi-pin map (FR-CUS-016) | `46edf0c48b558a30ee47312d7936e221a4204946` | [CI run 50299431938](https://github.com/tanvir22999/SmartMart/actions/runs/50299431938) — all checks, including both Leaflet browser tests and API/Web production builds, passed. |
 
 PR #26 integrates the already-merged customer profile screen into the shared responsive marketplace shell and removes a nested `main` landmark.
 
@@ -55,7 +56,10 @@ PR #26 integrates the already-merged customer profile screen into the shared res
 | FR-CUS-016 — nearby shops on map and list | **PARTIAL** | Existing radius/geodesic API and list are reused. This change adds a Leaflet map with one keyboard-accessible numbered marker per returned branch, marker-to-shop selection, a selected-shop panel, configurable tile URL/attribution, and automatic return to the working list if the map library or tiles fail. The existing API continues to enforce radius filtering and supplies the approximate distance. Production tile-provider configuration and staging verification remain deployment prerequisites. |
 | FR-CUS-017 — public shop page, hours and directions | **VERIFIED** | Public shop page, weekly schedule, temporary closure windows, Bangladesh-time open/closed logic (including overnight hours), delivery availability and directions are implemented and covered by CI. |
 | FR-CUS-018 — nearest affordable shop | **PARTIAL** | API supports distance-aware offer ranking, a configurable distance weight (default ৳10/km), maximum-price and maximum-distance limits, and preorder fallback. A complete customer map/pin explanation and all acceptance UX remain. |
-| FR-CUS-019 onwards — favorites, reviews, messages, cart, checkout, orders, COD, returns and notifications | **NOT IMPLEMENTED / PARTIAL** | These Phase 3 customer journeys are not yet end-to-end complete. Do not treat product discovery as equivalent to ordering or payment. |
+| FR-CUS-019–032 — favorites, reviews, messaging and customer protection | **NOT IMPLEMENTED / PARTIAL** | These customer journeys remain incomplete and need their own requirement-level implementation and acceptance evidence. Cart and checkout are tracked separately below. |
+| FR-CUS-033 — shopping cart | **PARTIAL — PR #33** | Customer-owned persistent cart, branch-specific listing entries, shop-grouped server-calculated item subtotals, guest device cart and sign-in merge, quantity/remove, live price/availability comparison, acknowledgement, and unavailable/ineligible state are implemented with unit coverage. Cart does not reserve stock. No delivery-fee configuration exists yet, so delivery charge and final payable total are explicitly null and checkout stays disabled; full SRS acceptance is not met. |
+| FR-CUS-034 — multi-shop checkout and place order | **NOT IMPLEMENTED** | Depends on delivery-charge rules and checkout/order snapshots, per-shop delivery/payment selection, atomic stock reservation, idempotency and separate seller sub-orders. |
+| FR-CUS-035 onward — order tracking, COD, returns and after-sales | **NOT IMPLEMENTED / PARTIAL** | Requires the checkout/order aggregate and related payment, fulfillment, dispute and notification workflows. |
 
 ## Seller requirements
 
@@ -74,6 +78,7 @@ PR #26 integrates the already-merged customer profile screen into the shared res
 | FR-SEL-016 — sales records and history | **VERIFIED** | Seller screen shows paginated offline-sales history, product/date filters, completed/voided counts and server-reconciled amounts. |
 | FR-SEL-017 — void/correct offline sale | **VERIFIED** | Reasoned void flow, time-window guard, audit/history behavior and regression tests are included. |
 | FR-SEL-018 — unified online/offline synchronization | **PARTIAL** | Offline inventory and sales are implemented; the full online order lifecycle and mixed concurrent online/offline reconciliation still need acceptance tests. |
+| FR-SEL-028 — delivery settings | **NOT IMPLEMENTED** | Per-branch home delivery, pickup/local/courier methods, delivery areas and fees, free-delivery threshold, product exceptions and estimated times are needed to calculate cart delivery charges and snapshot them at checkout. |
 | FR-SEL-020 onwards — import, promotions, profit/expense and advanced reports | **PARTIAL / NOT IMPLEMENTED** | Initial sales history and stock views exist; full import preview, expense/profit reporting and promotion workflows remain. |
 
 ## Administrator and shared UI
@@ -100,6 +105,6 @@ PR #26 integrates the already-merged customer profile screen into the shared res
 
 ## Overall completion statement
 
-**The full SRS is not complete.** Several Phase 1 customer discovery and seller modules are merged and tested. Multi-pin map implementation is in this branch, but production tile-provider configuration and staging verification remain; listing thumbnail generation, full rating/review data, customer wishlist, order-address snapshots, cart/checkout/orders/COD, returns, messaging, AI, online payments, admin MFA/dashboard and production operations also remain. Release 1 is therefore not complete until all Must Have acceptance criteria for Phases 1–3 are implemented and verified.
+**The full SRS is not complete.** Phase 1 discovery foundations including the multi-pin map are merged and CI-tested, but production map tile configuration and staging verification remain. PR #33 provides a server-priced persistent cart foundation, but it does not complete delivery-charge totals. Delivery settings (FR-SEL-028), multi-shop checkout and order snapshots/reservations (FR-CUS-034), order history/tracking/COD, returns, reviews, messaging, AI, payments, admin workflows and production operations remain. Release 1 is therefore not complete until all Must Have acceptance criteria for Phases 1–3 are implemented and verified.
 
 Do not count a feature as complete solely because a route or component exists. The acceptance criteria and test/production evidence must also pass.
