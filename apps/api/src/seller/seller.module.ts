@@ -18,5 +18,6 @@ import { OfflineSalesService } from './offline-sales.service.js';
   imports: [AuthModule],
   controllers: [SellerController, VerificationController, ListingsController, InventoryController, InventoryReservationController, SellerReservationController, OfflineSalesController],
   providers: [SellerService, VerificationService, ListingsService, InventoryService, InventoryReservationService, OfflineSalesService],
+  exports: [InventoryReservationService],
 })
 export class SellerModule {}
