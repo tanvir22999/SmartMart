@@ -9,6 +9,7 @@ import { normalizePhone } from '../common/phone.js';
 import { makeSlug } from '../common/slug.js';
 import { RegisterBusinessDto } from './dto/register-business.dto.js';
 import { UpdateBranchScheduleDto } from './dto/update-branch-schedule.dto.js';
+import { UpdateBranchDeliverySettingsDto } from './dto/update-branch-delivery-settings.dto.js';
 
 export const SELLER_AGREEMENT_VERSION = '1.0';
 
@@ -224,6 +225,192 @@ export class SellerService {
         },
       });
     });
+  }
+
+
+  /** FR-SEL-028: returns delivery configuration and branch-owned inventory exceptions. */
+  async getBranchDeliverySettings(userId: string, branchId: string) {
+    const branch = await this.prisma.shopBranch.findFirst({
+      where: { id: branchId, shop: { sellerId: userId } },
+      select: {
+        id: true,
+        deliveryAvailable: true,
+        deliverySettings: {
+          select: {
+            methods: true,
+            defaultFreeDeliveryThreshold: true,
+            estimatedMinMinutes: true,
+            estimatedMaxMinutes: true,
+            zones: {
+              orderBy: [{ method: 'asc' }, { district: 'asc' }, { area: 'asc' }],
+            },
+          },
+        },
+      },
+    });
+    if (!branch) throw new NotFoundException('Branch not found for this seller.');
+
+    const inventoryItems = await this.prisma.inventory.findMany({
+      where: { branchId, listing: { deletedAt: null } },
+      select: {
+        id: true,
+        listing: {
+          select: {
+            title: true,
+            sku: true,
+            variant: {
+              select: {
+                product: { select: { nameEn: true, nameBn: true } },
+              },
+            },
+          },
+        },
+        deliveryException: { select: { blockedMethods: true } },
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+
+    return {
+      branchId: branch.id,
+      deliveryAvailable: branch.deliveryAvailable,
+      settings: branch.deliverySettings ?? {
+        methods: [],
+        defaultFreeDeliveryThreshold: null,
+        estimatedMinMinutes: null,
+        estimatedMaxMinutes: null,
+        zones: [],
+      },
+      inventoryItems: inventoryItems.map((item) => ({
+        inventoryId: item.id,
+        sku: item.listing.sku,
+        title: item.listing.title,
+        productNameEn: item.listing.variant.product.nameEn,
+        productNameBn: item.listing.variant.product.nameBn,
+        blockedMethods: item.deliveryException?.blockedMethods ?? [],
+      })),
+    };
+  }
+
+  /** FR-SEL-028: atomically replaces one seller-owned branch's delivery settings. */
+  async updateBranchDeliverySettings(
+    userId: string,
+    branchId: string,
+    dto: UpdateBranchDeliverySettingsDto,
+  ) {
+    const validateMinuteRange = (
+      min: number | null | undefined,
+      max: number | null | undefined,
+      label: string,
+    ) => {
+      if ((min == null) !== (max == null) || (min != null && max != null && min > max)) {
+        throw new BadRequestException(`${label} must include a valid minimum and maximum.`);
+      }
+    };
+    const normalize = (value: string) =>
+      value.trim().normalize('NFKC').toLocaleLowerCase('en');
+
+    validateMinuteRange(dto.estimatedMinMinutes, dto.estimatedMaxMinutes, 'Default delivery estimate');
+
+    const activeDeliveryMethods = dto.methods.filter((method) => method !== 'PICKUP');
+    const zoneKeys = new Set<string>();
+    for (const zone of dto.zones) {
+      if (zone.method === 'PICKUP' || !dto.methods.includes(zone.method)) {
+        throw new BadRequestException('Delivery areas must use an enabled delivery method other than pickup.');
+      }
+      if (!normalize(zone.district) || !normalize(zone.area)) {
+        throw new BadRequestException('Delivery area district and area are required.');
+      }
+      const key = `${zone.method}:${normalize(zone.district)}:${normalize(zone.area)}`;
+      if (zoneKeys.has(key)) throw new BadRequestException('Duplicate delivery area for this method.');
+      zoneKeys.add(key);
+      validateMinuteRange(zone.estimatedMinMinutes, zone.estimatedMaxMinutes, 'Zone delivery estimate');
+    }
+    for (const method of activeDeliveryMethods) {
+      if (!dto.zones.some((zone) => zone.method === method && zone.isActive !== false)) {
+        throw new BadRequestException(`Add at least one active delivery area for ${method}.`);
+      }
+    }
+
+    const inventoryIds = dto.productExceptions.map((item) => item.inventoryId);
+    if (new Set(inventoryIds).size !== inventoryIds.length) {
+      throw new BadRequestException('Each inventory item can have only one delivery exception.');
+    }
+    for (const exception of dto.productExceptions) {
+      if (exception.blockedMethods.some((method) => !dto.methods.includes(method))) {
+        throw new BadRequestException('A product exception cannot block a method that is not enabled for this branch.');
+      }
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      // Serialize settings replacement for this branch to avoid two saves interleaving.
+      await tx.$queryRaw`SELECT "id" FROM "ShopBranch" WHERE "id" = ${branchId}::uuid FOR UPDATE`;
+      const branch = await tx.shopBranch.findFirst({
+        where: { id: branchId, shop: { sellerId: userId } },
+        select: { id: true },
+      });
+      if (!branch) throw new NotFoundException('Branch not found for this seller.');
+
+      if (inventoryIds.length) {
+        const ownedInventory = await tx.inventory.findMany({
+          where: { id: { in: inventoryIds }, branchId },
+          select: { id: true },
+        });
+        if (ownedInventory.length !== inventoryIds.length) {
+          throw new BadRequestException('A product exception references inventory outside this branch.');
+        }
+      }
+
+      const settingsData = {
+        methods: dto.methods,
+        defaultFreeDeliveryThreshold: dto.defaultFreeDeliveryThreshold ?? null,
+        estimatedMinMinutes: dto.estimatedMinMinutes ?? null,
+        estimatedMaxMinutes: dto.estimatedMaxMinutes ?? null,
+      };
+      await tx.branchDeliverySettings.upsert({
+        where: { branchId },
+        create: { branchId, ...settingsData },
+        update: settingsData,
+      });
+
+      await tx.deliveryZone.deleteMany({ where: { branchId } });
+      if (dto.zones.length) {
+        await tx.deliveryZone.createMany({
+          data: dto.zones.map((zone) => ({
+            branchId,
+            method: zone.method,
+            district: zone.district.trim(),
+            area: zone.area.trim(),
+            deliveryFee: zone.deliveryFee,
+            freeDeliveryThreshold: zone.freeDeliveryThreshold ?? null,
+            estimatedMinMinutes: zone.estimatedMinMinutes ?? null,
+            estimatedMaxMinutes: zone.estimatedMaxMinutes ?? null,
+            isActive: zone.isActive ?? true,
+          })),
+        });
+      }
+
+      await tx.inventoryDeliveryException.deleteMany({
+        where: { inventory: { branchId } },
+      });
+      const nonEmptyExceptions = dto.productExceptions.filter(
+        (item) => item.blockedMethods.length > 0,
+      );
+      if (nonEmptyExceptions.length) {
+        await tx.inventoryDeliveryException.createMany({
+          data: nonEmptyExceptions.map((item) => ({
+            inventoryId: item.inventoryId,
+            blockedMethods: item.blockedMethods,
+          })),
+        });
+      }
+
+      await tx.shopBranch.update({
+        where: { id: branchId },
+        data: { deliveryAvailable: activeDeliveryMethods.length > 0 },
+      });
+    });
+
+    return this.getBranchDeliverySettings(userId, branchId);
   }
 
   /** Always scoped to the signed-in seller. */

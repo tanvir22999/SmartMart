@@ -23,7 +23,8 @@
     "navAdminCatalogue": "পণ্য পর্যালোচনা",
     "navAdminVerification": "বিক্রেতা যাচাই",
     "navInventory": "ইনভেন্টরি",
-    "navMarketplace": "বাজারে ফিরুন"
+    "navMarketplace": "বাজারে ফিরুন",
+    "navDeliverySettings": "ডেলিভারি সেটিংস"
   },
   "auth": {
     "registerTitle": "অ্যাকাউন্ট তৈরি করুন",

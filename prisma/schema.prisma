@@ -34,6 +34,13 @@ enum ShopStatus {
   SUSPENDED
 }
 
+enum DeliveryMethod {
+  HOME_DELIVERY
+  PICKUP
+  LOCAL_DELIVERY
+  COURIER
+}
+
 enum FileStatus {
   PENDING
   UPLOADING
@@ -338,6 +345,7 @@ model ShopBranch {
   offlineSales OfflineSale[]
   openingHours BranchOpeningHour[]
   closures     BranchClosure[]
+  deliverySettings BranchDeliverySettings?
 
   @@index([shopId])
 }
@@ -596,6 +604,7 @@ model Inventory {
   reservations InventoryReservation[]
   offlineSaleLines OfflineSaleLine[]
   cartItems CartItem[]
+  deliveryException InventoryDeliveryException?
 
   @@unique([listingId, branchId])
   @@index([branchId])
@@ -713,4 +722,45 @@ model StockMovement {
   inventory Inventory @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
 
   @@index([inventoryId, createdAt])
+}
+
+model BranchDeliverySettings {
+  branchId                     String          @id @db.Uuid
+  methods                      DeliveryMethod[] @default([])
+  defaultFreeDeliveryThreshold Decimal?        @db.Decimal(12, 2)
+  estimatedMinMinutes          Int?
+  estimatedMaxMinutes          Int?
+  createdAt                    DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt                    DateTime        @updatedAt @db.Timestamptz(6)
+
+  branch ShopBranch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  zones  DeliveryZone[]
+}
+
+model DeliveryZone {
+  id                     String         @id @default(uuid()) @db.Uuid
+  branchId               String         @db.Uuid
+  method                 DeliveryMethod
+  district               String         @db.VarChar(60)
+  area                   String         @db.VarChar(80)
+  deliveryFee            Decimal        @db.Decimal(12, 2)
+  freeDeliveryThreshold  Decimal?       @db.Decimal(12, 2)
+  estimatedMinMinutes    Int?
+  estimatedMaxMinutes    Int?
+  isActive               Boolean        @default(true)
+  createdAt              DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime       @updatedAt @db.Timestamptz(6)
+
+  branchSettings BranchDeliverySettings @relation(fields: [branchId], references: [branchId], onDelete: Cascade)
+
+  @@unique([branchId, method, district, area])
+  @@index([branchId, isActive, method])
+}
+
+model InventoryDeliveryException {
+  inventoryId   String          @id @db.Uuid
+  blockedMethods DeliveryMethod[] @default([])
+  updatedAt     DateTime        @updatedAt @db.Timestamptz(6)
+
+  inventory Inventory @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
 }

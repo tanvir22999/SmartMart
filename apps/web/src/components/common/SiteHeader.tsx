@@ -39,6 +39,7 @@ export function SiteHeader({
     ? [
         { href: '/seller/listings', label: messages.common.navMyListings },
         { href: '/seller/inventory', label: messages.common.navInventory },
+        { href: '/seller/delivery', label: messages.common.navDeliverySettings },
         { href: '/', label: messages.common.navMarketplace },
       ]
     : variant === 'auth'

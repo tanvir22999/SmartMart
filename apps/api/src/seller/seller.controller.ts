@@ -5,6 +5,7 @@ import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { RegisterBusinessDto } from './dto/register-business.dto.js';
 import { UpdateBranchScheduleDto } from './dto/update-branch-schedule.dto.js';
+import { UpdateBranchDeliverySettingsDto } from './dto/update-branch-delivery-settings.dto.js';
 import { SellerService } from './seller.service.js';
 
 type SignedInRequest = Request & { user: { id: string } };
@@ -35,4 +36,24 @@ export class SellerController {
   ) {
     return this.seller.updateBranchSchedule(request.user.id, branchId, dto);
   }
+
+  @Get('branches/:branchId/delivery-settings')
+  @Roles('BUSINESS')
+  deliverySettings(
+    @Req() request: SignedInRequest,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+  ) {
+    return this.seller.getBranchDeliverySettings(request.user.id, branchId);
+  }
+
+  @Patch('branches/:branchId/delivery-settings')
+  @Roles('BUSINESS')
+  updateDeliverySettings(
+    @Req() request: SignedInRequest,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Body() dto: UpdateBranchDeliverySettingsDto,
+  ) {
+    return this.seller.updateBranchDeliverySettings(request.user.id, branchId, dto);
+  }
+
 }
