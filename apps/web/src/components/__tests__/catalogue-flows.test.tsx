@@ -113,7 +113,7 @@ describe('catalogue screens', () => {
     const call = urls().find((u) => u.includes('/search/products'));
     expect(call).toBeTruthy();
     expect(new URLSearchParams(call!.split('?')[1] ?? '').get('q')).toBe('চাল');
-    expect(screen.getByRole('search')).toBeTruthy();
+    expect(screen.getByRole('searchbox')).toBeTruthy();
   });
 
   it('previews an image locally and explains that catalogue matching currently uses text', async () => {
