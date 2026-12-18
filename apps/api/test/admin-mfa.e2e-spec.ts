@@ -58,7 +58,7 @@ describe.skipIf(!testDatabase)('Administrator MFA and access gate (e2e)', () => 
     });
 
     const login = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
+      .post('/api/v1/admin/auth/login')
       .send({ identifier: email, password })
       .expect(200);
     const auth = `Bearer ${login.body.accessToken}`;
@@ -89,6 +89,14 @@ describe.skipIf(!testDatabase)('Administrator MFA and access gate (e2e)', () => 
     expect(enabled.body.enabled).toBe(true);
     expect(enabled.body.backupCodes).toHaveLength(10);
     await http().get('/api/v1/admin/users').set('Authorization', auth).expect(200);
+    const dashboard = await http().get('/api/v1/admin/dashboard')
+      .set('Authorization', auth).expect(200);
+    expect(dashboard.body.customers.total).toBeTypeOf('number');
+    expect(dashboard.body.sellers.verified).toBeTypeOf('number');
+    expect(dashboard.body.products.available).toBeTypeOf('number');
+    expect(dashboard.body.orders).toBeNull();
+    await http().get('/api/v1/admin/dashboard?from=2026-12-20&to=2026-12-01')
+      .set('Authorization', auth).expect(400);
 
     await prisma.userSession.updateMany({
       where: { userId: user.id, revokedAt: null },
