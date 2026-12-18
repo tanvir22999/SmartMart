@@ -24,6 +24,7 @@ describe('CustomerService profile requirements', () => {
         }),
       },
       auditLog: { create: vi.fn().mockResolvedValue({}) },
+      storedFile: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       verificationCode: {
         findFirst: vi.fn().mockResolvedValue(null),
         count: vi.fn().mockResolvedValue(0),
@@ -119,6 +120,45 @@ describe('CustomerService profile requirements', () => {
     });
     expect(tx.auditLog.create).toHaveBeenCalled();
     expect(result.name).toBe('Updated Customer');
+  });
+
+
+  it('makes an attached avatar permanent and gives the replaced avatar a cleanup grace period', async () => {
+    prisma.user.findUnique
+      .mockResolvedValueOnce({
+        id: 'customer-1',
+        name: 'Customer',
+        language: 'bn',
+        avatarFileId: 'old-avatar',
+      })
+      .mockResolvedValueOnce({
+        id: 'customer-1',
+        name: 'Customer',
+        email: 'customer@example.com',
+        phone: '+8801712345678',
+        pendingEmail: null,
+        pendingPhone: null,
+        language: 'bn',
+        avatarFileId: 'new-avatar',
+        emailVerifiedAt: new Date(),
+        phoneVerifiedAt: new Date(),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    prisma.storedFile.findFirst.mockResolvedValue({ id: 'new-avatar' });
+
+    await service.updateProfile('customer-1', { avatarFileId: 'new-avatar' });
+
+    expect(tx.storedFile.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { id: 'new-avatar', ownerUserId: 'customer-1', status: 'UPLOADED' },
+      data: { expiresAt: null },
+    });
+    const oldAvatarExpiry = tx.storedFile.updateMany.mock.calls[1]?.[0];
+    expect(oldAvatarExpiry).toMatchObject({
+      where: { id: 'old-avatar', ownerUserId: 'customer-1', status: 'UPLOADED' },
+      data: { expiresAt: expect.any(Date) },
+    });
+    expect(oldAvatarExpiry.data.expiresAt.getTime()).toBeGreaterThan(Date.now());
   });
 
   it('keeps the current email until the new address is verified', async () => {
