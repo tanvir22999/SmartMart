@@ -26,6 +26,7 @@ function Header() {
         </Link>
         <nav className="flex items-center gap-4 text-sm font-semibold text-slate-600">
           <Link href="/search" className="hover:text-blue-700">{tr('Products', 'পণ্য')}</Link>
+          <Link href="/account/profile" className="hover:text-blue-700">{tr('My account', 'আমার অ্যাকাউন্ট')}</Link>
           <Link href="/seller/listings" className="hover:text-blue-700">{tr('My listings', 'আমার তালিকা')}</Link>
           <Link href="/seller/inventory" className="hover:text-blue-700">{tr('Inventory', 'ইনভেন্টরি')}</Link>
           <button type="button" onClick={toggleLocale} className="rounded-lg border border-slate-200 px-3 py-1">
