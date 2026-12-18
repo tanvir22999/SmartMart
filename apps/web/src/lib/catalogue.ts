@@ -55,7 +55,7 @@ export interface Offer {
   inStock: boolean;
   warranty: string | null;
   returnDays: number | null;
-  total: number;
+  total: number | null;
   labels: OfferLabel[];
 }
 
@@ -71,10 +71,27 @@ export interface ProductDetail {
   variants: { id: string; variantKey: string; attributes: Record<string, unknown> }[];
 }
 
+export interface CategoryAttribute {
+  key: string;
+  labelEn: string;
+  labelBn: string;
+  dataType: 'TEXT' | 'NUMBER' | 'BOOLEAN';
+  unit: string | null;
+  isRequired: boolean;
+  isVariant: boolean;
+}
+
+export interface BrandOption {
+  id: string;
+  name: string;
+  nameBn: string | null;
+}
+
 export interface CategoryNode {
   id: string;
   name: string;
   slug: string;
+  attributes: CategoryAttribute[];
   children: CategoryNode[];
 }
 
@@ -103,36 +120,8 @@ export const compareListings = (listingIds: string[], loc?: { lat: number; lng: 
     body: { listingIds, ...loc },
   });
 
-export interface CategoryAttribute {
-  key: string;
-  labelEn: string;
-  labelBn: string;
-  dataType: 'TEXT' | 'NUMBER' | 'BOOLEAN';
-  unit: string | null;
-  isRequired: boolean;
-  isVariant: boolean;
-}
-
-export const getCategoryAttributes = (categoryId: string) =>
-  apiRequest<CategoryAttribute[]>(`/categories/${categoryId}/attributes`);
-
-/** Splits typed form values into the product and variant groups the API expects. */
-export function buildAttributePayload(
-  definitions: CategoryAttribute[],
-  values: Record<string, string>,
-): { attributes: Record<string, string | number | boolean>; variantAttributes: Record<string, string | number | boolean> } {
-  const attributes: Record<string, string | number | boolean> = {};
-  const variantAttributes: Record<string, string | number | boolean> = {};
-  for (const def of definitions) {
-    const raw = (values[def.key] ?? '').trim();
-    if (raw === '') continue;
-    const value = def.dataType === 'NUMBER' ? Number(raw) : def.dataType === 'BOOLEAN' ? raw === 'true' : raw;
-    (def.isVariant ? variantAttributes : attributes)[def.key] = value;
-  }
-  return { attributes, variantAttributes };
-}
-
 export const getCategories = (lang: 'bn' | 'en') => apiRequest<CategoryNode[]>(`/categories?lang=${lang}`);
+export const getBrands = (q?: string) => apiRequest<BrandOption[]>(`/brands${q ? `?q=${encodeURIComponent(q)}` : ''}`);
 
 export function flattenCategories(nodes: CategoryNode[], depth = 0): { id: string; name: string; depth: number }[] {
   return nodes.flatMap((node) => [{ id: node.id, name: node.name, depth }, ...flattenCategories(node.children, depth + 1)]);
@@ -162,13 +151,7 @@ export interface CatalogCandidate {
 
 export interface CreateListingPayload {
   variantId?: string;
-  newProduct?: {
-    nameEn: string;
-    nameBn?: string;
-    categoryId: string;
-    attributes?: Record<string, string | number | boolean>;
-    variantAttributes?: Record<string, string | number | boolean>;
-  };
+  newProduct?: { nameEn: string; nameBn?: string; categoryId: string };
   condition: Condition;
   regularPrice: number;
   salePrice?: number;

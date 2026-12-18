@@ -27,5 +27,8 @@
     "@prisma/client": "^7.10.1",
     "dotenv": "^18.0.10",
     "pg": "^8.23.1"
+  },
+  "overrides": {
+    "effect": "3.22.1"
   }
 }

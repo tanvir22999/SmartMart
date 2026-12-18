@@ -45,8 +45,8 @@ export class FilesController {
   @Get(':token')
   @Header('Cache-Control', 'private, no-store')
   @Header('X-Content-Type-Options', 'nosniff')
-  async read(@Param('token') token: string) {
-    const file = await this.uploads.readByLink(token);
+  async read(@Param('token') token: string, @Req() request: Request) {
+    const file = await this.uploads.readByLink(token, request.ip);
     return new StreamableFile(file.data, {
       type: file.mime,
       disposition: 'attachment',

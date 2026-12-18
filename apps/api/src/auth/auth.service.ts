@@ -1,5 +1,4 @@
 import {
-  Logger,
   BadRequestException,
   ConflictException,
   Injectable,
@@ -8,7 +7,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { hash, verify } from '@node-rs/argon2';
-import { randomInt, randomBytes, createHash } from 'node:crypto';
+import { randomInt, randomBytes, randomUUID, createHash } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LoginAttemptService } from './login-attempt.service.js';
 import { EmailOtpService } from './email-otp.service.js';
@@ -18,9 +17,10 @@ import { VerifyOtpDto } from './dto/verify-otp.dto.js';
 import { ResendOtpDto } from './dto/resend-otp.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { JwtService } from '@nestjs/jwt';
-import { getAuthTtls, getReuseGraceSeconds } from './auth-config.js';
 import { LogoutDto } from './dto/logout.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
+import { accessLifetimeSeconds, refreshLifetimeMs, refreshLifetimeSeconds } from './refresh-cookie.js';
+import { isCommonPassword } from './password-policy.js';
 
 type LoginMeta = {
   userAgent?: string;
@@ -36,17 +36,12 @@ type RefreshPayload = {
 
 @Injectable()
 export class AuthService {
-  private readonly logger = new Logger(AuthService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly loginAttemptService: LoginAttemptService,
     private readonly emailOtpService: EmailOtpService,
-  ) {
-    // Reject a bad JWT_ACCESS_TTL / JWT_REFRESH_TTL when the app starts.
-    getAuthTtls();
-  }
+  ) {}
 
   private normalizeEmail(email: string) {
     return email.trim().toLowerCase();
@@ -77,6 +72,10 @@ export class AuthService {
       throw new BadRequestException(
         'Age confirmation, Terms and Privacy acceptance are required.',
       );
+    }
+
+    if (isCommonPassword(dto.password)) {
+      throw new BadRequestException('Choose a password that is not commonly used.');
     }
 
     const email = this.normalizeEmail(dto.email);
@@ -141,14 +140,14 @@ export class AuthService {
         },
       });
 
-      const emailOtpDelivered = await this.emailOtpService.sendOtpEmail({
+      const emailSent = await this.emailOtpService.sendOtpEmail({
         to: email,
         name: user.name,
         otp: emailOtp,
         expiresInMinutes: 5,
       });
 
-      if (['development', 'test'].includes(process.env.NODE_ENV ?? '')) {
+      if (process.env.NODE_ENV !== 'production') {
         console.info(
           `[DEV OTP] EMAIL (${this.maskTarget(email, 'EMAIL')}): ${emailOtp}`,
         );
@@ -158,9 +157,9 @@ export class AuthService {
       }
 
       return {
-        message: 'Registration successful. Please verify your email and phone.',
-        // False when the email could not be sent; the client should offer "resend".
-        emailOtpDelivered,
+        message: 'Registration successful. Verify your email to sign in; verify your phone before placing an order.',
+        emailDeliveryStatus: emailSent ? 'SENT' : 'FAILED',
+        phoneDeliveryStatus: process.env.NODE_ENV === 'production' ? 'NOT_CONFIGURED' : 'DEV_LOG_ONLY',
         user,
       };
     } catch (error: unknown) {
@@ -218,64 +217,66 @@ export class AuthService {
     }
 
     const now = new Date();
-
-    const latest = await this.prisma.verificationCode.findFirst({
-      where: {
-        userId: user.id,
-        purpose,
-        target,
-      },
-      orderBy: {
-        createdAt: 'desc',
-      },
-    });
-
-    if (
-      latest &&
-      now.getTime() - latest.createdAt.getTime() < 60 * 1000
-    ) {
-      throw new HttpException('Please wait 60 seconds before requesting another OTP.', HttpStatus.TOO_MANY_REQUESTS);
-    }
-
     const otp = randomInt(100000, 1000000).toString();
     const codeHash = await hash(otp);
     const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.verificationCode.updateMany({
+      // Serialize resend attempts per account so parallel requests cannot
+      // bypass the 60-second cooldown or the SRS five-per-hour limit.
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.id}::uuid FOR UPDATE`;
+
+      const latest = await tx.verificationCode.findFirst({
+        where: { userId: user.id, purpose, target },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (latest && now.getTime() - latest.createdAt.getTime() < 60 * 1000) {
+        throw new HttpException(
+          'Please wait 60 seconds before requesting another OTP.',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
+      // SRS: cap OTP sends per contact and purpose, not per account.
+      // The initial registration send is included in the same one-hour window.
+      const recentCount = await tx.verificationCode.count({
         where: {
-          userId: user.id,
           purpose,
           target,
-          consumedAt: null,
+          createdAt: { gte: new Date(now.getTime() - 60 * 60 * 1000) },
         },
-        data: {
-          consumedAt: now,
-        },
+      });
+      if (recentCount >= 5) {
+        throw new HttpException(
+          'The OTP request limit has been reached. Try again later.',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
+      await tx.verificationCode.updateMany({
+        where: { userId: user.id, purpose, target, consumedAt: null },
+        data: { consumedAt: now },
       });
 
       await tx.verificationCode.create({
-        data: {
-          userId: user.id,
-          purpose,
-          target,
-          codeHash,
-          expiresAt,
-        },
+        data: { userId: user.id, purpose, target, codeHash, expiresAt },
       });
     });
 
-    let delivered = purpose !== 'EMAIL';
+    let deliveryStatus: 'SENT' | 'FAILED' | 'NOT_CONFIGURED' | 'DEV_LOG_ONLY';
     if (purpose === 'EMAIL') {
-      delivered = await this.emailOtpService.sendOtpEmail({
+      const sent = await this.emailOtpService.sendOtpEmail({
         to: target,
         name: user.name,
         otp,
         expiresInMinutes: 5,
       });
+      deliveryStatus = sent ? 'SENT' : 'FAILED';
+    } else {
+      deliveryStatus = process.env.NODE_ENV === 'production' ? 'NOT_CONFIGURED' : 'DEV_LOG_ONLY';
     }
 
-    if (['development', 'test'].includes(process.env.NODE_ENV ?? '')) {
+    if (process.env.NODE_ENV !== 'production') {
       console.info(
         `[DEV OTP] ${purpose} (${this.maskTarget(target, purpose)}): ${otp}`,
       );
@@ -283,7 +284,7 @@ export class AuthService {
 
     return {
       message: `A new ${purpose === 'EMAIL' ? 'email' : 'phone'} verification OTP has been generated.`,
-      delivered,
+      deliveryStatus,
       expiresInSeconds: 300,
       retryAfterSeconds: 60,
     };
@@ -375,9 +376,10 @@ export class AuthService {
         purpose === 'EMAIL' ? now : currentUser.emailVerifiedAt;
       const phoneVerifiedAt =
         purpose === 'PHONE' ? now : currentUser.phoneVerifiedAt;
+      // SRS FR-CUS-001 allows email-first activation when SMS is unavailable.
+      // Phone verification must be enforced by order placement before checkout.
       const shouldActivate =
         Boolean(emailVerifiedAt) &&
-        Boolean(phoneVerifiedAt) &&
         currentUser.status === 'PENDING_VERIFICATION';
 
       await tx.user.update({
@@ -449,7 +451,7 @@ export class AuthService {
 
     if (user.status === 'PENDING_VERIFICATION') {
       throw new UnauthorizedException(
-        'Please verify your email and phone before logging in.',
+        'Please verify your email before logging in.',
       );
     }
 
@@ -468,11 +470,30 @@ export class AuthService {
     const roles = user.roles.map((r) => r.role);
     const refreshRawToken = randomBytes(32).toString('hex');
     const refreshTokenHash = this.hashToken(refreshRawToken);
-    const ttl = getAuthTtls();
-    const expiresAt = new Date(Date.now() + ttl.refreshSeconds * 1000);
+    const expiresAt = new Date(Date.now() + refreshLifetimeMs());
 
-    const session = await this.prisma.userSession.create({
+    const sessionId = randomUUID();
+    // Sign both tokens before persisting the session so a signing failure cannot
+    // leave an unreachable active session row behind.
+    const [accessToken, refreshToken] = await Promise.all([
+      this.jwtService.signAsync(
+        { sub: user.id, sid: sessionId, roles },
+        { secret: accessSecret, expiresIn: accessLifetimeSeconds() },
+      ),
+      this.jwtService.signAsync(
+        {
+          sub: user.id,
+          sid: sessionId,
+          jti: refreshRawToken,
+          type: 'refresh',
+        },
+        { secret: refreshSecret, expiresIn: refreshLifetimeSeconds() },
+      ),
+    ]);
+
+    await this.prisma.userSession.create({
       data: {
+        id: sessionId,
         userId: user.id,
         refreshTokenHash,
         userAgent: meta.userAgent ?? null,
@@ -481,22 +502,6 @@ export class AuthService {
       },
       select: { id: true },
     });
-
-    const [accessToken, refreshToken] = await Promise.all([
-      this.jwtService.signAsync(
-        { sub: user.id, sid: session.id, roles },
-        { secret: accessSecret, expiresIn: ttl.accessSeconds },
-      ),
-      this.jwtService.signAsync(
-        {
-          sub: user.id,
-          sid: session.id,
-          jti: refreshRawToken,
-          type: 'refresh',
-        },
-        { secret: refreshSecret, expiresIn: ttl.refreshSeconds },
-      ),
-    ]);
 
     return {
       message: 'Login successful.',
@@ -554,9 +559,6 @@ export class AuthService {
       select: {
         id: true,
         userId: true,
-        refreshTokenHash: true,
-        previousRefreshTokenHash: true,
-        rotatedAt: true,
         user: {
           select: {
             roles: { select: { role: true } },
@@ -569,39 +571,17 @@ export class AuthService {
       throw new UnauthorizedException('Session is invalid or expired.');
     }
 
-    if (session.refreshTokenHash !== incomingHash) {
-      // An older token was presented. Right after a rotation that is a
-      // harmless race (two tabs); later it means the token was copied.
-      const withinGrace =
-        session.previousRefreshTokenHash === incomingHash &&
-        session.rotatedAt !== null &&
-        now.getTime() - session.rotatedAt.getTime() <=
-          getReuseGraceSeconds() * 1000;
-      if (!withinGrace) {
-        await this.prisma.userSession.updateMany({
-          where: { id: session.id, revokedAt: null },
-          data: { revokedAt: now },
-        });
-        this.logger.warn(
-          `Refresh token reuse detected; session ${session.id} was revoked.`,
-        );
-      }
-      throw new UnauthorizedException(
-        'Refresh token is invalid, expired, or already used.',
-      );
-    }
-
-    const ttl = getAuthTtls();
     const nextRefreshRaw = randomBytes(32).toString('hex');
     const nextRefreshHash = this.hashToken(nextRefreshRaw);
-    const nextExpiresAt = new Date(Date.now() + ttl.refreshSeconds * 1000);
+    const nextExpiresAt = new Date(
+      Date.now() + refreshLifetimeMs(),
+    );
 
     const roles = session.user.roles.map((r) => r.role);
-    // Sign first: a signing failure must not consume the current token.
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(
         { sub: session.userId, sid: session.id, roles },
-        { secret: accessSecret, expiresIn: ttl.accessSeconds },
+        { secret: accessSecret, expiresIn: accessLifetimeSeconds() },
       ),
       this.jwtService.signAsync(
         {
@@ -610,11 +590,10 @@ export class AuthService {
           jti: nextRefreshRaw,
           type: 'refresh',
         },
-        { secret: refreshSecret, expiresIn: ttl.refreshSeconds },
+        { secret: refreshSecret, expiresIn: refreshLifetimeSeconds() },
       ),
     ]);
 
-    // Compare-and-swap on the current hash: only one concurrent caller wins.
     const rotated = await this.prisma.userSession.updateMany({
       where: {
         id: session.id,
@@ -625,14 +604,22 @@ export class AuthService {
       },
       data: {
         refreshTokenHash: nextRefreshHash,
-        previousRefreshTokenHash: incomingHash,
-        rotatedAt: now,
         expiresAt: nextExpiresAt,
         lastUsedAt: now,
       },
     });
 
     if (rotated.count !== 1) {
+      // A validly signed refresh token whose hash no longer matches is a
+      // reuse signal. Revoke this session so the entire token family ends.
+      await this.prisma.userSession.updateMany({
+        where: {
+          id: session.id,
+          userId: session.userId,
+          revokedAt: null,
+        },
+        data: { revokedAt: now },
+      });
       throw new UnauthorizedException(
         'Refresh token is invalid, expired, or already used.',
       );
@@ -644,7 +631,6 @@ export class AuthService {
       refreshToken,
     };
   }
-
   async logout(dto: Required<LogoutDto>) {
     const refreshSecret = process.env.JWT_REFRESH_SECRET;
     if (!refreshSecret) {
@@ -657,9 +643,14 @@ export class AuthService {
         { secret: refreshSecret },
       );
 
-      if (typeof payload.sid === 'string') {
+      if (
+        payload.type === 'refresh' &&
+        typeof payload.sub === 'string' &&
+        typeof payload.sid === 'string' &&
+        typeof payload.jti === 'string'
+      ) {
         await this.prisma.userSession.updateMany({
-          where: { id: payload.sid, revokedAt: null },
+          where: { id: payload.sid, userId: payload.sub, revokedAt: null },
           data: { revokedAt: new Date() },
         });
       }

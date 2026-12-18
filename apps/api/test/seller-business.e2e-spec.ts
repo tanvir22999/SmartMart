@@ -161,16 +161,18 @@ describe.skipIf(!testDatabase)('Seller business registration (e2e)', () => {
     const second = await signedInUser();
     const name = `Duplicate ${Date.now()}`;
 
-    for (const [user, owner] of [
-      [first, 'First Owner'],
-      [second, 'Second Owner'],
-    ] as const) {
-      await request(app.getHttpServer())
+    const [firstSubmission, secondSubmission] = await Promise.all([
+      request(app.getHttpServer())
         .post('/api/v1/seller/business')
-        .set('Authorization', user.auth)
-        .send(business({ businessName: name, ownerName: owner }))
-        .expect(201);
-    }
+        .set('Authorization', first.auth)
+        .send(business({ businessName: name, ownerName: 'First Owner' })),
+      request(app.getHttpServer())
+        .post('/api/v1/seller/business')
+        .set('Authorization', second.auth)
+        .send(business({ businessName: name, ownerName: 'Second Owner' })),
+    ]);
+    expect(firstSubmission.status).toBe(201);
+    expect(secondSubmission.status).toBe(201);
 
     const mine = await request(app.getHttpServer())
       .get('/api/v1/seller/business')
@@ -182,7 +184,6 @@ describe.skipIf(!testDatabase)('Seller business registration (e2e)', () => {
       where: { userId: { in: [first.id, second.id] } },
       select: { userId: true, nameFlagged: true },
     });
-    expect(flags.find((f: any) => f.userId === first.id).nameFlagged).toBe(false);
-    expect(flags.find((f: any) => f.userId === second.id).nameFlagged).toBe(true);
+    expect(flags.map((f: any) => f.nameFlagged).sort()).toEqual([false, true]);
   });
 });

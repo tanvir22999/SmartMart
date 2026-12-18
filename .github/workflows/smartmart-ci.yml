@@ -1,0 +1,232 @@
+name: SmartMart integration CI
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+  workflow_dispatch:
+
+concurrency:
+  group: smartmart-pr-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck, lint, tests, builds and disposable DB
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgis/postgis:17-3.7
+        env:
+          POSTGRES_USER: smartmart_ci
+          POSTGRES_PASSWORD: smartmart_ci_password
+          POSTGRES_DB: smartmart_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U smartmart_ci -d smartmart_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CI: true
+      DATABASE_URL: postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_ci?schema=public
+      TEST_DATABASE_URL: postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_ci?schema=public
+      SHADOW_DATABASE_URL: postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_shadow?schema=public
+      JWT_ACCESS_SECRET: smartmart-ci-access-secret-not-for-production
+      JWT_REFRESH_SECRET: smartmart-ci-refresh-secret-not-for-production
+      LOGIN_ATTEMPT_SECRET: smartmart-ci-login-attempt-secret-not-for-production
+      FILE_STORAGE_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      API_INTERNAL_URL: http://localhost:3001
+      NEXT_PUBLIC_API_URL: /api/v1
+      NEXT_TELEMETRY_DISABLED: 1
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/api/package-lock.json
+            apps/web/package-lock.json
+
+      - name: Install root tools
+        run: npm ci
+
+      - name: Install API dependencies
+        run: npm ci --prefix apps/api
+
+      - name: Install web dependencies
+        run: npm ci --prefix apps/web
+
+      - name: Dependency security audit
+        run: |
+          set +e
+          npm audit --audit-level=high
+          root_status=$?
+          npm --prefix apps/api audit --audit-level=high
+          api_status=$?
+          npm --prefix apps/web audit --audit-level=high
+          web_status=$?
+          set -e
+          if [ "$root_status" -ne 0 ] || [ "$api_status" -ne 0 ] || [ "$web_status" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Generate Prisma client
+        run: npx prisma generate --schema prisma/schema.prisma
+
+      - name: Apply migrations to disposable PostgreSQL
+        run: npx prisma migrate deploy --schema prisma/schema.prisma
+
+      - name: Seed required test category
+        run: |
+          psql "postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_ci" -v ON_ERROR_STOP=1 -c "INSERT INTO \"Category\" (\"id\", \"nameEn\", \"nameBn\", \"slug\") VALUES (gen_random_uuid(), 'Grocery', 'মুদি', 'grocery') ON CONFLICT (\"slug\") DO NOTHING;"
+
+      - name: Verify Prisma migration status
+        run: npx prisma migrate status --schema prisma/schema.prisma
+
+      - name: Capture Prisma schema drift
+        run: |
+          psql "postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_ci" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE smartmart_shadow;'
+          set +e
+          npx prisma migrate diff \
+            --from-migrations prisma/migrations \
+            --to-schema prisma/schema.prisma \
+            --script \
+            --exit-code \
+            > schema-drift.sql
+          diff_status=$?
+          set -e
+          if [ "$diff_status" -eq 0 ]; then
+            echo "No Prisma schema drift detected."
+          elif [ "$diff_status" -eq 2 ]; then
+            echo "Prisma schema drift detected; review the report below."
+            cat schema-drift.sql
+            exit 1
+          else
+            exit "$diff_status"
+          fi
+
+      - name: API typecheck
+        run: npm run typecheck --prefix apps/api
+
+      - name: Web application typecheck
+        run: npm run typecheck --prefix apps/web
+
+      - name: Web test typecheck
+        run: npm run typecheck:tests --prefix apps/web
+
+      - name: API lint
+        run: npm run lint --prefix apps/api
+
+      - name: Web lint
+        run: npm run lint --prefix apps/web
+
+      - name: API unit tests
+        run: npm run test --prefix apps/api
+
+      - name: Web unit tests
+        run: npm run test --prefix apps/web
+
+      - name: API E2E tests (disposable PostgreSQL only)
+        run: npm run test:e2e --prefix apps/api
+
+      - name: Verify stock-history migration upgrades an existing disposable database
+        shell: bash
+        run: |
+          set -euo pipefail
+          postgres_url='postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/postgres'
+          upgrade_url='postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_upgrade'
+          cleanup_upgrade_db() {
+            psql "$postgres_url" -v ON_ERROR_STOP=1 -c 'DROP DATABASE IF EXISTS smartmart_upgrade WITH (FORCE);' >/dev/null
+          }
+          cleanup_upgrade_db
+          trap cleanup_upgrade_db EXIT
+          psql "$postgres_url" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE smartmart_upgrade TEMPLATE smartmart_ci;'
+          psql "$upgrade_url" -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER TABLE "StockMovement" DROP CONSTRAINT IF EXISTS "StockMovement_inventoryId_fkey";
+          ALTER TABLE "StockMovement"
+            ADD CONSTRAINT "StockMovement_inventoryId_fkey"
+            FOREIGN KEY ("inventoryId") REFERENCES "Inventory"("id")
+            ON DELETE CASCADE ON UPDATE CASCADE;
+          DROP TRIGGER IF EXISTS "StockMovement_append_only" ON "StockMovement";
+          DROP FUNCTION IF EXISTS "reject_stock_movement_change"();
+          DELETE FROM "_prisma_migrations"
+          WHERE "migration_name" = '20261217180000_stock_movement_integrity';
+          SQL
+          DATABASE_URL="$upgrade_url" npx prisma migrate deploy --schema prisma/schema.prisma
+
+          movement_id=$(psql "$upgrade_url" -At -v ON_ERROR_STOP=1 -c 'SELECT "id" FROM "StockMovement" ORDER BY "createdAt" LIMIT 1;')
+          if [[ -z "$movement_id" ]]; then
+            echo "Upgrade test requires existing stock movement rows."
+            exit 1
+          fi
+          inventory_id=$(psql "$upgrade_url" -At -v ON_ERROR_STOP=1 -c "SELECT \"inventoryId\" FROM \"StockMovement\" WHERE \"id\" = '$movement_id';")
+          fk_action=$(psql "$upgrade_url" -At -v ON_ERROR_STOP=1 -c "SELECT confdeltype FROM pg_constraint WHERE conname = 'StockMovement_inventoryId_fkey';")
+          if [[ "$fk_action" != "r" ]]; then
+            echo "StockMovement inventory foreign key is not ON DELETE RESTRICT (got '$fk_action')."
+            exit 1
+          fi
+
+          if update_output=$(psql "$upgrade_url" -v ON_ERROR_STOP=1 -c "UPDATE \"StockMovement\" SET \"reason\" = \"reason\" WHERE \"id\" = '$movement_id';" 2>&1); then
+            echo "StockMovement UPDATE unexpectedly succeeded."
+            exit 1
+          fi
+          if ! grep -Fq 'StockMovement is append-only' <<<"$update_output"; then
+            printf '%s\n' "$update_output"
+            exit 1
+          fi
+
+          if delete_output=$(psql "$upgrade_url" -v ON_ERROR_STOP=1 -c "DELETE FROM \"StockMovement\" WHERE \"id\" = '$movement_id';" 2>&1); then
+            echo "StockMovement DELETE unexpectedly succeeded."
+            exit 1
+          fi
+          if ! grep -Fq 'StockMovement is append-only' <<<"$delete_output"; then
+            printf '%s\n' "$delete_output"
+            exit 1
+          fi
+
+          psql "$upgrade_url" -v ON_ERROR_STOP=1 -c 'ALTER TABLE "StockMovement" DISABLE TRIGGER "StockMovement_append_only";'
+          if inventory_delete_output=$(psql "$upgrade_url" -v ON_ERROR_STOP=1 -c "DELETE FROM \"Inventory\" WHERE \"id\" = '$inventory_id';" 2>&1); then
+            psql "$upgrade_url" -v ON_ERROR_STOP=1 -c 'ALTER TABLE "StockMovement" ENABLE TRIGGER "StockMovement_append_only";'
+            echo "Inventory DELETE unexpectedly succeeded despite stock history."
+            exit 1
+          fi
+          psql "$upgrade_url" -v ON_ERROR_STOP=1 -c 'ALTER TABLE "StockMovement" ENABLE TRIGGER "StockMovement_append_only";'
+          if ! grep -Fq 'violates foreign key constraint "StockMovement_inventoryId_fkey"' <<<"$inventory_delete_output"; then
+            printf '%s\n' "$inventory_delete_output"
+            exit 1
+          fi
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Web browser E2E tests
+        run: npm run test:e2e --prefix apps/web
+
+      - name: API production build
+        run: npm run build --prefix apps/api
+
+      - name: Web production build
+        run: npm run build --prefix apps/web
+
+      - name: Upload Prisma drift report
+        if: always() && hashFiles('schema-drift.sql') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: smartmart-prisma-schema-drift
+          path: schema-drift.sql
+          if-no-files-found: ignore

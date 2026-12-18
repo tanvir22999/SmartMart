@@ -15,6 +15,7 @@ describe('AuthService login security and email OTP', () => {
   let loginAttempts: any;
   let emailOtpService: any;
   let passwordHash: string;
+  let transaction: any;
 
   const user = {
     id: 'user-123',
@@ -31,6 +32,21 @@ describe('AuthService login security and email OTP', () => {
     process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-only';
     passwordHash = await hash('CorrectPassword123!');
 
+    transaction = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      verificationCode: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        count: vi.fn().mockResolvedValue(0),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        create: vi.fn().mockResolvedValue({}),
+        update: vi.fn(),
+      },
+      user: {
+        findUnique: vi.fn(),
+        update: vi.fn(),
+      },
+    };
+
     prisma = {
       user: {
         findFirst: vi.fn(),
@@ -39,9 +55,7 @@ describe('AuthService login security and email OTP', () => {
         create: vi.fn(),
       },
       userSession: {
-        create: vi.fn().mockResolvedValue({
-          id: 'session-123',
-        }),
+        create: vi.fn().mockResolvedValue({ id: 'session-123' }),
         findFirst: vi.fn(),
         update: vi.fn(),
         updateMany: vi.fn(),
@@ -52,19 +66,7 @@ describe('AuthService login security and email OTP', () => {
         updateMany: vi.fn(),
         create: vi.fn(),
       },
-      $transaction: vi.fn(async (callback) =>
-        callback({
-          verificationCode: {
-            updateMany: vi.fn(),
-            create: vi.fn(),
-            update: vi.fn(),
-          },
-          user: {
-            findUnique: vi.fn(),
-            update: vi.fn(),
-          },
-        }),
-      ),
+      $transaction: vi.fn(async (callback) => callback(transaction)),
     };
 
     jwtService = {
@@ -114,6 +116,21 @@ describe('AuthService login security and email OTP', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  it('rejects common passwords before creating an account', async () => {
+    await expect(service.register({
+      name: 'Test Customer',
+      email: 'customer@example.com',
+      phone: '+8801712345678',
+      password: 'Password123',
+      ageConfirmed: true,
+      acceptedTerms: true,
+      acceptedPrivacy: true,
+    })).rejects.toThrow('Choose a password that is not commonly used.');
+
+    expect(prisma.user.create).not.toHaveBeenCalled();
+    expect(emailOtpService.sendOtpEmail).not.toHaveBeenCalled();
   });
 
   it('should record account and IP failures for an incorrect password', async () => {
@@ -199,6 +216,116 @@ describe('AuthService login security and email OTP', () => {
     expect(result.accessToken).toBe('test-access-token');
   });
 
+  it('revokes the session when a previously rotated refresh token is reused', async () => {
+    prisma.userSession.findFirst.mockResolvedValue({
+      id: 'session-123',
+      userId: 'user-123',
+      user: { roles: [{ role: 'CUSTOMER' }] },
+    });
+    prisma.userSession.updateMany
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
+    jwtService.verifyAsync.mockResolvedValue({
+      sub: 'user-123',
+      sid: 'session-123',
+      jti: 'previous-refresh-token-id',
+      type: 'refresh',
+    });
+
+    await expect(service.refresh({ refreshToken: 'replayed-refresh-token' }))
+      .rejects.toThrow('Refresh token is invalid, expired, or already used.');
+
+    expect(prisma.userSession.updateMany).toHaveBeenNthCalledWith(2, {
+      where: {
+        id: 'session-123',
+        userId: 'user-123',
+        revokedAt: null,
+      },
+      data: { revokedAt: expect.any(Date) },
+    });
+  });
+
+  it('activates a customer after email verification when SMS is unavailable', async () => {
+    prisma.verificationCode.findFirst.mockResolvedValue({
+      id: 'email-code-1',
+      userId: 'user-123',
+      codeHash: await hash('123456'),
+      attempts: 0,
+    });
+    transaction.user.findUnique.mockResolvedValue({
+      emailVerifiedAt: null,
+      phoneVerifiedAt: null,
+      status: 'PENDING_VERIFICATION',
+    });
+
+    await service.verifyOtp({
+      purpose: 'EMAIL',
+      target: 'customer@example.com',
+      code: '123456',
+    });
+
+    expect(transaction.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-123' },
+      data: {
+        emailVerifiedAt: expect.any(Date),
+        status: 'ACTIVE',
+      },
+    });
+  });
+
+  it('does not activate an account from phone verification before email verification', async () => {
+    prisma.verificationCode.findFirst.mockResolvedValue({
+      id: 'phone-code-1',
+      userId: 'user-123',
+      codeHash: await hash('654321'),
+      attempts: 0,
+    });
+    transaction.user.findUnique.mockResolvedValue({
+      emailVerifiedAt: null,
+      phoneVerifiedAt: null,
+      status: 'PENDING_VERIFICATION',
+    });
+
+    await service.verifyOtp({
+      purpose: 'PHONE',
+      target: '+8801712345678',
+      code: '654321',
+    });
+
+    expect(transaction.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-123' },
+      data: { phoneVerifiedAt: expect.any(Date) },
+    });
+  });
+
+  it('revokes only the user session represented by a valid refresh token on logout', async () => {
+    jwtService.verifyAsync.mockResolvedValue({
+      sub: 'user-123',
+      sid: 'session-123',
+      jti: 'refresh-token-id',
+      type: 'refresh',
+    });
+
+    await service.logout({ refreshToken: 'valid-refresh-token' });
+
+    expect(prisma.userSession.updateMany).toHaveBeenCalledWith({
+      where: { id: 'session-123', userId: 'user-123', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+  });
+
+  it('does not revoke a session for a non-refresh token payload on logout', async () => {
+    jwtService.verifyAsync.mockResolvedValue({
+      sub: 'user-123',
+      sid: 'session-123',
+      type: 'access',
+    });
+
+    await service.logout({ refreshToken: 'wrong-token-type' });
+
+    expect(prisma.userSession.updateMany).not.toHaveBeenCalled();
+  });
+
   it('should not count an unverified account as a wrong password', async () => {
     prisma.user.findFirst.mockResolvedValue({
       ...user,
@@ -212,7 +339,7 @@ describe('AuthService login security and email OTP', () => {
         password: 'CorrectPassword123!',
       }),
     ).rejects.toThrow(
-      'Please verify your email and phone before logging in.',
+      'Please verify your email before logging in.',
     );
 
     expect(loginAttempts.recordFailure).not.toHaveBeenCalled();
@@ -248,22 +375,95 @@ describe('AuthService login security and email OTP', () => {
       }),
     );
     expect(result.message).toBe(
-      'Registration successful. Please verify your email and phone.',
+      'Registration successful. Verify your email to sign in; verify your phone before placing an order.',
     );
   });
 
-  it('reports whether the registration email was actually delivered', async () => {
-    prisma.user.create.mockResolvedValue({
-      id: 'user-123', name: 'Test Customer', email: 'customer@example.com',
-      phone: '+8801712345678', status: 'PENDING_VERIFICATION', createdAt: new Date(),
+  it('serializes OTP resends and enforces the per-contact hourly request cap', async () => {
+    const phone = '+8801712345678';
+    prisma.user.findFirst.mockResolvedValue({
+      id: 'user-123',
+      name: 'Test Customer',
+      emailVerifiedAt: null,
+      phoneVerifiedAt: null,
     });
-    const input = {
-      name: 'Test Customer', email: 'customer@example.com', phone: '+8801712345678',
-      password: 'CorrectPassword123!', ageConfirmed: true, acceptedTerms: true, acceptedPrivacy: true,
-    };
-    expect((await service.register(input)).emailOtpDelivered).toBe(true);
-    emailOtpService.sendOtpEmail.mockResolvedValueOnce(false);
-    expect((await service.register(input)).emailOtpDelivered).toBe(false);
+    transaction.verificationCode.count.mockResolvedValue(5);
+
+    await expect(service.resendOtp({
+      purpose: 'PHONE',
+      target: phone,
+    })).rejects.toThrow('The OTP request limit has been reached. Try again later.');
+
+    expect(transaction.$queryRaw).toHaveBeenCalled();
+    expect(transaction.verificationCode.count).toHaveBeenCalledWith({
+      where: { purpose: 'PHONE', target: phone, createdAt: { gte: expect.any(Date) } },
+    });
+    expect(transaction.verificationCode.create).not.toHaveBeenCalled();
+  });
+
+  it('reports failed email delivery when an OTP resend cannot be delivered', async () => {
+    prisma.user.findFirst.mockResolvedValue({
+      id: 'user-123',
+      name: 'Test Customer',
+      emailVerifiedAt: null,
+      phoneVerifiedAt: null,
+    });
+    transaction.verificationCode.count.mockResolvedValue(0);
+    transaction.verificationCode.findFirst.mockResolvedValue(null);
+    emailOtpService.sendOtpEmail.mockResolvedValue(false);
+
+    const result = await service.resendOtp({
+      purpose: 'EMAIL',
+      target: 'customer@example.com',
+    });
+
+    expect(result.deliveryStatus).toBe('FAILED');
+  });
+
+  it('enforces the 60-second OTP resend cooldown', async () => {
+    prisma.user.findFirst.mockResolvedValue({
+      id: 'user-123',
+      name: 'Test Customer',
+      emailVerifiedAt: null,
+      phoneVerifiedAt: null,
+    });
+    transaction.verificationCode.findFirst.mockResolvedValue({
+      createdAt: new Date(Date.now() - 30_000),
+    });
+
+    await expect(service.resendOtp({
+      purpose: 'EMAIL',
+      target: 'customer@example.com',
+    })).rejects.toThrow('Please wait 60 seconds before requesting another OTP.');
+
+    expect(transaction.verificationCode.create).not.toHaveBeenCalled();
+  });
+
+  it('reports failed email delivery without pretending the OTP was sent', async () => {
+    prisma.user.create.mockResolvedValue({
+      id: 'user-123',
+      name: 'Test Customer',
+      email: 'customer@example.com',
+      phone: '+8801712345678',
+      status: 'PENDING_VERIFICATION',
+      createdAt: new Date(),
+    });
+    emailOtpService.sendOtpEmail.mockResolvedValue(false);
+
+    const result = await service.register({
+      name: 'Test Customer',
+      email: 'customer@example.com',
+      phone: '+8801712345678',
+      password: 'CorrectPassword123!',
+      ageConfirmed: true,
+      acceptedTerms: true,
+      acceptedPrivacy: true,
+    });
+
+    expect(result.emailDeliveryStatus).toBe('FAILED');
+    expect(result.phoneDeliveryStatus).toBe(
+      process.env.NODE_ENV === 'production' ? 'NOT_CONFIGURED' : 'DEV_LOG_ONLY',
+    );
   });
 
   it('should send a new email OTP when resending for unverified email', async () => {

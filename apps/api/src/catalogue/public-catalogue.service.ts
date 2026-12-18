@@ -12,7 +12,7 @@ const publicListing = {
   status: 'ACTIVE',
   deletedAt: null,
   shop: { status: 'ACTIVE', seller: { status: 'APPROVED' } },
-  variant: { product: { status: 'ACTIVE' } },
+  variant: { product: { status: 'ACTIVE', category: { isActive: true, isRestricted: false } } },
 } satisfies Prisma.ListingWhereInput;
 
 const offerInclude = {
@@ -109,9 +109,9 @@ export class PublicCatalogueService {
     if (dto.categoryId) {
       const rows = await this.prisma.$queryRaw<{ id: string }[]>`
         WITH RECURSIVE tree AS (
-          SELECT "id" FROM "Category" WHERE "id" = ${dto.categoryId}::uuid AND "isActive"
+          SELECT "id" FROM "Category" WHERE "id" = ${dto.categoryId}::uuid AND "isActive" AND NOT "isRestricted"
           UNION ALL
-          SELECT c."id" FROM "Category" c JOIN tree t ON c."parentId" = t."id" WHERE c."isActive"
+          SELECT c."id" FROM "Category" c JOIN tree t ON c."parentId" = t."id" WHERE c."isActive" AND NOT c."isRestricted"
         ) SELECT "id" FROM tree`;
       if (rows.length === 0) return { items: [], page, pageSize, total: 0 };
       fragments.push(Prisma.sql`p."categoryId" IN (${Prisma.join(rows.map((row) => row.id))})`);
@@ -128,19 +128,23 @@ export class PublicCatalogueService {
     if (dto.minPrice !== undefined) offerFilters.push(Prisma.sql`o.price >= ${dto.minPrice}::float8`);
     if (dto.maxPrice !== undefined) offerFilters.push(Prisma.sql`o.price <= ${dto.maxPrice}::float8`);
     if (dto.condition) offerFilters.push(Prisma.sql`o.condition = ${dto.condition}::"ItemCondition"`);
-    if (dto.inStock === true) offerFilters.push(Prisma.sql`o.avail > 0`);
-    if (dto.inStock === false) offerFilters.push(Prisma.sql`o.avail <= 0`);
     if (dto.radiusKm !== undefined) offerFilters.push(Prisma.sql`o.dist <= ${dto.radiusKm}::float8`);
+    const availabilityFilter =
+      dto.inStock === undefined
+        ? Prisma.empty
+        : dto.inStock
+          ? Prisma.sql`HAVING bool_or(o.avail > 0)`
+          : Prisma.sql`HAVING NOT bool_or(o.avail > 0)`;
 
     const relevance = q
       ? Prisma.sql`GREATEST(similarity(lower(p."nameEn"), ${q}::text), similarity(lower(coalesce(p."nameBn", '')), ${q}::text), CASE WHEN ${text} LIKE ${'%' + escapeLike(q) + '%'} THEN 0.6 ELSE 0 END)`
       : Prisma.sql`0::float8`;
     const order =
       dto.sort === 'price'
-        ? Prisma.sql`min_price ASC, relevance DESC, "nameEn" ASC`
+        ? Prisma.sql`min_price ASC, relevance DESC, p."nameEn" ASC, p."id" ASC`
         : dto.sort === 'distance'
-          ? Prisma.sql`nearest_km ASC NULLS LAST, relevance DESC, "nameEn" ASC`
-          : Prisma.sql`relevance DESC, "nameEn" ASC`;
+          ? Prisma.sql`nearest_km ASC NULLS LAST, relevance DESC, p."nameEn" ASC, p."id" ASC`
+          : Prisma.sql`relevance DESC, p."nameEn" ASC, p."id" ASC`;
 
     const rows = await this.prisma.$queryRaw<
       Array<{
@@ -158,7 +162,7 @@ export class PublicCatalogueService {
                THEN l."salePrice" ELSE l."regularPrice" END::float8 AS price,
           COALESCE((SELECT SUM(i."onHand" - i."reserved") FROM "Inventory" i
                     JOIN "ShopBranch" b ON b."id" = i."branchId"
-                    WHERE i."listingId" = l."id" AND b."status" = 'ACTIVE'), 0)::float8 AS avail,
+                    WHERE i."listingId" = l."id" AND b."shopId" = l."shopId" AND b."status" = 'ACTIVE'), 0)::float8 AS avail,
           ${distance} AS dist
         FROM "Listing" l
         JOIN "ProductVariant" v ON v."id" = l."variantId"
@@ -176,11 +180,12 @@ export class PublicCatalogueService {
         ${relevance}::float8 AS relevance,
         count(*) OVER() AS total
       FROM "Product" p
-      JOIN "Category" c ON c."id" = p."categoryId" AND c."isActive"
+      JOIN "Category" c ON c."id" = p."categoryId" AND c."isActive" AND NOT c."isRestricted"
       LEFT JOIN "Brand" br ON br."id" = p."brandId"
       JOIN o ON o."productId" = p."id"
       WHERE ${Prisma.join([Prisma.sql`p."status" = 'ACTIVE'`, ...offerFilters, ...fragments], ' AND ')}
       GROUP BY p."id", br."name", br."nameBn", c."id"
+      ${availabilityFilter}
       ORDER BY ${order}
       LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`;
 
@@ -205,7 +210,7 @@ export class PublicCatalogueService {
 
   async product(id: string) {
     const product = await this.prisma.product.findFirst({
-      where: { id, status: 'ACTIVE' },
+      where: { id, status: 'ACTIVE', category: { isActive: true, isRestricted: false } },
       select: {
         id: true, nameEn: true, nameBn: true, model: true, description: true, attributes: true,
         category: { select: { id: true, nameEn: true, nameBn: true } },
@@ -220,6 +225,9 @@ export class PublicCatalogueService {
   /** FR-CUS-012, 014: every shop selling the product, with highlights. */
   async offers(productId: string, query: OffersQueryDto) {
     const origin = this.origin(query.lat, query.lng);
+    if (query.sort === 'distance' && !origin) {
+      throw new BadRequestException('Location is required to sort offers by distance.');
+    }
     await this.product(productId);
     const listings = await this.prisma.listing.findMany({
       where: { ...publicListing, variant: { productId, product: { status: 'ACTIVE' }, ...(query.variantId ? { id: query.variantId } : {}) } },
@@ -265,13 +273,14 @@ export class PublicCatalogueService {
           : null,
         available: Number(inventory.onHand) - Number(inventory.reserved),
       }));
-      // A branch with nothing to sell is not where the customer can buy it.
-      const sellable = branches.some((branch) => branch.available > 0)
-        ? branches.filter((branch) => branch.available > 0)
-        : branches;
-      const nearest = sellable
-        .filter((branch) => branch.distanceKm !== null)
-        .sort((a, b) => a.distanceKm! - b.distanceKm!)[0] ?? sellable[0] ?? null;
+      // A nearby branch is useful only when the item is actually available there.
+      const availableBranches = branches.filter((branch) => branch.available > 0);
+      const nearest = [...availableBranches]
+        .sort((a, b) => {
+          if (a.distanceKm === null) return b.distanceKm === null ? 0 : 1;
+          if (b.distanceKm === null) return -1;
+          return a.distanceKm - b.distanceKm;
+        })[0] ?? null;
       const price = effectivePrice(listing);
       const regular = Number(listing.regularPrice);
       return {

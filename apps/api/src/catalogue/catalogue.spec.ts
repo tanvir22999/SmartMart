@@ -17,7 +17,6 @@ describe('expandTokens', () => {
   const synonyms = [
     { term: 'chal', canonical: 'rice' },
     { term: 'চাল', canonical: 'rice' },
-    { term: 'rice', canonical: 'rice' },
   ];
 
   it('links romanised Bangla, Bangla and English words', () => {
@@ -60,18 +59,15 @@ describe('highlightOffers (SRS FR-CUS-014 example)', () => {
     expect(labels.get('Y')).toEqual(['CHEAPEST', 'BEST_RATED']);
   });
 
-  it('omits LOWEST_TOTAL while no delivery charge is known, and awards it once one is', () => {
-    const none = highlightOffers([
-      { id: 'P', price: 10, deliveryCharge: null, inStock: true, distanceKm: null },
-      { id: 'Q', price: 12, deliveryCharge: null, inStock: true, distanceKm: null },
+  it('does not award lowest-total when any in-stock delivery charge is unknown', () => {
+    const { labels, totals } = highlightOffers([
+      { id: 'known', price: 100, deliveryCharge: 10, inStock: true, distanceKm: null },
+      { id: 'unknown', price: 90, deliveryCharge: null, inStock: true, distanceKm: null },
     ]);
-    expect([...none.labels.values()].flat()).not.toContain('LOWEST_TOTAL');
-    const some = highlightOffers([
-      { id: 'P', price: 10, deliveryCharge: 60, inStock: true, distanceKm: null },
-      { id: 'Q', price: 12, deliveryCharge: 0, inStock: true, distanceKm: null },
-    ]);
-    expect(some.labels.get('Q')).toContain('LOWEST_TOTAL');
-    expect(some.labels.get('P')).not.toContain('LOWEST_TOTAL');
+    expect(totals.get('known')).toBe(110);
+    expect(totals.get('unknown')).toBeNull();
+    expect(labels.get('known')).toEqual([]);
+    expect(labels.get('unknown')).toEqual(['CHEAPEST']);
   });
 
   it('gives no label when nothing is in stock', () => {
@@ -88,5 +84,8 @@ describe('distanceKm', () => {
     expect(km).toBeGreaterThan(209);
     expect(km).toBeLessThan(217);
     expect(distanceKm({ lat: 1, lng: 1 }, { lat: 1, lng: 1 })).toBe(0);
+    expect(
+      distanceKm({ lat: 0, lng: 0 }, { lat: 0, lng: 180 }),
+    ).toBeCloseTo(20015, 0);
   });
 });

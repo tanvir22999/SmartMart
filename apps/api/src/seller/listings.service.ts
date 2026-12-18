@@ -61,7 +61,7 @@ export class ListingsService {
   private async myShop(userId: string) {
     const shop = await this.prisma.shop.findFirst({
       where: { sellerId: userId },
-      select: { id: true, seller: { select: { status: true } }, branches: { select: { id: true } } },
+      select: { id: true, status: true, seller: { select: { status: true } }, branches: { select: { id: true } } },
     });
     if (!shop) throw new NotFoundException('No business is registered for this account.');
     return shop;
@@ -72,8 +72,11 @@ export class ListingsService {
     if (!dto.name && !dto.gtin) throw new BadRequestException('Send a name or a gtin.');
 
     if (dto.gtin) {
-      const variant = await this.prisma.productVariant.findUnique({
-        where: { gtin: dto.gtin },
+      const variant = await this.prisma.productVariant.findFirst({
+        where: {
+          gtin: dto.gtin,
+          product: { status: 'ACTIVE', category: { isActive: true, isRestricted: false } },
+        },
         select: { id: true, variantKey: true, product: { select: { id: true, nameEn: true, nameBn: true, status: true } } },
       });
       if (variant && variant.product.status === 'ACTIVE') {
@@ -86,6 +89,7 @@ export class ListingsService {
     const rows = await this.prisma.$queryRaw<{ id: string; score: number }[]>`
       SELECT p."id", GREATEST(similarity(lower(p."nameEn"), ${name}::text), similarity(lower(coalesce(p."nameBn", '')), ${name}::text)) AS score
       FROM "Product" p
+      JOIN "Category" c ON c."id" = p."categoryId" AND c."isActive" AND NOT c."isRestricted"
       WHERE p."status" = 'ACTIVE'
         ${dto.categoryId ? Prisma.sql`AND p."categoryId" = ${dto.categoryId}::uuid` : Prisma.empty}
         ${dto.brandId ? Prisma.sql`AND p."brandId" = ${dto.brandId}::uuid` : Prisma.empty}
@@ -131,7 +135,7 @@ export class ListingsService {
 
         if (wantsPublish) await this.assertRequiredAttributes(tx, variant.product.categoryId, variant);
 
-        const reason = this.blockedReason(shop.seller.status, variant.product.status, stock.length);
+        const reason = this.blockedReason(shop.status, shop.seller.status, variant.product.status, stock.length);
         const listing = await tx.listing.create({
           data: {
             shopId: shop.id,
@@ -170,7 +174,7 @@ export class ListingsService {
           });
         }
         return { id: listing.id, status: listing.status, reason: wantsPublish ? reason : 'NOT_REQUESTED' };
-      }),
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }),
     );
 
     return {
@@ -215,9 +219,13 @@ export class ListingsService {
     };
     this.checkPrices(next.regularPrice, next.salePrice, next.saleStarts, next.saleEnds);
 
+    const dateChanged = (a: Date | null, b: Date | null) =>
+      (a?.getTime() ?? null) !== (b?.getTime() ?? null);
     const priceChanged =
       next.regularPrice !== Number(current.regularPrice) ||
-      next.salePrice !== (current.salePrice === null ? null : Number(current.salePrice));
+      next.salePrice !== (current.salePrice === null ? null : Number(current.salePrice)) ||
+      dateChanged(next.saleStarts, current.saleStarts) ||
+      dateChanged(next.saleEnds, current.saleEnds);
 
     await this.run(() =>
       this.prisma.$transaction(async (tx) => {
@@ -247,16 +255,18 @@ export class ListingsService {
       return this.view(userId, id);
     }
     const shop = await this.myShop(userId);
-    const reason = this.blockedReason(shop.seller.status, listing.variant.product.status, listing.inventories.length);
+    const reason = this.blockedReason(shop.status, shop.seller.status, listing.variant.product.status, listing.inventories.length);
     if (reason) throw new ConflictException({ message: 'The listing cannot be activated yet.', reason });
-    await this.prisma.$transaction(async (tx) => {
-      await this.assertRequiredAttributes(tx, listing.variant.product.categoryId, listing.variant);
-      const updated = await tx.listing.updateMany({
-        where: { id, shopId: shop.id, deletedAt: null },
-        data: { status: 'ACTIVE' },
-      });
-      if (updated.count !== 1) throw new ConflictException('This listing can no longer be activated.');
-    });
+    await this.run(() =>
+      this.prisma.$transaction(async (tx) => {
+        await this.assertRequiredAttributes(tx, listing.variant.product.categoryId, listing.variant);
+        const updated = await tx.listing.updateMany({
+          where: { id, shopId: shop.id, deletedAt: null },
+          data: { status: 'ACTIVE' },
+        });
+        if (updated.count !== 1) throw new ConflictException('This listing can no longer be activated.');
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }),
+    );
     return this.view(userId, id);
   }
 
@@ -278,8 +288,9 @@ export class ListingsService {
     return listing;
   }
 
-  private blockedReason(sellerStatus: string, productStatus: string, stockRows: number) {
+  private blockedReason(shopStatus: string, sellerStatus: string, productStatus: string, stockRows: number) {
     if (sellerStatus !== 'APPROVED') return 'SELLER_NOT_VERIFIED';
+    if (shopStatus !== 'ACTIVE') return 'SHOP_NOT_ACTIVE';
     if (productStatus !== 'ACTIVE') return 'PRODUCT_PENDING_APPROVAL';
     if (stockRows === 0) return 'NO_STOCK_ENTERED';
     return null;
@@ -297,7 +308,13 @@ export class ListingsService {
 
   private async existingVariant(tx: Prisma.TransactionClient, variantId: string, userId: string) {
     const variant = await tx.productVariant.findFirst({
-      where: { id: variantId, product: { OR: [{ status: 'ACTIVE' }, { status: 'PENDING', createdById: userId }] } },
+      where: {
+          id: variantId,
+          product: {
+            OR: [{ status: 'ACTIVE' }, { status: 'PENDING', createdById: userId }],
+            category: { isActive: true, isRestricted: false },
+          },
+        },
       select: { id: true, attributes: true, product: { select: { id: true, nameEn: true, categoryId: true, status: true, attributes: true } } },
     });
     if (!variant) throw new NotFoundException('Catalogue product not found.');
@@ -337,6 +354,12 @@ export class ListingsService {
     categoryId: string,
     variant: { attributes: Prisma.JsonValue; product: { attributes: Prisma.JsonValue } },
   ) {
+    const category = await tx.category.findFirst({
+      where: { id: categoryId, isActive: true, isRestricted: false },
+      select: { id: true },
+    });
+    if (!category) throw new ConflictException('This category is inactive or restricted.');
+
     const definitions = await tx.attribute.findMany({
       where: { categoryId },
       select: { key: true, dataType: true, isRequired: true, isVariant: true },
@@ -361,11 +384,14 @@ export class ListingsService {
       if (!valid) invalid.push(definition.key);
     }
 
+    const definitionByKey = new Map(definitions.map((definition) => [definition.key, definition]));
     for (const key of Object.keys(productAttributes)) {
-      if (definitions.some((definition) => definition.key === key && definition.isVariant)) invalid.push(key);
+      const definition = definitionByKey.get(key);
+      if (!definition || definition.isVariant) invalid.push(key);
     }
     for (const key of Object.keys(variantAttributes)) {
-      if (definitions.some((definition) => definition.key === key && !definition.isVariant)) invalid.push(key);
+      const definition = definitionByKey.get(key);
+      if (!definition || !definition.isVariant) invalid.push(key);
     }
 
     if (missing.length) {
@@ -384,8 +410,15 @@ export class ListingsService {
       if (known?.code === 'P2002') {
         const target = JSON.stringify(known.meta?.target ?? '');
         throw new ConflictException(
-          target.includes('sku') ? 'This SKU is already used in your shop.' : 'You already list this product in this condition.',
+          target.includes('sku')
+            ? 'This SKU is already used in your shop.'
+            : target.includes('variantKey')
+              ? 'This product variant already exists in the catalogue.'
+              : 'You already list this product in this condition.',
         );
+      }
+      if (known?.code === 'P2034') {
+        throw new ConflictException('The listing changed concurrently. Please retry.');
       }
       throw error;
     }

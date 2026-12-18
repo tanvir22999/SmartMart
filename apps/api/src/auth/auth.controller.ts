@@ -1,4 +1,4 @@
-import {
+﻿import {
   Body,
   Controller,
   HttpCode,
@@ -99,7 +99,7 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const refreshToken = dto?.refreshToken ?? readRefreshCookie(request);
+    const refreshToken = readRefreshCookie(request) ?? dto?.refreshToken;
     response.clearCookie(REFRESH_COOKIE, refreshCookieOptions());
     if (!refreshToken) {
       return { message: 'Logout successful. Session revoked.' };
@@ -131,14 +131,21 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const presented = dto?.refreshToken ?? readRefreshCookie(request);
-    if (!presented) {
+    const incomingRefreshToken = readRefreshCookie(request) ?? dto?.refreshToken;
+    if (!incomingRefreshToken) {
       throw new UnauthorizedException('Refresh token is required.');
     }
-    const result = await this.authService.refresh({ refreshToken: presented });
-    const { refreshToken, ...publicResult } = result;
-    this.setRefreshCookie(response, refreshToken);
-    return publicResult;
+    try {
+      const result = await this.authService.refresh({ refreshToken: incomingRefreshToken });
+      const { refreshToken: rotatedRefreshToken, ...publicResult } = result;
+      this.setRefreshCookie(response, rotatedRefreshToken);
+      return publicResult;
+    } catch (error) {
+      if (error instanceof UnauthorizedException) {
+        response.clearCookie(REFRESH_COOKIE, refreshCookieOptions());
+      }
+      throw error;
+    }
   }
   private setRefreshCookie(response: Response, token: string) {
     response.cookie(REFRESH_COOKIE, token, {

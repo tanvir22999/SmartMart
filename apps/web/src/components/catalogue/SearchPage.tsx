@@ -5,7 +5,16 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import React, { useEffect, useState } from 'react';
 import { ApiError, type Locale } from '../../lib/api-client';
 import {
-  CategoryNode, Condition, ProductSummary, SearchResult, flattenCategories, getCategories, searchProducts, toQuery,
+  BrandOption,
+  CategoryNode,
+  Condition,
+  ProductSummary,
+  SearchResult,
+  flattenCategories,
+  getBrands,
+  getCategories,
+  searchProducts,
+  toQuery,
 } from '../../lib/catalogue';
 import { useLocale } from '../i18n/LocaleProvider';
 import { CatalogueShell, StatePanel, formatPrice, useTr } from './CatalogueShell';
@@ -17,13 +26,15 @@ export function parseFilters(params: URLSearchParams) {
   const num = (key: string) => (params.get(key) ? Number(params.get(key)) : undefined);
   const condition = params.get('condition') as Condition | null;
   const sort = params.get('sort');
+  const stock = params.get('inStock');
   return {
     q: params.get('q') ?? '',
     categoryId: params.get('categoryId') ?? undefined,
+    brandId: params.get('brandId') ?? undefined,
     minPrice: num('minPrice'),
     maxPrice: num('maxPrice'),
     condition: condition && CONDITIONS.includes(condition) ? condition : undefined,
-    inStock: params.get('inStock') === 'true' ? true : undefined,
+    inStock: stock === 'true' ? true : stock === 'false' ? false : undefined,
     sort: (sort === 'price' || sort === 'distance' || sort === 'relevance' ? sort : undefined) as
       | 'price' | 'distance' | 'relevance' | undefined,
     lat: num('lat'),
@@ -38,8 +49,8 @@ function SearchContent() {
   const { locale } = useLocale();
   const tr = useTr();
   const filters = parseFilters(new URLSearchParams(params.toString()));
-  const [draftQ, setDraftQ] = useState(filters.q);
   const [categories, setCategories] = useState<CategoryNode[]>([]);
+  const [brands, setBrands] = useState<BrandOption[]>([]);
   const [loaded, setLoaded] = useState<{ key: string; result: SearchResult | null; error: string | null } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
@@ -52,6 +63,14 @@ function SearchContent() {
   useEffect(() => {
     getCategories(locale).then(setCategories).catch(() => setCategories([]));
   }, [locale]);
+
+  useEffect(() => {
+    let active = true;
+    getBrands()
+      .then((items) => active && setBrands(Array.isArray(items) ? items : []))
+      .catch(() => active && setBrands([]));
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -86,13 +105,18 @@ function SearchContent() {
     <div className="grid gap-6 md:grid-cols-[260px_1fr]">
       <aside className="space-y-4 rounded-2xl border border-slate-100 bg-white p-4 text-sm" aria-label={tr('Filters', 'ফিল্টার')}>
         <form
-          onSubmit={(e) => { e.preventDefault(); update({ q: draftQ.trim() || undefined }); }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const q = String(new FormData(e.currentTarget).get('q') ?? '').trim();
+            update({ q: q || undefined });
+          }}
           className="flex gap-2"
           role="search"
         >
           <input
-            value={draftQ}
-            onChange={(e) => setDraftQ(e.target.value)}
+            key={filters.q ?? ''}
+            name="q"
+            defaultValue={filters.q}
             aria-label={tr('Search products', 'পণ্য খুঁজুন')}
             placeholder={tr('Search products...', 'পণ্য খুঁজুন...')}
             className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2"
@@ -110,14 +134,31 @@ function SearchContent() {
           </select>
         </label>
 
+        <label className="block">
+          <span className="mb-1 block font-semibold">{tr('Brand', 'ব্র্যান্ড')}</span>
+          <select
+            aria-label={tr('Brand', 'ব্র্যান্ড')}
+            value={filters.brandId ?? ''}
+            onChange={(e) => update({ brandId: e.target.value || undefined })}
+            className="w-full rounded-lg border border-slate-200 px-2 py-2"
+          >
+            <option value="">{tr('All brands', 'সব ব্র্যান্ড')}</option>
+            {brands.map((brand) => (
+              <option key={brand.id} value={brand.id}>
+                {locale === 'bn' && brand.nameBn ? brand.nameBn : brand.name}
+              </option>
+            ))}
+          </select>
+        </label>
+
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
             <span className="mb-1 block font-semibold">{tr('Min ৳', 'সর্বনিম্ন ৳')}</span>
-            <input type="number" min={0} defaultValue={filters.minPrice} onBlur={(e) => update({ minPrice: e.target.value || undefined })} className="w-full rounded-lg border border-slate-200 px-2 py-2" />
+            <input key={filters.minPrice ?? ''} type="number" min={0} defaultValue={filters.minPrice} onBlur={(e) => update({ minPrice: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} className="w-full rounded-lg border border-slate-200 px-2 py-2" />
           </label>
           <label className="block">
             <span className="mb-1 block font-semibold">{tr('Max ৳', 'সর্বোচ্চ ৳')}</span>
-            <input type="number" min={0} defaultValue={filters.maxPrice} onBlur={(e) => update({ maxPrice: e.target.value || undefined })} className="w-full rounded-lg border border-slate-200 px-2 py-2" />
+            <input key={filters.maxPrice ?? ''} type="number" min={0} defaultValue={filters.maxPrice} onBlur={(e) => update({ maxPrice: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} className="w-full rounded-lg border border-slate-200 px-2 py-2" />
           </label>
         </div>
 
@@ -129,9 +170,18 @@ function SearchContent() {
           </select>
         </label>
 
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={Boolean(filters.inStock)} onChange={(e) => update({ inStock: e.target.checked || undefined })} />
-          {tr('In stock only', 'শুধু স্টকে আছে')}
+        <label className="block">
+          <span className="mb-1 block font-semibold">{tr('Stock availability', 'স্টকের অবস্থা')}</span>
+          <select
+            aria-label={tr('Stock availability', 'স্টকের অবস্থা')}
+            value={filters.inStock === true ? 'true' : filters.inStock === false ? 'false' : ''}
+            onChange={(e) => update({ inStock: e.target.value === 'true' ? true : e.target.value === 'false' ? false : undefined })}
+            className="w-full rounded-lg border border-slate-200 px-2 py-2"
+          >
+            <option value="">{tr('Any', 'যেকোনো')}</option>
+            <option value="true">{tr('In stock only', 'শুধু স্টকে আছে')}</option>
+            <option value="false">{tr('Out of stock', 'স্টক নেই')}</option>
+          </select>
         </label>
 
         <label className="block">

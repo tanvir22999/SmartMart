@@ -1,6 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateNested,
+  ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateNested,
 } from 'class-validator';
 
 const Trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
@@ -41,7 +41,7 @@ export class AttributeDefinitionDto {
 }
 
 export class SetAttributesDto {
-  @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => AttributeDefinitionDto)
+  @IsArray() @ArrayMaxSize(40) @ArrayUnique((attribute: AttributeDefinitionDto) => attribute.key) @ValidateNested({ each: true }) @Type(() => AttributeDefinitionDto)
   attributes!: AttributeDefinitionDto[];
 }
 

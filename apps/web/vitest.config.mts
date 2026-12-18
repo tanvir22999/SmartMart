@@ -1,10 +1,10 @@
 ﻿import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 
-const rootNodeModules = path.resolve(__dirname, '../../node_modules');
+const rootNodeModules = path.resolve(import.meta.dirname, '../../node_modules');
 
 export default defineConfig({
-  root: path.resolve(__dirname),
+  root: import.meta.dirname,
   resolve: {
     dedupe: ['react', 'react-dom', 'react-dom/client'],
     alias: [

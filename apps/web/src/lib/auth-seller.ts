@@ -57,6 +57,7 @@ export interface VerificationDocumentInput {
 export interface VerificationSubmitInput {
   tradeLicenceNo: string;
   tinBin?: string;
+  registrationNo?: string;
   documents: VerificationDocumentInput[];
 }
 
@@ -81,14 +82,22 @@ export interface NotificationItem {
 
 export const authApi = {
   register: (payload: RegisterPayload) =>
-    apiRequest<{ message?: string; userId?: string }>('/auth/register', {
+    apiRequest<{
+      message?: string;
+      userId?: string;
+      emailDeliveryStatus?: 'SENT' | 'FAILED';
+      phoneDeliveryStatus?: 'NOT_CONFIGURED' | 'DEV_LOG_ONLY';
+    }>('/auth/register', {
       method: 'POST',
       body: payload,
       skipAuthRefresh: true,
     }),
 
   resendOtp: (payload: ResendOtpPayload) =>
-    apiRequest<{ message?: string }>('/auth/resend-otp', {
+    apiRequest<{
+      message?: string;
+      deliveryStatus?: 'SENT' | 'FAILED' | 'NOT_CONFIGURED' | 'DEV_LOG_ONLY';
+    }>('/auth/resend-otp', {
       method: 'POST',
       body: payload,
       skipAuthRefresh: true,
@@ -122,11 +131,26 @@ export const authApi = {
   },
 };
 
+type SellerCategoryNode = {
+  id: string;
+  nameEn: string;
+  nameBn: string;
+  children?: SellerCategoryNode[];
+};
+
 export const sellerApi = {
-  getCategories: (lang: 'bn' | 'en') =>
-    apiRequest<Array<{ id: string; nameEn: string; nameBn: string }>>(
-      `/categories?lang=${lang}`,
-    ),
+  getCategories: async (lang: 'bn' | 'en') => {
+    const tree = await apiRequest<SellerCategoryNode[]>(`/categories?lang=${lang}`);
+    const flattened: Array<{ id: string; nameEn: string; nameBn: string; depth: number }> = [];
+    const visit = (nodes: SellerCategoryNode[], depth: number) => {
+      for (const node of nodes) {
+        flattened.push({ id: node.id, nameEn: node.nameEn, nameBn: node.nameBn, depth });
+        visit(node.children ?? [], depth + 1);
+      }
+    };
+    visit(tree, 0);
+    return flattened;
+  },
 
   registerBusiness: (payload: RegisterBusinessPayload) =>
     apiRequest<{ id?: string; status?: string }>('/seller/business', {
@@ -155,6 +179,7 @@ export const sellerApi = {
       body: {
         tradeLicenceNo: input.tradeLicenceNo,
         tinBin: input.tinBin || undefined,
+        registrationNo: input.registrationNo || undefined,
         documents,
       },
     });

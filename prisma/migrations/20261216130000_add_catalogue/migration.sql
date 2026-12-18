@@ -180,8 +180,9 @@ BEGIN
 END;
 $$;
 
--- Row-level only, so removing a listing's inventory (cascade) is not blocked
--- by TRUNCATE, which is an administrator operation.
+-- Movement history is immutable. The RESTRICT foreign key above prevents
+-- inventory deletion while movements exist; TRUNCATE remains an explicitly
+-- privileged database-administration operation.
 CREATE TRIGGER "StockMovement_append_only" BEFORE UPDATE OR DELETE ON "StockMovement"
     FOR EACH ROW EXECUTE FUNCTION "reject_stock_movement_change"();
 

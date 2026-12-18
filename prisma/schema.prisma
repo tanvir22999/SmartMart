@@ -36,7 +36,9 @@ enum ShopStatus {
 
 enum FileStatus {
   PENDING
+  UPLOADING
   UPLOADED
+  EXPIRED
 }
 
 enum ReviewStatus {
@@ -172,19 +174,15 @@ model SellerProfile {
 }
 
 model UserSession {
-  id                       String    @id @default(uuid()) @db.Uuid
-  userId                   String    @db.Uuid
-  refreshTokenHash         String    @unique @db.VarChar(255)
-  // The hash replaced by the latest rotation; presenting it again after the
-  // grace period means a stolen copy is being replayed (token reuse).
-  previousRefreshTokenHash String?   @db.VarChar(255)
-  rotatedAt                DateTime? @db.Timestamptz(6)
-  userAgent                String?
-  ipAddress                String?   @db.VarChar(45)
-  expiresAt                DateTime  @db.Timestamptz(6)
-  revokedAt                DateTime? @db.Timestamptz(6)
-  lastUsedAt               DateTime? @db.Timestamptz(6)
-  createdAt                DateTime  @default(now()) @db.Timestamptz(6)
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  refreshTokenHash String    @unique @db.VarChar(255)
+  userAgent        String?
+  ipAddress        String?   @db.VarChar(45)
+  expiresAt        DateTime  @db.Timestamptz(6)
+  revokedAt        DateTime? @db.Timestamptz(6)
+  lastUsedAt       DateTime? @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(6)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -205,7 +203,7 @@ model VerificationCode {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, purpose])
-  @@index([target, purpose])
+  @@index([target, purpose, createdAt])
   @@index([expiresAt])
 }
 
@@ -302,12 +300,14 @@ model StoredFile {
   mime        String     @db.VarChar(60)
   sizeBytes   Int
   status      FileStatus @default(PENDING)
+  expiresAt   DateTime?  @db.Timestamptz(6)
   createdAt   DateTime   @default(now()) @db.Timestamptz(6)
 
   owner    User                  @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
   document VerificationDocument?
 
   @@index([ownerUserId, status])
+  @@index([status, expiresAt])
 }
 
 // A partial unique index in the migration allows one PENDING request per seller.

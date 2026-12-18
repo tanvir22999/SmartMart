@@ -13,14 +13,19 @@ export type Label = 'CHEAPEST' | 'LOWEST_TOTAL' | 'NEAREST' | 'BEST_RATED';
 const MIN_REVIEWS_FOR_BEST_RATED = 3;
 
 /**
- * FR-CUS-014. Only in-stock offers qualify, ties share a label, and the
- * total is price x quantity + delivery charge (no charge counts as zero).
+ * FR-CUS-014. Only in-stock offers qualify. A lowest-total label is emitted
+ * only when delivery charges are known for every in-stock candidate.
  */
 export function highlightOffers(offers: HighlightInput[], quantity = 1) {
-  const totals = new Map<string, number>();
+  const totals = new Map<string, number | null>();
   const labels = new Map<string, Label[]>();
   for (const offer of offers) {
-    totals.set(offer.id, offer.price * quantity + (offer.deliveryCharge ?? 0));
+    totals.set(
+      offer.id,
+      offer.deliveryCharge === null
+        ? null
+        : offer.price * quantity + offer.deliveryCharge,
+    );
     labels.set(offer.id, []);
   }
 
@@ -39,9 +44,7 @@ export function highlightOffers(offers: HighlightInput[], quantity = 1) {
   };
 
   award('CHEAPEST', (offer) => offer.price);
-  // Without any known delivery charge the total equals the price, so the label
-  // would only repeat CHEAPEST. Delivery charges arrive with Phase 3.
-  if (offers.some((offer) => offer.deliveryCharge !== null)) {
+  if (candidates.every((offer) => offer.deliveryCharge !== null)) {
     award('LOWEST_TOTAL', (offer) => totals.get(offer.id)!);
   }
   award('NEAREST', (offer) => offer.distanceKm);

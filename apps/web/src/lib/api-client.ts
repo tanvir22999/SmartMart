@@ -4,8 +4,6 @@ export interface ApiErrorPayload {
   code?: string;
   message: string;
   details?: Array<{ field?: string; message?: string }>;
-  /** Field keys named by a 422 (for example missing category attributes). */
-  fields?: string[];
   requestId?: string;
 }
 
@@ -13,7 +11,6 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
   readonly details?: ApiErrorPayload['details'];
-  readonly fields?: string[];
   readonly requestId?: string;
 
   constructor(status: number, payload: ApiErrorPayload) {
@@ -21,7 +18,6 @@ export class ApiError extends Error {
     this.status = status;
     this.code = payload.code;
     this.details = payload.details;
-    this.fields = payload.fields;
     this.requestId = payload.requestId;
   }
 }
@@ -31,10 +27,21 @@ let currentLocale: Locale = 'bn';
 
 export const tokenStore = {
   get: () => accessToken,
+  // SRS NFR-SEC: access tokens stay in memory and are never persisted in browser storage.
   set: (token: string | null) => {
     accessToken = token;
   },
 };
+
+// Remove the legacy localStorage token left by earlier client versions.
+if (typeof window !== 'undefined') {
+  try {
+    window.localStorage.removeItem('sm_access');
+    window.localStorage.removeItem('sm_refresh');
+  } catch {
+    // Storage may be unavailable in privacy-restricted browser contexts.
+  }
+}
 
 export const localeStore = {
   get: () => currentLocale,
@@ -49,38 +56,55 @@ interface RequestOptions extends Omit<RequestInit, 'body'> {
   skipAuthRefresh?: boolean;
 }
 
+// Browser requests use the same-origin Next.js proxy by default. A direct API
+// origin remains available for deployments that intentionally opt out of it.
 const configuredApiBase =
-  (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_API_URL) ||
-  'http://localhost:3001/api/v1';
+  (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_API_URL?.trim()) ||
+  '/api/v1';
 const normalizedApiBase = configuredApiBase.replace(/\/+$/, '');
 const API_BASE = normalizedApiBase.endsWith('/api/v1')
   ? normalizedApiBase
-  : `${normalizedApiBase}/api/v1`;
-
-export const API_ORIGIN = new URL(API_BASE).origin;
+  : normalizedApiBase + '/api/v1';
+const browserOrigin =
+  typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+export const API_ORIGIN = new URL(API_BASE, browserOrigin).origin;
 
 let refreshInFlight: Promise<boolean> | null = null;
 
+async function performRefresh(): Promise<boolean> {
+  try {
+    const response = await fetch(`${API_BASE}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Accept-Language': currentLocale },
+    });
+    if (!response.ok) {
+      tokenStore.set(null);
+      return false;
+    }
+    const data = await response.json().catch(() => null);
+    const nextToken = data?.data?.accessToken ?? data?.accessToken ?? null;
+    tokenStore.set(nextToken);
+    return Boolean(nextToken);
+  } catch {
+    tokenStore.set(null);
+    return false;
+  }
+}
+
+/**
+ * Coordinate refreshes across tabs with the browser Web Locks API. Each tab
+ * refreshes after acquiring the lock, using the latest shared HttpOnly cookie;
+ * access tokens never need to be persisted or copied between tabs.
+ */
 function refreshAccessToken(): Promise<boolean> {
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
-      const response = await fetch(`${API_BASE}/auth/refresh`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Accept-Language': currentLocale },
-      });
-      if (!response.ok) {
-        tokenStore.set(null);
-        return false;
+      if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+        return navigator.locks.request('smartmart-auth-refresh', () => performRefresh());
       }
-      const data = await response.json().catch(() => null);
-      const nextToken = data?.data?.accessToken ?? data?.accessToken ?? null;
-      tokenStore.set(nextToken);
-      return Boolean(nextToken);
-    })().catch(() => {
-      tokenStore.set(null);
-      return false;
-    });
+      return performRefresh();
+    })();
   }
 
   const pending = refreshInFlight;
@@ -147,7 +171,6 @@ export async function apiRequest<T>(
         (Array.isArray(errObj.message) ? errObj.message.join(', ') : errObj.message) ||
         `Request failed (${response.status})`,
       details: errObj.details,
-      fields: Array.isArray(errObj.fields) ? errObj.fields.map(String) : undefined,
       requestId: json?.requestId ?? response.headers.get('x-request-id') ?? undefined,
     });
   }
