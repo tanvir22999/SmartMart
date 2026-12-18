@@ -172,7 +172,7 @@ export class InventoryReservationService implements OnModuleInit, OnModuleDestro
       if (reservation.status !== 'RESERVED') throw new ConflictException('Reservation is no longer active.');
 
       const inventory = await this.lockInventory(tx, reservation.inventoryId);
-      if (reservation.expiresAt <= new Date()) {
+      if (reservation.expiresAt <= new Date() && (!reservation.sellerOrderId || reservation.sellerOrderStatus === 'PLACED')) {
         await tx.inventoryReservation.update({
           where: { id: reservation.id }, data: { status: 'EXPIRED', releasedAt: new Date() },
         });
