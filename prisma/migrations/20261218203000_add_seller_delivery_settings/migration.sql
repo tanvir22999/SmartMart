@@ -23,7 +23,12 @@ CREATE TABLE "BranchDeliverySettings" (
   CONSTRAINT "BranchDeliverySettings_eta_check"
     CHECK (
       ("estimatedMinMinutes" IS NULL AND "estimatedMaxMinutes" IS NULL)
-      OR ("estimatedMinMinutes" > 0 AND "estimatedMaxMinutes" >= "estimatedMinMinutes")
+      OR (
+        "estimatedMinMinutes" IS NOT NULL
+        AND "estimatedMaxMinutes" IS NOT NULL
+        AND "estimatedMinMinutes" BETWEEN 1 AND 10080
+        AND "estimatedMaxMinutes" BETWEEN "estimatedMinMinutes" AND 10080
+      )
     )
 );
 
@@ -51,7 +56,12 @@ CREATE TABLE "DeliveryZone" (
   CONSTRAINT "DeliveryZone_eta_check"
     CHECK (
       ("estimatedMinMinutes" IS NULL AND "estimatedMaxMinutes" IS NULL)
-      OR ("estimatedMinMinutes" > 0 AND "estimatedMaxMinutes" >= "estimatedMinMinutes")
+      OR (
+        "estimatedMinMinutes" IS NOT NULL
+        AND "estimatedMaxMinutes" IS NOT NULL
+        AND "estimatedMinMinutes" BETWEEN 1 AND 10080
+        AND "estimatedMaxMinutes" BETWEEN "estimatedMinMinutes" AND 10080
+      )
     ),
   CONSTRAINT "DeliveryZone_district_nonempty_check" CHECK (length(btrim("district")) > 0),
   CONSTRAINT "DeliveryZone_area_nonempty_check" CHECK (length(btrim("area")) > 0)
