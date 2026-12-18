@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { CompareDto, OffersQueryDto } from './dto/offers.dto.js';
 import { SearchProductsDto } from './dto/search-products.dto.js';
+import { NearbyShopsDto } from './dto/nearby-shops.dto.js';
 import { PublicCatalogueService } from './public-catalogue.service.js';
 
 /** No sign-in needed; only public listings are visible. */
@@ -11,6 +12,16 @@ export class PublicCatalogueController {
   @Get('search/products')
   search(@Query() query: SearchProductsDto) {
     return this.catalogue.search(query);
+  }
+
+  @Get('shops/nearby')
+  nearbyShops(@Query() query: NearbyShopsDto) {
+    return this.catalogue.nearbyShops(query);
+  }
+
+  @Get('shops/:slug')
+  shop(@Param('slug') slug: string) {
+    return this.catalogue.shopDetails(slug);
   }
 
   @Get('brands')
