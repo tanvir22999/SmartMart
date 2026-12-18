@@ -44,6 +44,41 @@ describe('AdminService user management', () => {
     }));
   });
 
+
+  it('records the persisted seller status and attempts customer notification after the transaction', async () => {
+    const tx = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'seller-1', name: 'Seller One', email: 'seller@example.com',
+          status: 'ACTIVE', roles: [{ role: 'BUSINESS' }],
+          sellerProfile: { status: 'APPROVED' },
+        }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      sellerProfile: { update: vi.fn().mockResolvedValue({}) },
+      userSession: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+    };
+    const prisma = { $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)) };
+    const emailOtp = { sendAccountStatusNotice: vi.fn().mockResolvedValue(true) };
+    const service = new AdminService(prisma as unknown as PrismaService, emailOtp as never);
+
+    const result = await service.changeUserStatus('admin-1', 'seller-1', 'SUSPENDED', 'Policy violation');
+    expect(result).toMatchObject({ status: 'SUSPENDED', notification: 'SENT' });
+    expect(tx.sellerProfile.update).toHaveBeenCalledWith({
+      where: { userId: 'seller-1' }, data: { status: 'SUSPENDED' },
+    });
+    expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        before: { status: 'ACTIVE', sellerStatus: 'APPROVED' },
+        after: { status: 'SUSPENDED', sellerStatus: 'SUSPENDED', reason: 'Policy violation' },
+      }),
+    }));
+    expect(emailOtp.sendAccountStatusNotice).toHaveBeenCalledWith({
+      to: 'seller@example.com', name: 'Seller One', status: 'SUSPENDED', reason: 'Policy violation',
+    });
+  });
+
   it('prevents suspending administrator accounts and self-suspension', async () => {
     const tx = { user: { findUnique: vi.fn().mockResolvedValue({ id: 'admin-2', status: 'ACTIVE', roles: [{ role: 'ADMIN' }] }) } };
     const prisma = { $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)) };
