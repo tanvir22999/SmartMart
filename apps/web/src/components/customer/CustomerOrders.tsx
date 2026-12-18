@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ApiError, apiRequest } from '../../lib/api-client';
 import { useLocale } from '../i18n/LocaleProvider';
@@ -25,7 +25,7 @@ const statusText = (status: string, bn: boolean) => {
 export function CustomerOrders({ orderId }: { orderId?: string }) {
   const { locale } = useLocale();
   const bn = locale === 'bn';
-  const t = (bangla: string, english: string) => bn ? bangla : english;
+  const t = useCallback((bangla: string, english: string) => bn ? bangla : english, [bn]);
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [order, setOrder] = useState<CustomerOrder | null>(null);
   const [loading, setLoading] = useState(true);
