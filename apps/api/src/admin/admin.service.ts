@@ -108,6 +108,43 @@ export class AdminService {
     });
   }
 
+
+  async getAuditLogs(query: {
+    action?: string; entityType?: string; actorId?: string; entityId?: string;
+    from?: string; to?: string; page?: number; pageSize?: number;
+  } = {}) {
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 25;
+    const parseDate = (value: string | undefined, end: boolean) => {
+      if (!value) return undefined;
+      const text = value.length === 10
+        ? `${value}T${end ? '23:59:59.999' : '00:00:00.000'}+06:00`
+        : value;
+      const date = new Date(text);
+      if (!Number.isFinite(date.getTime())) throw new BadRequestException('Choose a valid audit date range.');
+      return date;
+    };
+    const from = parseDate(query.from, false);
+    const to = parseDate(query.to, true);
+    if (from && to && from > to) throw new BadRequestException('Audit start date must not be after end date.');
+    const where = {
+      ...(query.action ? { action: query.action.trim() } : {}),
+      ...(query.entityType ? { entityType: query.entityType.trim() } : {}),
+      ...(query.actorId ? { actorId: query.actorId } : {}),
+      ...(query.entityId ? { entityId: query.entityId } : {}),
+      ...(from || to ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.auditLog.findMany({
+        where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * pageSize, take: pageSize,
+        select: { id: true, actorId: true, action: true, entityType: true, entityId: true, before: true, after: true, ipAddress: true, createdAt: true },
+      }),
+      this.prisma.auditLog.count({ where }),
+    ]);
+    return { items, total, page, pageSize, pageCount: Math.ceil(total / pageSize) };
+  }
+
   async getDashboard(period: { from?: string; to?: string }) {
     const now = new Date();
     const defaultFrom = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
