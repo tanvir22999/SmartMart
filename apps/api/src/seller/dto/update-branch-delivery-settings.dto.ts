@@ -60,6 +60,9 @@ export class UpdateBranchDeliverySettingsDto {
   @IsEnum(DeliveryMethod, { each: true })
   methods!: DeliveryMethod[];
 
+  @IsOptional() @IsBoolean()
+  cashOnDeliveryEnabled?: boolean;
+
   @IsOptional() @IsString() @Matches(MONEY_PATTERN)
   defaultFreeDeliveryThreshold?: string | null;
 
