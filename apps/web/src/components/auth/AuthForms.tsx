@@ -251,7 +251,7 @@ export function VerifyOtpForm({ locale, messages, onSuccess }: AuthFormsProps) {
   );
 }
 
-export function LoginForm({ messages, onSuccess }: AuthFormsProps) {
+export function LoginForm({ locale, messages, onSuccess }: AuthFormsProps) {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -292,6 +292,11 @@ export function LoginForm({ messages, onSuccess }: AuthFormsProps) {
       <button type="submit" disabled={loading}>
         {loading ? messages.common.loading : messages.common.submit}
       </button>
+      <p>
+        <a href="/forgot-password">
+          {locale === 'bn' ? 'পাসওয়ার্ড ভুলে গেছেন?' : 'Forgot your password?'}
+        </a>
+      </p>
     </form>
   );
 }
