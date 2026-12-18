@@ -32,6 +32,7 @@ function isGuestCartItem(value: unknown): value is GuestCartItem {
     typeof item.branchId === 'string' &&
     typeof item.productId === 'string' &&
     typeof item.productName === 'string' &&
+    (typeof item.productNameBn === 'string' || item.productNameBn === null) &&
     typeof item.shopName === 'string' &&
     typeof item.title === 'string' &&
     typeof item.unitPrice === 'number' &&

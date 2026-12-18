@@ -1,14 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { ApiError, apiRequest } from '../../lib/api-client';
-import {
-  CartView,
-  GuestCartItem,
-  mergeGuestCartToAccount,
-  readGuestCart,
-} from '../../lib/cart';
+import { mergeGuestCartToAccount, readGuestCart } from '../../lib/cart';
+import type { CartView, GuestCartItem } from '../../lib/cart';
 import { useLocale } from '../i18n/LocaleProvider';
 import { formatPrice } from '../catalogue/CatalogueShell';
 
@@ -65,6 +62,19 @@ export function ShoppingCart() {
     void load();
     return () => { active = false; };
   }, [t]);
+
+  const updateGuestQuantity = (listingId: string, branchId: string, quantity: number) => {
+    if (!Number.isFinite(quantity) || quantity <= 0) return;
+    const next = guestItems.map((item) => item.listingId === listingId && item.branchId === branchId
+      ? { ...item, quantity: Math.min(quantity, 100000) }
+      : item);
+    try {
+      window.localStorage.setItem('smartmart_guest_cart_v1', JSON.stringify(next));
+      setGuestItems(next);
+    } catch {
+      setError(t('কার্ট সংরক্ষণ করা যায়নি।', 'Could not save the cart on this device.'));
+    }
+  };
 
   const updateQuantity = async (itemId: string, quantity: number, acknowledgeChanges = false) => {
     setBusyId(itemId);
@@ -135,7 +145,7 @@ export function ShoppingCart() {
           ) : (
             <>
               <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{t('অতিথি কার্ট এই ডিভাইসে রাখা হয়েছে। বর্তমান দাম ও স্টক যাচাই এবং চেকআউটের জন্য সাইন ইন করুন।', 'Your guest cart is saved on this device. Sign in to verify live prices and stock and continue to checkout.')}</p>
-              <GuestItems items={guestItems} locale={locale} onRemove={(listingId, branchId) => {
+              <GuestItems items={guestItems} locale={locale} onQuantityChange={updateGuestQuantity} onRemove={(listingId, branchId) => {
                 const next = guestItems.filter(item => item.listingId !== listingId || item.branchId !== branchId);
                 try {
                   window.localStorage.setItem('smartmart_guest_cart_v1', JSON.stringify(next));
@@ -157,7 +167,7 @@ export function ShoppingCart() {
                 <ul className="divide-y divide-border">
                   {group.items.map((item) => (
                     <li key={item.id} className="flex flex-col gap-3 p-4 sm:flex-row">
-                      {item.image && <img src={item.image.url} alt={item.image.altText} className="h-24 w-24 rounded-xl border border-border object-cover" />}
+                      {item.image && <Image src={item.image.url} alt={item.image.altText} width={96} height={96} className="h-24 w-24 rounded-xl border border-border object-cover" />}
                       <div className="min-w-0 flex-1 space-y-1">
                         <h3 className="font-semibold">{bn ? item.productName.nameBn || item.title : item.productName.nameEn || item.title}</h3>
                         <p className="text-xs text-muted">{item.branch.area}, {item.branch.district} · {item.branch.name}</p>
@@ -200,7 +210,7 @@ export function ShoppingCart() {
             {guestItems.length > 0 && (
               <section className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4">
                 <h3 className="font-semibold">{t('অতিথি কার্টের অপেক্ষমাণ পণ্য', 'Guest items awaiting merge')}</h3>
-                <GuestItems items={guestItems} locale={locale} onRemove={(listingId, branchId) => {
+                <GuestItems items={guestItems} locale={locale} onQuantityChange={updateGuestQuantity} onRemove={(listingId, branchId) => {
                   const next = guestItems.filter(item => item.listingId !== listingId || item.branchId !== branchId);
                   window.localStorage.setItem('smartmart_guest_cart_v1', JSON.stringify(next));
                   setGuestItems(next);
@@ -222,9 +232,10 @@ export function ShoppingCart() {
   );
 }
 
-function GuestItems({ items, locale, onRemove }: {
+function GuestItems({ items, locale, onRemove, onQuantityChange }: {
   items: GuestCartItem[];
   locale: 'bn' | 'en';
+  onQuantityChange: (listingId: string, branchId: string, quantity: number) => void;
   onRemove: (listingId: string, branchId: string) => void;
 }) {
   const bn = locale === 'bn';
@@ -234,7 +245,10 @@ function GuestItems({ items, locale, onRemove }: {
         <li key={item.listingId + item.branchId} className="flex items-center justify-between gap-3 p-4">
           <div className="min-w-0">
             <p className="font-semibold">{bn ? item.productNameBn || item.productName : item.productName}</p>
-            <p className="text-xs text-muted">{item.shopName} · {item.quantity} × {formatPrice(item.unitPrice, locale)}</p>
+            <p className="text-xs text-muted">{item.shopName} · {formatPrice(item.unitPrice, locale)} {bn ? 'প্রতি পিস' : 'per unit'}</p>
+            <label className="mt-1 flex items-center gap-2 text-xs">{bn ? 'পরিমাণ' : 'Quantity'}
+              <input type="number" min="0.001" max="100000" step="0.001" value={item.quantity} onChange={(event) => onQuantityChange(item.listingId, item.branchId, Number(event.target.value))} className="min-h-9 w-24 rounded-lg border border-border bg-background px-2" />
+            </label>
             <p className="text-sm font-semibold">{formatPrice(item.unitPrice * item.quantity, locale)}</p>
           </div>
           <button type="button" onClick={() => onRemove(item.listingId, item.branchId)} className="min-h-10 rounded-lg px-3 text-xs text-red-700">{bn ? 'সরান' : 'Remove'}</button>
