@@ -36,7 +36,7 @@ export function AdminLoginPage() {
     setBusy(true);
     setError('');
     try {
-      const result = await apiRequest<AdminLoginResult>('/auth/login', {
+      const result = await apiRequest<AdminLoginResult>('/admin/auth/login', {
         method: 'POST',
         body: { identifier, password },
       });
