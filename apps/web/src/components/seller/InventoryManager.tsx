@@ -49,7 +49,7 @@ function InventoryContent() {
   const [salesProduct, setSalesProduct] = useState('');
   const [voidingSaleId, setVoidingSaleId] = useState<string | null>(null);
   const [voidReason, setVoidReason] = useState('');
-  const currentTime = Date.now();
+  const [currentTime, setCurrentTime] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -103,8 +103,16 @@ function InventoryContent() {
   });
 
   useEffect(() => {
+    const timer = window.setTimeout(() => setCurrentTime(Date.now()), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
       void load();
-    void loadSales({ page: 1 });
+      void loadSales({ page: 1 });
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [load, loadSales]);
 
   const selectedItem = useMemo(
