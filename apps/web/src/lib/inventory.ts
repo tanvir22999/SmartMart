@@ -69,8 +69,41 @@ export interface SellerOfflineSale {
   lines: Array<{ id: string; productName: string; sku: string; quantity: string | number; unitPrice: string | number; lineTotal: string | number }>;
 }
 
-export const listSellerOfflineSales = () =>
-  apiRequest<SellerOfflineSale[]>('/seller/inventory/offline-sales');
+export interface OfflineSalesFilters {
+  from?: string;
+  to?: string;
+  product?: string;
+  branchId?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface OfflineSalesResponse {
+  items: SellerOfflineSale[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totals: {
+    recordCount: number;
+    completedCount: number;
+    voidedCount: number;
+    completedAmount: number;
+    voidedAmount: number;
+  };
+}
+
+export const listSellerOfflineSales = (filters: OfflineSalesFilters = {}) => {
+  const params = new URLSearchParams();
+  if (filters.from) params.set('from', filters.from);
+  if (filters.to) params.set('to', filters.to);
+  if (filters.product) params.set('product', filters.product);
+  if (filters.branchId) params.set('branchId', filters.branchId);
+  params.set('page', String(filters.page ?? 1));
+  params.set('pageSize', String(filters.pageSize ?? 20));
+  return apiRequest<OfflineSalesResponse>(
+    '/seller/inventory/offline-sales?' + params.toString(),
+  );
+};
 
 export const voidSellerOfflineSale = (saleId: string, reason: string) =>
   apiRequest<{ sale: SellerOfflineSale; replayed: boolean }>(
