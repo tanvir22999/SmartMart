@@ -198,7 +198,7 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
         );
       }
       // Strip GPS/EXIF and other embedded metadata server-side for every image.
-      let data = receivedData;
+      let data: Buffer = receivedData;
       if (file.mime.startsWith('image/')) {
         try {
           data = stripImageMetadata(receivedData, file.mime);
