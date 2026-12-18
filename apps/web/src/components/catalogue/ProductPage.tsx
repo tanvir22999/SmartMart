@@ -32,6 +32,7 @@ function ProductContent({ id }: { id: string }) {
   const lat = params.get('lat') ? Number(params.get('lat')) : undefined;
   const lng = params.get('lng') ? Number(params.get('lng')) : undefined;
   const loc = lat !== undefined && lng !== undefined ? { lat, lng } : undefined;
+  const [sort, setSort] = useState<'price' | 'distance' | 'balanced'>('price');
   const [data, setData] = useState<{ key: string; product: ProductDetail | null; offers: Offer[] | null; error: string | null } | null>(null);
   const key = `${id}|${lat}|${lng}|${sort}`;
   const current = data?.key === key ? data : null;
@@ -39,7 +40,6 @@ function ProductContent({ id }: { id: string }) {
   const offers = current?.offers ?? null;
   const error = current?.error ?? null;
   const [selected, setSelected] = useState<string[]>([]);
-  const [sort, setSort] = useState<'price' | 'distance' | 'balanced'>('price');
 
   useEffect(() => {
     let cancelled = false;
