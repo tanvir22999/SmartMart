@@ -1,4 +1,6 @@
 -- FR-CUS-034: immutable multi-branch order snapshots and COD order records.
+ALTER TABLE public."BranchDeliverySettings"
+  ADD COLUMN "cashOnDeliveryEnabled" BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE TYPE "CustomerOrderStatus" AS ENUM (
   'PLACED', 'CONFIRMED', 'PROCESSING', 'READY_FOR_DELIVERY',
   'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED'
