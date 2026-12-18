@@ -1,5 +1,5 @@
 import { DeliveryMethod } from '../../generated/prisma/enums.js';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsEnum, IsOptional, IsUUID, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsEnum, IsOptional, IsString, IsUUID, Matches, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class OrderDeliveryChoiceDto {
@@ -26,4 +26,10 @@ export class CreateOrderDto {
   @ValidateNested({ each: true })
   @Type(() => OrderDeliveryChoiceDto)
   deliveries!: OrderDeliveryChoiceDto[];
+
+  /** Required on the second request after the customer accepts the server quote. */
+  @IsOptional()
+  @IsString()
+  @Matches(/^\\d{1,12}(?:\\.\\d{1,2})?$/u)
+  confirmGrandTotal?: string;
 }
