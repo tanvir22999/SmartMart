@@ -41,12 +41,6 @@ function InventoryContent() {
   const { locale } = useLocale();
   const [items, setItems] = useState<SellerInventoryItem[] | null>(null);
   const [sales, setSales] = useState<SellerOfflineSale[]>([]);
-  const [salesPage, setSalesPage] = useState(1);
-  const [salesTotal, setSalesTotal] = useState(0);
-  const [salesTotals, setSalesTotals] = useState({ recordCount: 0, completedCount: 0, voidedCount: 0, completedAmount: 0, voidedAmount: 0 });
-  const [salesFrom, setSalesFrom] = useState('');
-  const [salesTo, setSalesTo] = useState('');
-  const [salesProduct, setSalesProduct] = useState('');
   const [voidingSaleId, setVoidingSaleId] = useState<string | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [currentTime, setCurrentTime] = useState(0);
@@ -71,8 +65,9 @@ function InventoryContent() {
 
   const load = useCallback(async () => {
     try {
-      const response = await listSellerInventory();
+      const [response, recentSales] = await Promise.all([listSellerInventory(), listSellerOfflineSales()]);
       setItems(response.items);
+      setSales(recentSales);
       setError(null);
     } catch (e) {
       setError(messageFor(e));
@@ -80,40 +75,12 @@ function InventoryContent() {
     }
   }, []);
 
-  const loadSales = useCallback(async (filters: { from?: string; to?: string; product?: string; page?: number } = {}) => {
-    try {
-      const response = await listSellerOfflineSales({ ...filters, page: filters.page ?? 1, pageSize: 20 });
-      setSales(response.items);
-      setSalesPage(response.page);
-      setSalesTotal(response.total);
-      setSalesTotals(response.totals);
-    } catch (e) {
-      setNotice(messageFor(e));
-      setSales([]);
-      setSalesTotal(0);
-      setSalesTotals({ recordCount: 0, completedCount: 0, voidedCount: 0, completedAmount: 0, voidedAmount: 0 });
-    }
-  }, []);
-
-  const refreshSales = () => loadSales({
-    from: salesFrom || undefined,
-    to: salesTo || undefined,
-    product: salesProduct.trim() || undefined,
-    page: salesPage,
-  });
-
   useEffect(() => {
-    const timer = window.setTimeout(() => setCurrentTime(Date.now()), 0);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void load();
-      void loadSales({ page: 1 });
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [load, loadSales]);
+    void Promise.resolve().then(() => {
+      setCurrentTime(Date.now());
+      return load();
+    });
+  }, [load]);
 
   const selectedItem = useMemo(
     () => items?.find((item) => item.id === selected) ?? null,
@@ -212,7 +179,7 @@ function InventoryContent() {
       setPendingSaleReference(null);
       setSaleQuantity('1');
       setSaleUnitPrice('');
-      await Promise.all([load(), loadSales({ from: salesFrom || undefined, to: salesTo || undefined, product: salesProduct.trim() || undefined, page: 1 })]);
+      await load();
     } catch (e) {
       setNotice(messageFor(e));
     } finally {
@@ -236,7 +203,7 @@ function InventoryContent() {
         : tr('Sale voided and stock restored.', 'বিক্রয় বাতিল হয়েছে এবং স্টক ফেরত যোগ হয়েছে।'));
       setVoidingSaleId(null);
       setVoidReason('');
-      await Promise.all([load(), refreshSales()]);
+      await load();
     } catch (e) {
       setNotice(messageFor(e));
     } finally {
@@ -329,46 +296,27 @@ function InventoryContent() {
       {alerts.length > 0 && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{tr('Low-stock alerts', 'কম স্টকের সতর্কতা')}: {alerts.map((item) => item.listing.title).join(', ')}</div>}
 
 
-      <section className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm transition-shadow duration-200 hover:shadow-md">
+      <section className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-bold text-[#102b52]">{tr('Sales history', 'বিক্রয়ের ইতিহাস')}</h2>
-            <p className="text-xs text-slate-500">{tr('Search and review recorded in-store sales. Voided entries remain visible.', 'দোকানের বিক্রয় খুঁজুন ও দেখুন। বাতিল হওয়া বিক্রয়ও সংরক্ষিত থাকবে।')}</p>
+            <h2 className="font-bold text-[#102b52]">{tr('Recent in-store sales', 'সাম্প্রতিক দোকানের বিক্রয়')}</h2>
+            <p className="text-xs text-slate-500">{tr('Latest 50 offline sales. Voided entries remain visible.', 'সর্বশেষ ৫০টি দোকানের বিক্রয়। বাতিল হওয়া বিক্রয়ও এখানে থাকবে।')}</p>
           </div>
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">{number(salesTotal)} {tr('records', 'টি রেকর্ড')}</span>
+          <span className="text-xs text-slate-500">{number(sales.length)} {tr('records', 'টি রেকর্ড')}</span>
         </div>
-        <div className="mt-4 grid gap-3 rounded-2xl bg-slate-50 p-3 sm:grid-cols-2 xl:grid-cols-4">
-          <label className="block"><span className="mb-1 block text-xs font-semibold text-slate-600">{tr('From date', 'শুরুর তারিখ')}</span><input type="date" value={salesFrom} onChange={(event) => setSalesFrom(event.target.value)} className={input} /></label>
-          <label className="block"><span className="mb-1 block text-xs font-semibold text-slate-600">{tr('To date', 'শেষ তারিখ')}</span><input type="date" value={salesTo} onChange={(event) => setSalesTo(event.target.value)} className={input} /></label>
-          <label className="block sm:col-span-2"><span className="mb-1 block text-xs font-semibold text-slate-600">{tr('Product name', 'পণ্যের নাম')}</span><input value={salesProduct} onChange={(event) => setSalesProduct(event.target.value)} maxLength={120} className={input} placeholder={tr('Search products in sales…', 'বিক্রয়ের পণ্যের নাম লিখুন…')} /></label>
-          <div className="flex flex-wrap items-end gap-2 sm:col-span-2 xl:col-span-4">
-            <button type="button" disabled={busy} onClick={() => {
-              if (salesFrom && salesTo && salesFrom > salesTo) { setNotice(tr('Start date must be on or before end date.', 'শুরুর তারিখ শেষ তারিখের পরে হতে পারবে না।')); return; }
-              setNotice(null);
-              void loadSales({ from: salesFrom || undefined, to: salesTo || undefined, product: salesProduct.trim() || undefined, page: 1 });
-            }} className={`${button} bg-[#102b52] text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#183d70]`}>{tr('Apply filters', 'ফিল্টার দেখুন')}</button>
-            <button type="button" disabled={busy} onClick={() => {
-              setSalesFrom(''); setSalesTo(''); setSalesProduct(''); setNotice(null);
-              void loadSales({ page: 1 });
-            }} className={`${button} border border-slate-200 bg-white text-slate-700 hover:bg-slate-100`}>{tr('Clear', 'মুছুন')}</button>
-          </div>
-        </div>
-        <div className="mt-3 grid gap-2 sm:grid-cols-3">
-          <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-3 transition-transform duration-200 hover:-translate-y-0.5"><p className="text-xs font-medium text-emerald-800">{tr('Completed sales', 'সম্পন্ন বিক্রয়')}</p><p className="mt-1 text-lg font-extrabold text-emerald-900">{number(salesTotals.completedCount)}</p><p className="text-xs text-emerald-800">৳{number(salesTotals.completedAmount)}</p></div>
-          <div className="rounded-xl border border-rose-100 bg-rose-50/70 p-3 transition-transform duration-200 hover:-translate-y-0.5"><p className="text-xs font-medium text-rose-800">{tr('Voided sales', 'বাতিল বিক্রয়')}</p><p className="mt-1 text-lg font-extrabold text-rose-900">{number(salesTotals.voidedCount)}</p><p className="text-xs text-rose-800">৳{number(salesTotals.voidedAmount)}</p></div>
-          <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-3 transition-transform duration-200 hover:-translate-y-0.5"><p className="text-xs font-medium text-blue-800">{tr('All records', 'মোট রেকর্ড')}</p><p className="mt-1 text-lg font-extrabold text-blue-900">{number(salesTotals.recordCount)}</p><p className="text-xs text-blue-800">{tr('Completed and voided', 'সম্পন্ন ও বাতিল')}</p></div>
-        </div>
-        {sales.length === 0 ? <p className="py-6 text-center text-sm text-slate-500">{tr('No sales match these filters.', 'এই ফিল্টারে কোনো বিক্রয় পাওয়া যায়নি।')}</p> : (
+        {sales.length === 0 ? <p className="py-4 text-sm text-slate-500">{tr('No offline sales recorded yet.', 'এখনো কোনো দোকানের বিক্রয় রেকর্ড হয়নি।')}</p> : (
           <div className="mt-3 space-y-3">
             {sales.map((sale) => (
-              <article key={sale.id} className="rounded-xl border border-slate-100 p-3 transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-100 hover:shadow-sm">
+              <article key={sale.id} className="rounded-xl border border-slate-100 p-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <strong className="text-sm text-[#102b52]">{sale.lines.map((line) => line.productName).join(', ')}</strong>
-                      <span className={sale.status === 'VOIDED' ? 'rounded-full bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-700' : 'rounded-full bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700'}>{sale.status === 'VOIDED' ? tr('Voided', 'বাতিল') : tr('Completed', 'সম্পন্ন')}</span>
+                      <span className={sale.status === 'VOIDED' ? 'rounded-full bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-700' : 'rounded-full bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700'}>
+                        {sale.status === 'VOIDED' ? tr('Voided', 'বাতিল') : tr('Completed', 'সম্পন্ন')}
+                      </span>
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">{sale.branch.name} · {new Date(sale.soldAt).toLocaleString(locale === 'bn' ? 'bn-BD' : 'en-BD', { timeZone: 'Asia/Dhaka' })}</p>
+                    <p className="mt-1 text-xs text-slate-500">{sale.branch.name} · {new Date(sale.soldAt).toLocaleString(locale === 'bn' ? 'bn-BD' : 'en-BD')}</p>
                     <p className="mt-1 text-xs text-slate-600">{sale.lines.map((line) => `${line.productName} × ${number(Number(line.quantity))} · ৳${number(Number(line.unitPrice))}`).join('  |  ')}</p>
                     {sale.voidReason && <p className="mt-1 text-xs text-rose-700">{tr('Void reason:', 'বাতিলের কারণ:')} {sale.voidReason}</p>}
                   </div>
@@ -383,7 +331,9 @@ function InventoryContent() {
                         <button type="button" disabled={busy} onClick={() => { setVoidingSaleId(null); setVoidReason(''); }} className={`${button} border border-slate-200`}>{tr('Cancel', 'ফিরে যান')}</button>
                       </form>
                     ) : (
-                      <button type="button" disabled={busy || currentTime > 0 && currentTime - new Date(sale.soldAt).getTime() > 7 * 24 * 60 * 60 * 1000} onClick={() => { setVoidingSaleId(sale.id); setVoidReason(''); }} className={`${button} border border-rose-200 text-rose-700 transition-colors hover:bg-rose-50`}>{tr('Void sale', 'বিক্রয় বাতিল')}</button>
+                      <button type="button" disabled={busy || currentTime > 0 && currentTime - new Date(sale.soldAt).getTime() > 7 * 24 * 60 * 60 * 1000} onClick={() => { setVoidingSaleId(sale.id); setVoidReason(''); }} className={`${button} border border-rose-200 text-rose-700`}>
+                        {tr('Void sale', 'বিক্রয় বাতিল')}
+                      </button>
                     )}
                     {currentTime > 0 && currentTime - new Date(sale.soldAt).getTime() > 7 * 24 * 60 * 60 * 1000 && <p className="mt-1 text-xs text-slate-500">{tr('Older than 7 days: use a documented stock adjustment.', '৭ দিনের বেশি পুরোনো: কারণসহ স্টক সংশোধন করুন।')}</p>}
                   </div>
@@ -392,13 +342,6 @@ function InventoryContent() {
             ))}
           </div>
         )}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-          <p className="text-xs text-slate-500">{tr('Page', 'পৃষ্ঠা')} {salesPage} / {Math.max(1, Math.ceil(salesTotal / 20))}</p>
-          <div className="flex gap-2">
-            <button type="button" disabled={busy || salesPage <= 1} onClick={() => void loadSales({ from: salesFrom || undefined, to: salesTo || undefined, product: salesProduct.trim() || undefined, page: salesPage - 1 })} className={`${button} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}>{tr('Previous', 'আগের')}</button>
-            <button type="button" disabled={busy || salesPage >= Math.ceil(salesTotal / 20)} onClick={() => void loadSales({ from: salesFrom || undefined, to: salesTo || undefined, product: salesProduct.trim() || undefined, page: salesPage + 1 })} className={`${button} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}>{tr('Next', 'পরের')}</button>
-          </div>
-        </div>
       </section>
 
       {items.length === 0 ? (
@@ -556,7 +499,7 @@ function InventoryContent() {
 
 export function InventoryManager() {
   return (
-    <CatalogueShell>
+    <CatalogueShell variant="seller">
       <InventoryContent />
     </CatalogueShell>
   );
