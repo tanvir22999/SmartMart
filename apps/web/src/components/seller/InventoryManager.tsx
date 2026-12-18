@@ -361,7 +361,7 @@ function InventoryContent() {
                       <strong className="text-sm text-[#102b52]">{sale.lines.map((line) => line.productName).join(', ')}</strong>
                       <span className={sale.status === 'VOIDED' ? 'rounded-full bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-700' : 'rounded-full bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700'}>{sale.status === 'VOIDED' ? tr('Voided', 'বাতিল') : tr('Completed', 'সম্পন্ন')}</span>
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">{sale.branch.name} · {new Date(sale.soldAt).toLocaleString(locale === 'bn' ? 'bn-BD' : 'en-BD')}</p>
+                    <p className="mt-1 text-xs text-slate-500">{sale.branch.name} · {new Date(sale.soldAt).toLocaleString(locale === 'bn' ? 'bn-BD' : 'en-BD', { timeZone: 'Asia/Dhaka' })}</p>
                     <p className="mt-1 text-xs text-slate-600">{sale.lines.map((line) => `${line.productName} × ${number(Number(line.quantity))} · ৳${number(Number(line.unitPrice))}`).join('  |  ')}</p>
                     {sale.voidReason && <p className="mt-1 text-xs text-rose-700">{tr('Void reason:', 'বাতিলের কারণ:')} {sale.voidReason}</p>}
                   </div>
