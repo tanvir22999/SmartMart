@@ -11,7 +11,7 @@ import { SiteHeader } from '../components/common/SiteHeader';
 
 function HomeContent() {
   const router = useRouter();
-  const { locale, setLocale } = useLocale();
+  const { locale } = useLocale();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [coordinates, setCoordinates] = useState<{ lat: number; lng: number } | null>(null);
