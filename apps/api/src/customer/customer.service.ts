@@ -85,6 +85,7 @@ export class CustomerService {
           status: 'UPLOADED',
           mime: { in: AVATAR_MIME_TYPES },
           sizeBytes: { lte: MAX_AVATAR_BYTES },
+          expiresAt: { gt: new Date() },
         },
         select: { id: true },
       });
@@ -109,6 +110,25 @@ export class CustomerService {
         data,
         select: { name: true, language: true, avatarFileId: true },
       });
+
+      // Attached avatars no longer expire with temporary uploads. Replaced or
+      // removed avatars get a short grace period before private-file cleanup.
+      if (dto.avatarFileId !== undefined) {
+        const now = new Date();
+        if (dto.avatarFileId) {
+          await tx.storedFile.updateMany({
+            where: { id: dto.avatarFileId, ownerUserId: userId, status: 'UPLOADED' },
+            data: { expiresAt: null },
+          });
+        }
+        if (before.avatarFileId && before.avatarFileId !== dto.avatarFileId) {
+          await tx.storedFile.updateMany({
+            where: { id: before.avatarFileId, ownerUserId: userId, status: 'UPLOADED' },
+            data: { expiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000) },
+          });
+        }
+      }
+
       await tx.auditLog.create({
         data: {
           actorId: userId,
