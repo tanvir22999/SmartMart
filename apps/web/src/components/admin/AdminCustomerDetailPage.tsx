@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
 import { ApiError, apiRequest } from '../../lib/api-client';
 import { useLocale } from '../i18n/LocaleProvider';
 import { SiteHeader } from '../common/SiteHeader';
@@ -22,9 +21,7 @@ type ActivityItem = {
 };
 type ActivityResult = { items: ActivityItem[]; total: number; page: number; pageSize: number; pageCount: number };
 
-export function AdminCustomerDetailPage() {
-  const params = useParams<{ userId: string }>();
-  const customerId = params.userId;
+export function AdminCustomerDetailPage({ customerId }: { customerId: string }) {
   const { locale } = useLocale();
   const bn = locale === 'bn';
   const t = useCallback((en: string, bnText: string) => bn ? bnText : en, [bn]);
