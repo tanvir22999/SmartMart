@@ -45,9 +45,9 @@ function CompareContent() {
     [tr('Total', 'মোট'), (o) => o.total === null ? tr('Delivery charge unavailable', 'ডেলিভারি চার্জ জানা নেই') : formatPrice(o.total, locale)],
     [tr('Condition', 'অবস্থা'), (o) => o.condition.replace('_', ' ')],
     [tr('Stock', 'স্টক'), (o) => (o.inStock ? tr('In stock', 'স্টকে আছে') : tr('Out of stock', 'স্টক নেই'))],
-    [tr('Distance', 'দূরত্ব'), (o) => (o.branch?.distanceKm != null ? `${o.branch.distanceKm} km` : '—')],
-    [tr('Warranty', 'ওয়ারেন্টি'), (o) => o.warranty ?? '—'],
-    [tr('Returns', 'ফেরত'), (o) => (o.returnDays ? tr(`${o.returnDays} days`, `${o.returnDays} দিন`) : '—')],
+    [tr('Distance', 'দূরত্ব'), (o) => (o.branch?.distanceKm != null ? `${o.branch.distanceKm} km` : tr('Not available', 'পাওয়া যায়নি'))],
+    [tr('Warranty', 'ওয়ারেন্টি'), (o) => o.warranty || tr('Not stated', 'উল্লেখ নেই')],
+    [tr('Returns', 'ফেরত'), (o) => (o.returnDays ? tr(`${o.returnDays} days`, `${o.returnDays} দিন`) : tr('Not stated', 'উল্লেখ নেই'))],
     [tr('Highlights', 'বিশেষত্ব'), (o) => <OfferLabels labels={o.labels} />],
   ];
 
@@ -62,6 +62,7 @@ function CompareContent() {
       )}
       <div className="mt-4 overflow-x-auto rounded-2xl border border-slate-100 bg-white">
         <table className="w-full min-w-[520px] text-left text-sm">
+          <caption className="sr-only">{tr('Side-by-side comparison of selected shop offers', 'নির্বাচিত দোকানের অফারের পাশাপাশি তুলনা')}</caption>
           <tbody>
             {rows.map(([label, render]) => (
               <tr key={label} className="border-b border-slate-50 last:border-0">
