@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../lib/api-client';
 import {
   adjustSellerStock,
@@ -17,6 +17,8 @@ import {
   type StockMovement,
   type StockMovementType,
   type SellerOfflineSale,
+  type OfflineSalesFilters,
+  type OfflineSalesResponse,
 } from '../../lib/inventory';
 import { CatalogueShell, StatePanel, useTr } from '../catalogue/CatalogueShell';
 import { useLocale } from '../i18n/LocaleProvider';
@@ -40,7 +42,12 @@ function InventoryContent() {
   const tr = useTr();
   const { locale } = useLocale();
   const [items, setItems] = useState<SellerInventoryItem[] | null>(null);
-  const [sales, setSales] = useState<SellerOfflineSale[]>([]);
+  const [sales, setSales] = useState<OfflineSalesResponse | null>(null);
+  const [salesProductFilter, setSalesProductFilter] = useState('');
+  const [salesFromFilter, setSalesFromFilter] = useState('');
+  const [salesToFilter, setSalesToFilter] = useState('');
+  const [salesLoading, setSalesLoading] = useState(false);
+  const salesFiltersRef = useRef<OfflineSalesFilters>({ page: 1, pageSize: 20 });
   const [voidingSaleId, setVoidingSaleId] = useState<string | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [currentTime, setCurrentTime] = useState(0);
@@ -65,9 +72,12 @@ function InventoryContent() {
 
   const load = useCallback(async () => {
     try {
-      const [response, recentSales] = await Promise.all([listSellerInventory(), listSellerOfflineSales()]);
+      const [response, recentSales] = await Promise.all([
+        listSellerInventory(),
+        listSellerOfflineSales(salesFiltersRef.current),
+      ]);
       setItems(response.items);
-      setSales(recentSales.items);
+      setSales(recentSales);
       setError(null);
     } catch (e) {
       setError(messageFor(e));
@@ -81,6 +91,40 @@ function InventoryContent() {
       return load();
     });
   }, [load]);
+
+  const applySalesFilters = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const filters: OfflineSalesFilters = {
+      product: salesProductFilter.trim() || undefined,
+      from: salesFromFilter || undefined,
+      to: salesToFilter || undefined,
+      page: 1,
+      pageSize: 20,
+    };
+    salesFiltersRef.current = filters;
+    setSalesLoading(true);
+    setNotice(null);
+    try {
+      setSales(await listSellerOfflineSales(filters));
+    } catch (error) {
+      setNotice(messageFor(error));
+    } finally {
+      setSalesLoading(false);
+    }
+  };
+
+  const changeSalesPage = async (page: number) => {
+    const filters = { ...salesFiltersRef.current, page };
+    salesFiltersRef.current = filters;
+    setSalesLoading(true);
+    try {
+      setSales(await listSellerOfflineSales(filters));
+    } catch (error) {
+      setNotice(messageFor(error));
+    } finally {
+      setSalesLoading(false);
+    }
+  };
 
   const selectedItem = useMemo(
     () => items?.find((item) => item.id === selected) ?? null,
@@ -299,47 +343,100 @@ function InventoryContent() {
       <section className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-bold text-[#102b52]">{tr('Recent in-store sales', 'সাম্প্রতিক দোকানের বিক্রয়')}</h2>
-            <p className="text-xs text-slate-500">{tr('Latest 50 offline sales. Voided entries remain visible.', 'সর্বশেষ ৫০টি দোকানের বিক্রয়। বাতিল হওয়া বিক্রয়ও এখানে থাকবে।')}</p>
+            <h2 className="font-bold text-[#102b52]">{tr('Sales history', 'বিক্রয়ের ইতিহাস')}</h2>
+            <p className="text-xs text-slate-500">{tr('Offline sales records with server-reconciled totals.', 'সার্ভারে যাচাইকৃত দোকানের বিক্রয় ও মোট হিসাব।')}</p>
           </div>
-          <span className="text-xs text-slate-500">{number(sales.length)} {tr('records', 'টি রেকর্ড')}</span>
+          <span className="text-xs text-slate-500">
+            {number(sales?.total ?? 0)} {tr('records', 'টি রেকর্ড')}
+          </span>
         </div>
-        {sales.length === 0 ? <p className="py-4 text-sm text-slate-500">{tr('No offline sales recorded yet.', 'এখনো কোনো দোকানের বিক্রয় রেকর্ড হয়নি।')}</p> : (
-          <div className="mt-3 space-y-3">
-            {sales.map((sale) => (
-              <article key={sale.id} className="rounded-xl border border-slate-100 p-3">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <strong className="text-sm text-[#102b52]">{sale.lines.map((line) => line.productName).join(', ')}</strong>
-                      <span className={sale.status === 'VOIDED' ? 'rounded-full bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-700' : 'rounded-full bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700'}>
-                        {sale.status === 'VOIDED' ? tr('Voided', 'বাতিল') : tr('Completed', 'সম্পন্ন')}
-                      </span>
+
+        <div className="mt-3 grid gap-2 sm:grid-cols-3">
+          <div className="rounded-xl bg-slate-50 p-3">
+            <p className="text-xs text-slate-500">{tr('Completed sales', 'সম্পন্ন বিক্রয়')}</p>
+            <p className="mt-1 font-bold text-emerald-700">{number(sales?.totals.completedCount ?? 0)}</p>
+            <p className="text-sm font-semibold">৳{number(sales?.totals.completedAmount ?? 0)}</p>
+          </div>
+          <div className="rounded-xl bg-slate-50 p-3">
+            <p className="text-xs text-slate-500">{tr('Voided sales', 'বাতিল বিক্রয়')}</p>
+            <p className="mt-1 font-bold text-rose-700">{number(sales?.totals.voidedCount ?? 0)}</p>
+            <p className="text-sm font-semibold">৳{number(sales?.totals.voidedAmount ?? 0)}</p>
+          </div>
+          <div className="rounded-xl bg-slate-50 p-3">
+            <p className="text-xs text-slate-500">{tr('All records', 'মোট রেকর্ড')}</p>
+            <p className="mt-1 font-bold text-[#102b52]">{number(sales?.totals.recordCount ?? 0)}</p>
+          </div>
+        </div>
+
+        <form onSubmit={applySalesFilters} className="mt-4 grid gap-3 rounded-xl border border-slate-100 p-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="space-y-1 text-sm">
+            <span>{tr('Product name', 'পণ্যের নাম')}</span>
+            <input value={salesProductFilter} onChange={(event) => setSalesProductFilter(event.target.value)}
+              className={input} placeholder={tr('Search product', 'পণ্য খুঁজুন')} />
+          </label>
+          <label className="space-y-1 text-sm">
+            <span>{tr('From date', 'শুরুর তারিখ')}</span>
+            <input type="date" value={salesFromFilter} onChange={(event) => setSalesFromFilter(event.target.value)} className={input} />
+          </label>
+          <label className="space-y-1 text-sm">
+            <span>{tr('To date', 'শেষের তারিখ')}</span>
+            <input type="date" value={salesToFilter} onChange={(event) => setSalesToFilter(event.target.value)} className={input} />
+          </label>
+          <div className="flex items-end">
+            <button type="submit" disabled={salesLoading} className={`${button} w-full bg-[#102b52] text-white`}>
+              {salesLoading ? tr('Filtering…', 'ফিল্টার হচ্ছে…') : tr('Show filters', 'ফিল্টার দেখুন')}
+            </button>
+          </div>
+        </form>
+
+        {sales === null || salesLoading
+          ? <p className="py-4 text-sm text-slate-500" role="status">{tr('Loading sales…', 'বিক্রয়ের তথ্য লোড হচ্ছে…')}</p>
+          : sales.items.length === 0
+            ? <p className="py-4 text-sm text-slate-500">{tr('No sales match these filters.', 'এই ফিল্টারে কোনো বিক্রয় পাওয়া যায়নি।')}</p>
+            : <div className="mt-3 space-y-3">
+                {sales.items.map((sale: SellerOfflineSale) => (
+                  <article key={sale.id} className="rounded-xl border border-slate-100 p-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <strong className="text-sm text-[#102b52]">{sale.lines.map((line) => line.productName).join(', ')}</strong>
+                          <span className={sale.status === 'VOIDED' ? 'rounded-full bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-700' : 'rounded-full bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700'}>
+                            {sale.status === 'VOIDED' ? tr('Voided', 'বাতিল') : tr('Completed', 'সম্পন্ন')}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-500">{sale.branch.name} · {new Date(sale.soldAt).toLocaleString(locale === 'bn' ? 'bn-BD' : 'en-BD')}</p>
+                        <p className="mt-1 text-xs text-slate-600">{sale.lines.map((line) => `${line.productName} × ${number(Number(line.quantity))} · ৳${number(Number(line.unitPrice))}`).join('  |  ')}</p>
+                        {sale.voidReason && <p className="mt-1 text-xs text-rose-700">{tr('Void reason:', 'বাতিলের কারণ:')} {sale.voidReason}</p>}
+                      </div>
+                      <strong className="text-lg text-[#102b52]">৳{number(Number(sale.totalAmount))}</strong>
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">{sale.branch.name} · {new Date(sale.soldAt).toLocaleString(locale === 'bn' ? 'bn-BD' : 'en-BD')}</p>
-                    <p className="mt-1 text-xs text-slate-600">{sale.lines.map((line) => `${line.productName} × ${number(Number(line.quantity))} · ৳${number(Number(line.unitPrice))}`).join('  |  ')}</p>
-                    {sale.voidReason && <p className="mt-1 text-xs text-rose-700">{tr('Void reason:', 'বাতিলের কারণ:')} {sale.voidReason}</p>}
-                  </div>
-                  <strong className="text-lg text-[#102b52]">৳{number(Number(sale.totalAmount))}</strong>
-                </div>
-                {sale.status === 'COMPLETED' && (
-                  <div className="mt-3">
-                    {voidingSaleId === sale.id ? (
-                      <form onSubmit={(event) => void runVoidSale(event, sale.id)} className="flex flex-wrap gap-2">
-                        <input aria-label={tr('Reason for voiding sale', 'বিক্রয় বাতিলের কারণ')} required maxLength={500} value={voidReason} onChange={(event) => setVoidReason(event.target.value)} className={input} placeholder={tr('Explain why this sale is incorrect', 'কেন বিক্রয়টি ভুল হয়েছে লিখুন')} />
-                        <button disabled={busy} className={`${button} bg-rose-700 text-white`}>{tr('Confirm void', 'বাতিল নিশ্চিত করুন')}</button>
-                        <button type="button" disabled={busy} onClick={() => { setVoidingSaleId(null); setVoidReason(''); }} className={`${button} border border-slate-200`}>{tr('Cancel', 'ফিরে যান')}</button>
-                      </form>
-                    ) : (
-                      <button type="button" disabled={busy || currentTime > 0 && currentTime - new Date(sale.soldAt).getTime() > 7 * 24 * 60 * 60 * 1000} onClick={() => { setVoidingSaleId(sale.id); setVoidReason(''); }} className={`${button} border border-rose-200 text-rose-700`}>
-                        {tr('Void sale', 'বিক্রয় বাতিল')}
-                      </button>
+                    {sale.status === 'COMPLETED' && (
+                      <div className="mt-3">
+                        {voidingSaleId === sale.id ? (
+                          <form onSubmit={(event) => void runVoidSale(event, sale.id)} className="flex flex-wrap gap-2">
+                            <input aria-label={tr('Reason for voiding sale', 'বিক্রয় বাতিলের কারণ')} required maxLength={500} value={voidReason} onChange={(event) => setVoidReason(event.target.value)} className={input} placeholder={tr('Explain why this sale is incorrect', 'কেন বিক্রয়টি ভুল হয়েছে লিখুন')} />
+                            <button disabled={busy} className={`${button} bg-rose-700 text-white`}>{tr('Confirm void', 'বাতিল নিশ্চিত করুন')}</button>
+                            <button type="button" disabled={busy} onClick={() => { setVoidingSaleId(null); setVoidReason(''); }} className={`${button} border border-slate-200`}>{tr('Cancel', 'ফিরে যান')}</button>
+                          </form>
+                        ) : (
+                          <button type="button" disabled={busy || currentTime > 0 && currentTime - new Date(sale.soldAt).getTime() > 7 * 24 * 60 * 60 * 1000} onClick={() => { setVoidingSaleId(sale.id); setVoidReason(''); }} className={`${button} border border-rose-200 text-rose-700`}>
+                            {tr('Void sale', 'বিক্রয় বাতিল')}
+                          </button>
+                        )}
+                        {currentTime > 0 && currentTime - new Date(sale.soldAt).getTime() > 7 * 24 * 60 * 60 * 1000 && <p className="mt-1 text-xs text-slate-500">{tr('Older than 7 days: use a documented stock adjustment.', '৭ দিনের বেশি পুরোনো: কারণসহ স্টক সংশোধন করুন।')}</p>}
+                      </div>
                     )}
-                    {currentTime > 0 && currentTime - new Date(sale.soldAt).getTime() > 7 * 24 * 60 * 60 * 1000 && <p className="mt-1 text-xs text-slate-500">{tr('Older than 7 days: use a documented stock adjustment.', '৭ দিনের বেশি পুরোনো: কারণসহ স্টক সংশোধন করুন।')}</p>}
-                  </div>
-                )}
-              </article>
-            ))}
+                  </article>
+                ))}
+              </div>}
+
+        {sales && sales.total > sales.pageSize && (
+          <div className="mt-4 flex items-center justify-between gap-2">
+            <span className="text-xs text-slate-500">{tr('Page', 'পৃষ্ঠা')} {number(sales.page)} / {number(Math.ceil(sales.total / sales.pageSize))}</span>
+            <div className="flex gap-2">
+              <button type="button" disabled={salesLoading || sales.page <= 1} onClick={() => void changeSalesPage(sales.page - 1)} className={`${button} border border-slate-200`}>{tr('Previous', 'আগেরটি')}</button>
+              <button type="button" disabled={salesLoading || sales.page * sales.pageSize >= sales.total} onClick={() => void changeSalesPage(sales.page + 1)} className={`${button} border border-slate-200`}>{tr('Next', 'পরেরটি')}</button>
+            </div>
           </div>
         )}
       </section>
