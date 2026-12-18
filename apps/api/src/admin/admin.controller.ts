@@ -5,6 +5,11 @@
   HttpCode,
   HttpStatus,
   Query,
+  Patch,
+  Param,
+  Body,
+  Req,
+  ParseUUIDPipe,
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
@@ -14,6 +19,9 @@ import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { AdminMfaGuard } from './admin-mfa.guard.js';
 import { AdminDashboardQueryDto } from './dto/admin-dashboard.dto.js';
+import { AdminUsersQueryDto, AdminUserStatusDto } from './dto/admin-users.dto.js';
+import type { Request } from 'express';
+type AdminRequest = Request & { user: { id: string } };
 
 @Controller('admin')
 @UseGuards(AuthGuard, RolesGuard, AdminMfaGuard)
@@ -30,7 +38,19 @@ export class AdminController {
 
   @Get('users')
   @HttpCode(HttpStatus.OK)
-  getUsers() {
-    return this.adminService.getUsers();
+  @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
+  getUsers(@Query() query: AdminUsersQueryDto) {
+    return this.adminService.getUsers(query);
+  }
+
+  @Patch('users/:userId/status')
+  @HttpCode(HttpStatus.OK)
+  @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
+  changeUserStatus(
+    @Req() request: AdminRequest,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: AdminUserStatusDto,
+  ) {
+    return this.adminService.changeUserStatus(request.user.id, userId, dto.status, dto.reason, request.ip);
   }
 }
