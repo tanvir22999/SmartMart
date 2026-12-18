@@ -23,7 +23,7 @@ export function CatalogueShell({
 }: {
   children: React.ReactNode;
   initialLocale?: Locale;
-  variant?: 'marketplace' | 'seller' | 'auth';
+  variant?: 'marketplace' | 'seller' | 'auth' | 'admin';
 }) {
   return (
     <LocaleProvider initialLocale={initialLocale}>

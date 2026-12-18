@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useLocale } from '../i18n/LocaleProvider';
 import { Button, Input, PageContainer } from '../ui/primitives';
 
-type HeaderVariant = 'marketplace' | 'seller' | 'auth';
+type HeaderVariant = 'marketplace' | 'seller' | 'auth' | 'admin';
 
 interface SiteHeaderProps {
   variant?: HeaderVariant;
@@ -29,7 +29,13 @@ export function SiteHeader({
   const query = controlledSearch ? searchValue : localQuery;
   const showSearch = variant === 'marketplace';
 
-  const items: Array<{ href: string; label: string; mobileOnly?: boolean }> = variant === 'seller'
+  const items: Array<{ href: string; label: string; mobileOnly?: boolean }> = variant === 'admin'
+    ? [
+        { href: '/admin/catalogue', label: messages.common.navAdminCatalogue },
+        { href: '/onboarding', label: messages.common.navAdminVerification },
+        { href: '/', label: messages.common.navMarketplace },
+      ]
+    : variant === 'seller'
     ? [
         { href: '/seller/listings', label: messages.common.navMyListings },
         { href: '/seller/inventory', label: messages.common.navInventory },
