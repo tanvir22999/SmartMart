@@ -22,7 +22,7 @@ type CheckoutInventory = {
   branch: {
     id: string; shopId: string; status: string; deliveryAvailable: boolean;
     deliverySettings: {
-      methods: DeliveryMethod[]; defaultFreeDeliveryThreshold: Prisma.Decimal | null;
+      methods: DeliveryMethod[]; cashOnDeliveryEnabled: boolean; defaultFreeDeliveryThreshold: Prisma.Decimal | null;
       estimatedMinMinutes: number | null; estimatedMaxMinutes: number | null;
       zones: DeliveryZoneSnapshot[];
     } | null;
@@ -209,6 +209,9 @@ export class OrdersService {
         const settings = inventory.branch.deliverySettings;
         if (!settings || !settings.methods.includes(method)) {
           throw new ConflictException({ code: 'DELIVERY_METHOD_UNAVAILABLE', shopId, availableMethods: settings?.methods ?? [] });
+        }
+        if (!settings.cashOnDeliveryEnabled) {
+          throw new ConflictException({ code: 'COD_NOT_ENABLED', shopId, message: 'Cash on delivery is not enabled by this shop.' });
         }
         if (inventory.deliveryException?.blockedMethods.includes(method)) {
           throw new ConflictException({
