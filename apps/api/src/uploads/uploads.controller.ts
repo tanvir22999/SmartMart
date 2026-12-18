@@ -42,6 +42,14 @@ export class UploadsController {
 export class FilesController {
   constructor(private readonly uploads: UploadsService) {}
 
+  @Get('avatar/:token')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async readAvatar(@Param('token') token: string) {
+    const file = await this.uploads.readAvatarByLink(token);
+    return new StreamableFile(file.data, { type: file.mime, disposition: 'inline' });
+  }
+
   @Get(':token')
   @Header('Cache-Control', 'private, no-store')
   @Header('X-Content-Type-Options', 'nosniff')
