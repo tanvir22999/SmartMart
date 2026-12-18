@@ -27,7 +27,7 @@ export function AdminCustomerDetailPage() {
   const customerId = params.userId;
   const { locale } = useLocale();
   const bn = locale === 'bn';
-  const t = (en: string, bnText: string) => bn ? bnText : en;
+  const t = useCallback((en: string, bnText: string) => bn ? bnText : en, [bn]);
   const [customer, setCustomer] = useState<CustomerDetail | null>(null);
   const [activity, setActivity] = useState<ActivityResult | null>(null);
   const [page, setPage] = useState(1);
@@ -50,7 +50,7 @@ export function AdminCustomerDetailPage() {
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) setForbidden(true);
       setError(e instanceof Error ? e.message : t('Could not load customer.','গ্রাহকের তথ্য লোড করা যায়নি।'));
     } finally { setLoading(false); }
-  }, [customerId]);
+  }, [customerId, t]);
 
   const loadActivity = useCallback(async () => {
     setActivityLoading(true);
@@ -60,7 +60,7 @@ export function AdminCustomerDetailPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : t('Could not load activity.','কার্যক্রম লোড করা যায়নি।'));
     } finally { setActivityLoading(false); }
-  }, [customerId, page]);
+  }, [customerId, page, t]);
 
   useEffect(() => { void loadCustomer(); }, [loadCustomer]);
   useEffect(() => { if (tab === 'activity') void loadActivity(); }, [tab, loadActivity]);
