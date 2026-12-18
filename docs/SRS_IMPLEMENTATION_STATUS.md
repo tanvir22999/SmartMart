@@ -2,8 +2,15 @@
 
 **Source:** SmartMart Software Requirements Specification v1.0 (12 December 2026)  
 **Review date:** 18 December 2026  
-**Reviewed branch:** `feat/fr-cus-016-multi-pin-leaflet-map` based on `main` at `7e9b1ec3a7fd7c9a8283d3732f75a7a3491960f1`  
+**Reviewed branch:** `feat/fr-cus-016-multi-pin-leaflet-map` based on `main` at `7e9b1ec3a7fd7c9a8283d3732f75a7a3491960f1`; tested code commit `8b9af31e9572c5ac4be30cb94bbba92dbc99c525`  
 **Purpose:** Evidence-based implementation status. This document deliberately does not claim that the full SRS is complete.
+
+## Active PR verification
+
+- **PR #32 — FR-CUS-016 nearby-shop multi-pin map:** [pull request](https://github.com/tanvir22999/SmartMart/pull/32); branch `feat/fr-cus-016-multi-pin-leaflet-map`.
+- **GitHub Actions:** [run #367 / 50299431938](https://github.com/tanvir22999/SmartMart/actions/runs/50299431938) — **SUCCESS** on code commit `8b9af31e9572c5ac4be30cb94bbba92dbc99c525`. API/Web typechecks, test typecheck, API/Web lint, API/Web unit tests, API E2E, disposable-DB migration checks, Playwright browser E2E, and API/Web production builds passed.
+- **Deployment check:** the Vercel status context reports `build-rate-limit` (free-plan deployment limit). The preview deployment is not verified; this is separate from the successful GitHub Actions workflow. The PR remains open pending external deployment/status review.
+- **FR-CUS-016 is still PARTIAL:** the multi-pin implementation is covered by CI, but production tile-provider URL/attribution configuration and staging verification are still required.
 
 The SRS lists 136 functional requirements across Customer, Seller, Administrator, AI and Additional modules. Priorities are 88 Must Have, 32 Should Have, 14 Could Have and 2 Won't. The roadmap has seven phases; Release 1 targets Must Have work across Phases 1–3 with COD, and later releases add AI, payment and wider admin/production capabilities.
 
