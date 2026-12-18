@@ -178,7 +178,7 @@ describe('seller inventory workspace', () => {
     });
     render(<InventoryManager />);
     expect(await screen.findByText('বিক্রয়ের ইতিহাস')).toBeTruthy();
-    expect(await screen.findByText('৬৫০')).toBeTruthy();
+    expect(await screen.findByText('৳৬৫০')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('পণ্যের নাম'), { target: { value: 'Rice' } });
     fireEvent.click(screen.getByRole('button', { name: 'ফিল্টার দেখুন' }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
