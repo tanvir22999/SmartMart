@@ -112,7 +112,7 @@ describe('catalogue screens', () => {
     await screen.findByText(/কোনো পণ্য পাওয়া যায়নি|কোনো পণ্য মেলেনি|পণ্য পাওয়া যায়নি/);
     const call = urls().find((u) => u.includes('/search/products'));
     expect(call).toBeTruthy();
-    expect(new URL(call!, 'http://localhost').searchParams.get('q')).toBe('চাল');
+    expect(new URLSearchParams(call!.split('?')[1] ?? '').get('q')).toBe('চাল');
     expect(screen.getByRole('search')).toBeTruthy();
   });
 
