@@ -140,6 +140,7 @@ model User {
   customerProfile   CustomerProfile?
   sellerProfile     SellerProfile?
   sessions          UserSession[]
+  adminMfa          AdminMfa?
   verificationCodes VerificationCode[]
   consents          ConsentRecord[]
   files             StoredFile[] @relation("StoredFileOwner")
@@ -227,6 +228,7 @@ model UserSession {
   expiresAt        DateTime  @db.Timestamptz(6)
   revokedAt        DateTime? @db.Timestamptz(6)
   lastUsedAt       DateTime? @db.Timestamptz(6)
+  adminMfaVerifiedAt DateTime? @db.Timestamptz(6)
   createdAt        DateTime  @default(now()) @db.Timestamptz(6)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -713,4 +715,16 @@ model StockMovement {
   inventory Inventory @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
 
   @@index([inventoryId, createdAt])
+}
+
+model AdminMfa {
+  userId              String    @id @db.Uuid
+  secretCiphertext    String    @db.VarChar(300)
+  enabledAt           DateTime? @db.Timestamptz(6)
+  lastTotpStep        BigInt?
+  recoveryCodeHashes  String[]  @default([])
+  createdAt           DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime  @updatedAt @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
