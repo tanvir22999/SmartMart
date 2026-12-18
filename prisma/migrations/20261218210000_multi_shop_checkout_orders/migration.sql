@@ -20,6 +20,8 @@ CREATE TABLE "CustomerOrder" (
   "subtotal" DECIMAL(14,2) NOT NULL,
   "deliveryFee" DECIMAL(14,2) NOT NULL,
   "grandTotal" DECIMAL(14,2) NOT NULL,
+  "addressSnapshot" JSONB,
+  "requestHash" VARCHAR(64) NOT NULL,
   "createdAt" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" TIMESTAMPTZ(6) NOT NULL,
   CONSTRAINT "CustomerOrder_pkey" PRIMARY KEY ("id"),
@@ -40,7 +42,8 @@ CREATE TABLE "SellerOrder" (
   "orderId" UUID NOT NULL,
   "sellerId" UUID NOT NULL,
   "shopId" UUID NOT NULL,
-  "branchId" UUID NOT NULL,
+  "branchId" UUID,
+  "deliverySnapshot" JSONB NOT NULL,
   "status" "SellerOrderStatus" NOT NULL DEFAULT 'PLACED',
   "deliveryMethod" "DeliveryMethod" NOT NULL,
   "subtotal" DECIMAL(14,2) NOT NULL,
@@ -69,7 +72,7 @@ CREATE TABLE "SellerOrder" (
     ("addressLatSnapshot" BETWEEN -90 AND 90 AND "addressLngSnapshot" BETWEEN -180 AND 180)
   )
 );
-CREATE UNIQUE INDEX "SellerOrder_orderId_branchId_key" ON "SellerOrder"("orderId", "branchId");
+CREATE UNIQUE INDEX "SellerOrder_orderId_shopId_key" ON "SellerOrder"("orderId", "shopId");
 CREATE INDEX "SellerOrder_sellerId_status_createdAt_idx" ON "SellerOrder"("sellerId", "status", "createdAt");
 CREATE INDEX "SellerOrder_branchId_createdAt_idx" ON "SellerOrder"("branchId", "createdAt");
 ALTER TABLE "SellerOrder" ADD CONSTRAINT "SellerOrder_orderId_fkey"
@@ -89,6 +92,11 @@ CREATE TABLE "OrderItem" (
   "productNameSnapshot" VARCHAR(240) NOT NULL,
   "listingTitleSnapshot" VARCHAR(200) NOT NULL,
   "skuSnapshot" VARCHAR(40) NOT NULL,
+  "productNameBnSnapshot" VARCHAR(240),
+  "variantSnapshot" JSONB NOT NULL,
+  "warrantySnapshot" VARCHAR(200),
+  "returnDaysSnapshot" INTEGER,
+  "returnPolicySnapshot" VARCHAR(500),
   "unitPrice" DECIMAL(12,2) NOT NULL,
   "quantity" DECIMAL(12,3) NOT NULL,
   "lineTotal" DECIMAL(14,2) NOT NULL,
@@ -103,6 +111,13 @@ ALTER TABLE "OrderItem" ADD CONSTRAINT "OrderItem_sellerOrderId_fkey"
   FOREIGN KEY ("sellerOrderId") REFERENCES "SellerOrder"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "OrderItem" ADD CONSTRAINT "OrderItem_inventoryId_fkey"
   FOREIGN KEY ("inventoryId") REFERENCES "Inventory"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "OrderItem" ADD CONSTRAINT "OrderItem_listingIdSnapshot_fkey"
+  FOREIGN KEY ("listingIdSnapshot") REFERENCES "Listing"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+ALTER TABLE "InventoryReservation" ADD COLUMN "orderItemId" UUID;
+CREATE UNIQUE INDEX "InventoryReservation_orderItemId_key" ON "InventoryReservation"("orderItemId");
+ALTER TABLE "InventoryReservation" ADD CONSTRAINT "InventoryReservation_orderItemId_fkey"
+  FOREIGN KEY ("orderItemId") REFERENCES "OrderItem"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 ALTER TABLE public."CustomerOrder" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."SellerOrder" ENABLE ROW LEVEL SECURITY;
