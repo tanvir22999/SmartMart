@@ -852,6 +852,9 @@ model SellerOrder {
   addressLngSnapshot  Decimal?           @db.Decimal(9, 6)
   estimatedMinMinutes Int?
   estimatedMaxMinutes Int?
+  cancelledAt         DateTime?          @db.Timestamptz(6)
+  cancelledById       String?            @db.Uuid
+  cancelReason        String?            @db.VarChar(500)
   createdAt           DateTime           @default(now()) @db.Timestamptz(6)
   updatedAt           DateTime           @updatedAt @db.Timestamptz(6)
 
