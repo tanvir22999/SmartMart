@@ -81,11 +81,14 @@ export class AdminService {
       const now = new Date();
       await tx.user.update({ where: { id: targetId }, data: { status } });
       const isSeller = target.roles.some((entry) => entry.role === 'BUSINESS');
-      if (isSeller && status === 'SUSPENDED' && target.sellerProfile?.status === 'APPROVED') {
+      let resultingSellerStatus = target.sellerProfile?.status ?? null;
+      if (isSeller && status === 'SUSPENDED' && resultingSellerStatus === 'APPROVED') {
         await tx.sellerProfile.update({ where: { userId: targetId }, data: { status: 'SUSPENDED' } });
+        resultingSellerStatus = 'SUSPENDED';
       }
-      if (isSeller && status === 'ACTIVE' && target.sellerProfile?.status === 'SUSPENDED') {
+      if (isSeller && status === 'ACTIVE' && resultingSellerStatus === 'SUSPENDED') {
         await tx.sellerProfile.update({ where: { userId: targetId }, data: { status: 'APPROVED' } });
+        resultingSellerStatus = 'APPROVED';
       }
       if (status === 'SUSPENDED') {
         await tx.userSession.updateMany({
@@ -101,7 +104,7 @@ export class AdminService {
           entityId: targetId,
           ipAddress,
           before: { status: target.status, sellerStatus: target.sellerProfile?.status ?? null },
-          after: { status, reason: normalizedReason, sellerStatus: isSeller ? (status === 'SUSPENDED' ? 'SUSPENDED' : 'APPROVED') : null },
+          after: { status, reason: normalizedReason, sellerStatus: resultingSellerStatus },
         },
       });
       return { userId: targetId, status, replayed: false };
