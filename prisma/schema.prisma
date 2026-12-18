@@ -766,6 +766,7 @@ model StockMovement {
 model BranchDeliverySettings {
   branchId                     String          @id @db.Uuid
   methods                      DeliveryMethod[] @default([])
+  cashOnDeliveryEnabled        Boolean         @default(false)
   defaultFreeDeliveryThreshold Decimal?        @db.Decimal(12, 2)
   estimatedMinMinutes          Int?
   estimatedMaxMinutes          Int?
