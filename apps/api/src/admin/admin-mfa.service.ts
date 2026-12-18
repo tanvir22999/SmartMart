@@ -2,7 +2,8 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
-  TooManyRequestsException,
+  HttpException,
+  HttpStatus,
   UnauthorizedException,
 } from '@nestjs/common';
 import { verify as verifyPassword } from '@node-rs/argon2';
@@ -93,7 +94,7 @@ export class AdminMfaService {
     await this.assertAdmin(userId);
     const key = this.attemptKey(userId);
     if (await this.attempts.isBlocked(MFA_LOCK_SCOPE, key)) {
-      throw new TooManyRequestsException('Too many invalid authenticator codes. Try again in 15 minutes.');
+      throw new HttpException('Too many invalid authenticator codes. Try again in 15 minutes.', HttpStatus.TOO_MANY_REQUESTS);
     }
 
     const backupCodes = Array.from({ length: 10 }, () => randomBytes(6).toString('hex').toUpperCase());
@@ -149,7 +150,7 @@ export class AdminMfaService {
     await this.assertAdmin(userId);
     const key = this.attemptKey(userId);
     if (await this.attempts.isBlocked(MFA_LOCK_SCOPE, key)) {
-      throw new TooManyRequestsException('Too many invalid authenticator codes. Try again in 15 minutes.');
+      throw new HttpException('Too many invalid authenticator codes. Try again in 15 minutes.', HttpStatus.TOO_MANY_REQUESTS);
     }
 
     try {
