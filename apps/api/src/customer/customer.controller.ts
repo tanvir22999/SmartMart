@@ -1,0 +1,40 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Patch,
+  Post,
+  Req,
+  UseGuards,
+  UsePipes,
+  ValidationPipe,
+} from '@nestjs/common';
+import type { Request } from 'express';
+import { AuthGuard } from '../auth/auth.guard.js';
+import { CustomerService } from './customer.service.js';
+import { UpdateCustomerProfileDto } from './dto/update-customer-profile.dto.js';
+import { RequestContactChangeDto } from './dto/request-contact-change.dto.js';
+
+type SignedInRequest = Request & { user: { id: string } };
+
+@Controller('customer/profile')
+@UseGuards(AuthGuard)
+@UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
+export class CustomerController {
+  constructor(private readonly customer: CustomerService) {}
+
+  @Get()
+  get(@Req() request: SignedInRequest) {
+    return this.customer.getProfile(request.user.id);
+  }
+
+  @Patch()
+  update(@Req() request: SignedInRequest, @Body() dto: UpdateCustomerProfileDto) {
+    return this.customer.updateProfile(request.user.id, dto, request.ip);
+  }
+
+  @Post('contact-change')
+  requestContactChange(@Req() request: SignedInRequest, @Body() dto: RequestContactChangeDto) {
+    return this.customer.requestContactChange(request.user.id, dto);
+  }
+}
