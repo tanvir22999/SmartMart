@@ -42,7 +42,6 @@ export function AdminCustomerDetailPage() {
   const [notice, setNotice] = useState('');
 
   const loadCustomer = useCallback(async () => {
-    setLoading(true); setError(''); setForbidden(false);
     try {
       const result = await apiRequest<CustomerDetail>('/admin/customers/' + customerId);
       setCustomer(result);
@@ -53,7 +52,6 @@ export function AdminCustomerDetailPage() {
   }, [customerId, t]);
 
   const loadActivity = useCallback(async () => {
-    setActivityLoading(true);
     try {
       const result = await apiRequest<ActivityResult>('/admin/customers/' + customerId + '/activity?page=' + page + '&pageSize=20');
       setActivity(result);
