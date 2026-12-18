@@ -545,4 +545,57 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     expect(response.body.notPublishedReason).toBe('SHOP_NOT_ACTIVE');
   });
 
+  it('flags offers for different products but not for variants of one product', async () => {
+    const a = await seller();
+    const b = await seller();
+    const one = await catalogProduct(`${tag} Variant Phone`);
+    const second = await prisma.productVariant.create({ data: { productId: one.productId, variantKey: 'second', attributes: {} } });
+    const la = (await list(a, one.variantId).expect(201)).body.listing.id;
+    const lb = (await list(b, second.id).expect(201)).body.listing.id;
+    const same = await http().post('/api/v1/compare').send({ listingIds: [la, lb] }).expect(200);
+    expect(same.body.differentProducts).toBe(false);
+
+    const other = await catalogProduct(`${tag} Other Phone`);
+    const lc = (await list(await seller(), other.variantId).expect(201)).body.listing.id;
+    const diff = await http().post('/api/v1/compare').send({ listingIds: [la, lc] }).expect(200);
+    expect(diff.body.differentProducts).toBe(true);
+  });
+
+  it('honours inStock=true and inStock=false', async () => {
+    const s = await seller();
+    const { variantId, productId } = await catalogProduct(`${tag} Stockless Gadget`);
+    await list(s, variantId, { stock: [{ branchId: s.branchId, quantity: 0 }] }).expect(201);
+    const find = async (inStock: string) =>
+      JSON.stringify((await http().get('/api/v1/search/products').query({ q: `${tag} stockless`, inStock }).expect(200)).body);
+    expect(await find('false')).toContain(productId);
+    expect(await find('true')).not.toContain(productId);
+  });
+
+  it('shows archived listings only under the archived filter', async () => {
+    const s = await seller();
+    const { variantId } = await catalogProduct(`${tag} Archive Filter Item`);
+    const id = (await list(s, variantId).expect(201)).body.listing.id;
+    await http().delete(`/api/v1/seller/listings/${id}`).set('Authorization', s.auth).expect(204);
+    const all = await http().get('/api/v1/seller/listings').set('Authorization', s.auth).expect(200);
+    expect(all.body.items).toHaveLength(0);
+    const archived = await http().get('/api/v1/seller/listings').query({ status: 'ARCHIVED' }).set('Authorization', s.auth).expect(200);
+    expect(archived.body.items.map((i: { id: string }) => i.id)).toEqual([id]);
+  });
+
+  it('lets only one of two simultaneous product decisions win', async () => {
+    const s = await seller();
+    const admin = await user('ADMIN');
+    const res = await http().post('/api/v1/seller/listings').set('Authorization', s.auth).send({
+      newProduct: { nameEn: `${tag} Race Item`, categoryId }, condition: 'NEW', regularPrice: 10,
+      stock: [{ branchId: s.branchId, quantity: 1 }],
+    }).expect(201);
+    const id = res.body.listing.variant.product.id;
+    productIds.push(id);
+    const decide = (decision: string) =>
+      http().post(`/api/v1/admin/products/${id}/decision`).set('Authorization', admin.auth).send({ decision, reason: 'race' });
+    const results = await Promise.all([decide('APPROVE'), decide('REJECT'), decide('APPROVE'), decide('REJECT')]);
+    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(results.filter((r) => r.status === 409)).toHaveLength(3);
+    expect(await prisma.auditLog.count({ where: { entityId: id, action: { in: ['PRODUCT_ACTIVE', 'PRODUCT_REJECTED'] } } })).toBe(1);
+  });
 });
