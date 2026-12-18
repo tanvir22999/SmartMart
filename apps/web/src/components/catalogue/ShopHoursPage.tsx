@@ -1,0 +1,36 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { getMyBranches, updateBranchSchedule, type BranchOpeningHourInput } from '../../lib/catalogue';
+
+const days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+type Branch = {id:string;name:string;area:string;deliveryAvailable?:boolean;openingHours?:BranchOpeningHourInput[];closures?:{startsAt:string;endsAt:string;reason:string|null}[]};
+
+export function ShopHoursPage() {
+  const [branches,setBranches]=useState<Branch[]>([]);
+  const [selected,setSelected]=useState('');
+  const [hours,setHours]=useState<BranchOpeningHourInput[]>(days.map((_,dayOfWeek)=>({dayOfWeek,isClosed:true})));
+  const [delivery,setDelivery]=useState(false);
+  const [closureStart,setClosureStart]=useState('');
+  const [closureEnd,setClosureEnd]=useState('');
+  const [closureReason,setClosureReason]=useState('');
+  const [closures,setClosures]=useState<{startsAt:string;endsAt:string;reason?:string}[]>([]);
+  const [message,setMessage]=useState('');
+  const [busy,setBusy]=useState(false);
+
+  useEffect(()=>{getMyBranches().then((rows)=>{const data=rows as Branch[];setBranches(data);if(data[0])setSelected(data[0].id);}).catch((e:unknown)=>setMessage(e instanceof Error?e.message:'Could not load your branches.'));},[]);
+  useEffect(()=>{const branch=branches.find((item)=>item.id===selected);if(!branch)return;setHours(branch.openingHours?.length===7?branch.openingHours:days.map((_,dayOfWeek)=>({dayOfWeek,isClosed:true})));setDelivery(!!branch.deliveryAvailable);setClosures((branch.closures??[]).map((c)=>({startsAt:new Date(c.startsAt).toISOString().slice(0,16),endsAt:new Date(c.endsAt).toISOString().slice(0,16),reason:c.reason??undefined})));},[selected,branches]);
+
+  function patch(day:number,changes:Partial<BranchOpeningHourInput>){setHours((current)=>current.map((hour)=>hour.dayOfWeek===day?{...hour,...changes}:hour));}
+  async function save(){setBusy(true);setMessage('');try{await updateBranchSchedule(selected,{openingHours:hours,closures,deliveryAvailable:delivery});setMessage('Branch schedule saved successfully.');}catch(e){setMessage(e instanceof Error?e.message:'Could not save schedule.');}finally{setBusy(false);}}
+  function addClosure(){if(!closureStart||!closureEnd||new Date(closureEnd)<=new Date(closureStart)){setMessage('Choose a valid closure start and end time.');return;}setClosures((current)=>[...current,{startsAt:new Date(closureStart).toISOString(),endsAt:new Date(closureEnd).toISOString(),reason:closureReason||undefined}]);setClosureStart('');setClosureEnd('');setClosureReason('');}
+  return <main className="mx-auto max-w-4xl space-y-6 px-4 py-8"><header><p className="text-xs font-bold uppercase tracking-widest text-teal-700">Seller tools</p><h1 className="mt-2 text-3xl font-bold">Shop hours & closures</h1><p className="mt-2 text-sm text-slate-600">Set weekly opening times, temporary closures and delivery availability. Times are interpreted in Asia/Dhaka.</p></header>
+    <section className="rounded-2xl border bg-white p-5"><label className="block text-sm font-semibold">Branch<select className="mt-1 w-full rounded-lg border p-2" value={selected} onChange={(e)=>setSelected(e.target.value)}>{branches.map((branch)=><option key={branch.id} value={branch.id}>{branch.name} · {branch.area}</option>)}</select></label>
+      {branches.length===0&&<p className="mt-3 text-sm text-slate-500">No seller branch was found. Register a business first.</p>}
+      <div className="mt-5 space-y-3">{hours.map((hour)=><div key={hour.dayOfWeek} className="grid items-center gap-3 border-b pb-3 sm:grid-cols-[1fr_auto_1fr_1fr]"><strong className="text-sm">{days[hour.dayOfWeek]}</strong><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={hour.isClosed} onChange={(e)=>patch(hour.dayOfWeek,{isClosed:e.target.checked,opensAt:e.target.checked?undefined:hour.opensAt??'09:00',closesAt:e.target.checked?undefined:hour.closesAt??'18:00'})}/>Closed</label><label className="text-xs text-slate-500">Opens<input disabled={hour.isClosed} type="time" className="mt-1 block w-full rounded-lg border p-2 text-sm" value={hour.opensAt??''} onChange={(e)=>patch(hour.dayOfWeek,{opensAt:e.target.value})}/></label><label className="text-xs text-slate-500">Closes<input disabled={hour.isClosed} type="time" className="mt-1 block w-full rounded-lg border p-2 text-sm" value={hour.closesAt??''} onChange={(e)=>patch(hour.dayOfWeek,{closesAt:e.target.value})}/></label></div>)}</div>
+      <label className="mt-4 flex items-center gap-2 text-sm"><input type="checkbox" checked={delivery} onChange={(e)=>setDelivery(e.target.checked)}/> Delivery available from this branch</label>
+    </section>
+    <section className="rounded-2xl border bg-white p-5"><h2 className="font-bold">Temporary closures</h2><p className="mt-1 text-sm text-slate-500">Add holidays, maintenance or temporary shutdown periods.</p><div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="text-xs text-slate-500">Starts<input type="datetime-local" className="mt-1 w-full rounded-lg border p-2" value={closureStart} onChange={(e)=>setClosureStart(e.target.value)}/></label><label className="text-xs text-slate-500">Ends<input type="datetime-local" className="mt-1 w-full rounded-lg border p-2" value={closureEnd} onChange={(e)=>setClosureEnd(e.target.value)}/></label></div><input className="mt-3 w-full rounded-lg border p-2 text-sm" placeholder="Reason (optional)" value={closureReason} onChange={(e)=>setClosureReason(e.target.value)}/><button onClick={addClosure} className="mt-3 rounded-lg border px-3 py-2 text-sm">Add closure</button>{closures.map((closure,index)=><div key={index} className="mt-2 flex items-center justify-between gap-3 rounded-lg bg-slate-50 p-2 text-xs"><span>{new Date(closure.startsAt).toLocaleString()} – {new Date(closure.endsAt).toLocaleString()} {closure.reason??''}</span><button className="text-red-700" onClick={()=>setClosures((items)=>items.filter((_,i)=>i!==index))}>Remove</button></div>)}</section>
+    {message&&<p role="status" className="rounded-lg bg-slate-100 p-3 text-sm">{message}</p>}<button disabled={!selected||busy} onClick={()=>void save()} className="rounded-xl bg-teal-700 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">{busy?'Saving…':'Save branch schedule'}</button>
+  </main>;
+}
