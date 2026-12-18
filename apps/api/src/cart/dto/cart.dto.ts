@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsNumber, IsOptional, IsUUID, Max, Min } from 'class-validator';
+import { IsBoolean, IsNumber, IsOptional, IsUUID, Max, Min } from 'class-validator';
 
 export class AddCartItemDto {
   @IsUUID()
@@ -31,5 +31,6 @@ export class UpdateCartItemDto {
   quantity!: number;
 
   @IsOptional()
+  @IsBoolean()
   acknowledgeChanges?: boolean;
 }

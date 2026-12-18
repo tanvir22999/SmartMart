@@ -30,7 +30,26 @@ const cartInclude = {
 
 type CartItemRow = Prisma.CartGetPayload<{ include: typeof cartInclude }>['items'][number];
 
-function currentPrice(listing: CartItemRow['inventory']['listing']): Prisma.Decimal {
+type ListingPriceFields = {
+  regularPrice: Prisma.Decimal;
+  salePrice: Prisma.Decimal | null;
+  saleStarts: Date | null;
+  saleEnds: Date | null;
+};
+type InventoryVisibilityRow = {
+  onHand: Prisma.Decimal;
+  reserved: Prisma.Decimal;
+  listing: ListingPriceFields & {
+    status: string;
+    deletedAt: Date | null;
+    shopId: string;
+    shop: { status: string; seller: { status: string } };
+    variant: { product: { status: string; category: { isActive: boolean; isRestricted: boolean } } };
+  };
+  branch: { id: string; shopId: string; name: string; area: string; district: string; status: string; deliveryAvailable: boolean };
+};
+
+function currentPrice(listing: ListingPriceFields): Prisma.Decimal {
   const now = new Date();
   const saleIsLive = listing.salePrice !== null &&
     (listing.saleStarts === null || listing.saleStarts <= now) &&
@@ -38,7 +57,7 @@ function currentPrice(listing: CartItemRow['inventory']['listing']): Prisma.Deci
   return saleIsLive ? listing.salePrice! : listing.regularPrice;
 }
 
-function isPublic(row: CartItemRow['inventory']): boolean {
+function isPublic(row: InventoryVisibilityRow): boolean {
   const { listing, branch } = row;
   return listing.status === 'ACTIVE' &&
     listing.deletedAt === null &&
@@ -49,6 +68,11 @@ function isPublic(row: CartItemRow['inventory']): boolean {
     !listing.variant.product.category.isRestricted &&
     branch.status === 'ACTIVE' &&
     branch.shopId === listing.shopId;
+}
+
+function availableQuantity(row: Pick<InventoryVisibilityRow, 'onHand' | 'reserved'>): Prisma.Decimal {
+  const available = row.onHand.minus(row.reserved);
+  return available.lt(0) ? new Prisma.Decimal(0) : available;
 }
 
 function roundMoney(value: Prisma.Decimal): number {
@@ -79,7 +103,7 @@ export class CartService {
       const { listing, branch } = inventory;
       const visible = isPublic(inventory);
       const available = visible
-        ? inventory.onHand.minus(inventory.reserved).clamp(0, new Prisma.Decimal('999999999'))
+        ? availableQuantity(inventory)
         : new Prisma.Decimal(0);
       const price = visible ? currentPrice(listing) : null;
       const priceChanged = price !== null && !price.equals(item.acceptedUnitPrice);
@@ -178,7 +202,7 @@ export class CartService {
       });
       if (!inventory || !isPublic(inventory)) throw new NotFoundException('This shop offer is no longer available.');
 
-      const available = inventory.onHand.minus(inventory.reserved);
+      const available = availableQuantity(inventory);
       if (available.lte(0) || quantity.greaterThan(available)) {
         throw new ConflictException(`Only ${available.toString()} units are currently available at this branch.`);
       }
@@ -242,7 +266,7 @@ export class CartService {
       });
       if (!item) throw new NotFoundException('Cart item not found.');
       if (!isPublic(item.inventory)) throw new ConflictException('This listing is no longer available. Remove it from your cart.');
-      const available = item.inventory.onHand.minus(item.inventory.reserved);
+      const available = availableQuantity(item.inventory);
       if (available.lte(0) || quantity.greaterThan(available)) {
         throw new ConflictException(`Reduce the quantity to ${available.toString()} or remove this item.`);
       }
