@@ -9,6 +9,7 @@ import { SellerModule } from './seller/seller.module.js';
 import { CategoriesModule } from './categories/categories.module.js';
 import { UploadsModule } from './uploads/uploads.module.js';
 import { CatalogueModule } from './catalogue/catalogue.module.js';
+import { CustomerModule } from './customer/customer.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -34,6 +35,7 @@ const observeConfigured = Boolean(
     SellerModule,
     UploadsModule,
     CatalogueModule,
+    CustomerModule,
   ],
   controllers: [AppController],
   providers: [AppService],
