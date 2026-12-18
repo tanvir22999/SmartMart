@@ -12,8 +12,8 @@ type NearbyBranch = {
 };
 
 export function NearbyShopsPage() {
-  const [lat, setLat] = useState('23.8103');
-  const [lng, setLng] = useState('90.4125');
+  const [lat, setLat] = useState('');
+  const [lng, setLng] = useState('');
   const [radius, setRadius] = useState('5');
   const [items, setItems] = useState<NearbyBranch[]>([]);
   const [view, setView] = useState<'list' | 'map'>('list');
@@ -22,6 +22,7 @@ export function NearbyShopsPage() {
   const [searched, setSearched] = useState(false);
 
   async function search(latitude = lat, longitude = lng, radiusKm = radius) {
+    if (!latitude.trim() || !longitude.trim() || !Number.isFinite(Number(latitude)) || !Number.isFinite(Number(longitude))) { setError('Enter a valid latitude and longitude, or use your device location.'); return; }
     setLoading(true); setError('');
     try {
       const result = await apiRequest<{items: NearbyBranch[]; suggestedRadiusKm: number | null}>(
@@ -48,15 +49,13 @@ export function NearbyShopsPage() {
     );
   }
 
-  useEffect(() => { void search(); }, []);
-
-  const mapQuery = encodeURIComponent(items.map((item) => `${item.latitude},${item.longitude}`).join('|') || `${lat},${lng}`);
+  const mapQuery = encodeURIComponent(items.length ? `${items[0].latitude},${items[0].longitude}` : (lat && lng ? `${lat},${lng}` : 'Bangladesh'));
   return (
     <main className="mx-auto w-full max-w-6xl space-y-5 px-4 py-8">
       <header>
         <p className="text-xs font-bold uppercase tracking-widest text-teal-700">SmartMart · Local discovery</p>
         <h1 className="mt-2 text-3xl font-bold text-slate-900">Nearby shops</h1>
-        <p className="mt-2 text-sm text-slate-600">Find verified shops by your current or manually selected map coordinates.</p>
+        <p className="mt-2 text-sm text-slate-600">Find verified shops by your current location or manually entered map coordinates.</p>
       </header>
       <section className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 md:grid-cols-4">
         <label className="text-sm font-medium text-slate-700">Latitude<input className="mt-1 w-full rounded-lg border p-2" value={lat} onChange={(e) => setLat(e.target.value)} inputMode="decimal" /></label>
