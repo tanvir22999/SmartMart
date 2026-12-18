@@ -24,7 +24,10 @@
     "navAdminVerification": "Seller verification",
     "navInventory": "Inventory",
     "navMarketplace": "Marketplace",
-    "navDeliverySettings": "Delivery settings"
+    "navDeliverySettings": "Delivery settings",
+    "navSellerDashboard": "Dashboard",
+    "navSellerSales": "Sales",
+    "navShopHours": "Shop hours"
   },
   "auth": {
     "registerTitle": "Create your account",

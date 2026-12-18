@@ -21,6 +21,12 @@ export class SellerController {
     return this.seller.registerBusiness(request.user.id, dto, request.ip);
   }
 
+  @Get('dashboard')
+  @Roles('BUSINESS')
+  dashboard(@Req() request: SignedInRequest) {
+    return this.seller.getDashboard(request.user.id);
+  }
+
   @Get()
   @Roles('BUSINESS')
   mine(@Req() request: SignedInRequest) {
