@@ -5,6 +5,18 @@ import { CustomerProfile } from '../customer/CustomerProfile';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { tokenStore } from '../../lib/api-client';
 
+vi.mock('next/link', () => ({
+  default: ({
+    href,
+    children,
+    className,
+  }: {
+    href: string;
+    children: React.ReactNode;
+    className?: string;
+  }) => <a href={href} className={className}>{children}</a>,
+}));
+
 describe('Customer profile (FR-CUS-004)', () => {
   const fetchMock = vi.fn<typeof fetch>();
   beforeEach(() => {
