@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { ApiError, Locale } from '../../lib/api-client';
+import { mergeGuestCartToAccount } from '../../lib/cart';
 import { authApi, OtpPurpose } from '../../lib/auth-seller';
 import type { AppMessages } from '../i18n/LocaleProvider';
 
@@ -263,6 +264,7 @@ export function LoginForm({ locale, messages, onSuccess }: AuthFormsProps) {
     setLoading(true);
     try {
       await authApi.login({ identifier, password });
+      await mergeGuestCartToAccount();
       onSuccess?.('login');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : messages.common.required);

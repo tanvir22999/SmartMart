@@ -45,6 +45,7 @@ export function SiteHeader({
       ? [
           { href: '/', label: messages.common.navHome },
           { href: '/search', label: messages.common.navProducts },
+        { href: '/cart', label: locale === 'bn' ? 'কার্ট' : 'Cart' },
         ]
       : [
           { href: '/search', label: messages.common.navProducts },
