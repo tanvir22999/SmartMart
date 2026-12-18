@@ -157,7 +157,7 @@ export class OrdersService {
           zone = settings.zones.find((candidate) =>
             candidate.isActive && candidate.method === method &&
             normalize(candidate.district) === normalize(address!.district) &&
-            normalize(candidate.area) === normalize(address!.area));
+            normalize(candidate.area) === normalize(address!.area)) ?? null;
           if (!zone) throw new ConflictException(`Delivery is not available in ${address.area}, ${address.district} for this branch.`);
           const threshold = zone.freeDeliveryThreshold ?? settings.defaultFreeDeliveryThreshold;
           const lineAmount = money(price.mul(item.quantity));
