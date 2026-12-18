@@ -112,8 +112,15 @@ export const searchProducts = (params: SearchParams) =>
 
 export const getProduct = (id: string) => apiRequest<ProductDetail>(`/products/${id}`);
 
-export const getOffers = (id: string, loc?: { lat: number; lng: number }, sort: 'price' | 'distance' | 'balanced' = 'price', distanceWeightTakaPerKm = 10) =>
-  apiRequest<{ items: Offer[] }>(`/products/${id}/offers${toQuery({ ...loc, sort, distanceWeightTakaPerKm })}`);
+export const getOffers = (
+  id: string,
+  loc?: { lat: number; lng: number },
+  sort: 'price' | 'distance' | 'balanced' = 'price',
+  distanceWeightTakaPerKm = 10,
+  limits: { maxPrice?: number; maxDistanceKm?: number } = {},
+) => apiRequest<{ items: Offer[]; availability?: 'IN_STOCK' | 'NO_NEARBY_STOCK'; preorderAvailable?: boolean; message?: string }>(
+  `/products/${id}/offers${toQuery({ ...loc, sort, distanceWeightTakaPerKm, ...limits })}`,
+);
 
 export const compareListings = (listingIds: string[], loc?: { lat: number; lng: number }) =>
   apiRequest<{ items: Offer[]; differentProducts: boolean }>('/compare', {
