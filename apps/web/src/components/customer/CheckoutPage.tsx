@@ -9,6 +9,7 @@ import { useLocale } from '../i18n/LocaleProvider';
 type DeliveryMethod = 'HOME_DELIVERY' | 'PICKUP' | 'LOCAL_DELIVERY' | 'COURIER';
 type Address = { id: string; label: string | null; recipient: string; phone: string; district: string; area: string; line: string; isDefault: boolean };
 type OrderResult = { order: { id: string; grandTotal: string | number }; replayed: boolean };
+type OrderQuote = { subtotal: string; deliveryFee: string; grandTotal: string; branches: Array<{ branchId: string; method: DeliveryMethod; subtotal: string; deliveryFee: string; total: string; estimatedMinMinutes: number | null; estimatedMaxMinutes: number | null }> };
 const methodLabels: Record<DeliveryMethod, [string, string]> = {
   HOME_DELIVERY: ['হোম ডেলিভারি', 'Home delivery'],
   PICKUP: ['শপ থেকে সংগ্রহ', 'Pickup'],
@@ -29,6 +30,7 @@ export function CheckoutPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [idempotencyKey, setIdempotencyKey] = useState('');
+  const [quote, setQuote] = useState<OrderQuote | null>(null);
 
   const branches = useMemo(() => {
     const map = new Map<string, { id: string; name: string; methods: DeliveryMethod[]; deliveryAvailable: boolean }>();
@@ -68,7 +70,17 @@ export function CheckoutPage() {
     return () => { active = false; };
   }, [t]);
 
-  const placeOrder = async () => {
+  const checkoutPayload = () => {
+    const key = idempotencyKey || crypto.randomUUID();
+    if (!idempotencyKey) setIdempotencyKey(key);
+    return {
+      idempotencyKey: key,
+      ...(needsAddress ? { addressId } : {}),
+      deliveries: branches.map((branch) => ({ branchId: branch.id, method: methods[branch.id] })),
+    };
+  };
+
+  const reviewTotal = async () => {
     if (!cart?.itemCount) return;
     if (needsAddress && !addressId) {
       setError(t('ডেলিভারি ঠিকানা নির্বাচন করুন।', 'Choose a delivery address.'));
@@ -80,20 +92,29 @@ export function CheckoutPage() {
     }
     setSubmitting(true);
     setError('');
-    const key = idempotencyKey || crypto.randomUUID();
-    setIdempotencyKey(key);
+    try {
+      const result = await apiRequest<{ requiresConfirmation: true; quote: OrderQuote }>('/me/orders', {
+        method: 'POST', body: checkoutPayload(),
+      });
+      setQuote(result.quote);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('চূড়ান্ত মূল্য হিসাব করা যায়নি।', 'Could not calculate the final total.'));
+    } finally { setSubmitting(false); }
+  };
+
+  const placeOrder = async () => {
+    if (!quote) return;
+    setSubmitting(true);
+    setError('');
     try {
       const result = await apiRequest<OrderResult>('/me/orders', {
         method: 'POST',
-        body: {
-          idempotencyKey: key,
-          ...(needsAddress ? { addressId } : {}),
-          deliveries: branches.map((branch) => ({ branchId: branch.id, method: methods[branch.id] })),
-        },
+        body: { ...checkoutPayload(), confirmGrandTotal: quote.grandTotal },
       });
       router.push(`/account/orders/${result.order.id}`);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('অর্ডার সম্পন্ন করা যায়নি। একই অনুরোধ আবার চেষ্টা করতে পারেন।', 'Could not place the order. You can safely retry the same request.'));
+      setQuote(null);
+      setError(err instanceof ApiError ? err.message : t('অর্ডার সম্পন্ন করা যায়নি। নতুন মূল্য যাচাই করে আবার চেষ্টা করুন।', 'Could not place the order. Review the latest total and try again.'));
     } finally { setSubmitting(false); }
   };
 
@@ -106,7 +127,7 @@ export function CheckoutPage() {
       {error && <p role="alert" className="rounded-xl border border-red-300 p-3 text-sm text-red-800">{error}</p>}
       {needsAddress && <section className="space-y-2 rounded-2xl border border-border p-4">
         <h2 className="font-semibold">{t('ডেলিভারি ঠিকানা', 'Delivery address')}</h2>
-        {addresses.length ? <select className="min-h-11 w-full rounded-lg border border-border bg-white px-3" value={addressId} onChange={(event) => setAddressId(event.target.value)}>
+        {addresses.length ? <select className="min-h-11 w-full rounded-lg border border-border bg-white px-3" value={addressId} onChange={(event) => { setAddressId(event.target.value); setQuote(null); }}>
           <option value="">{t('ঠিকানা নির্বাচন করুন', 'Select an address')}</option>
           {addresses.map((address) => <option key={address.id} value={address.id}>{address.label || address.recipient} — {address.area}, {address.district} ({address.phone})</option>)}
         </select> : <p className="text-sm text-muted">{t('আগে একটি ঠিকানা যোগ করুন।', 'Add a delivery address first.')} <a className="text-teal-700 underline" href="/account/addresses">{t('ঠিকানা যোগ করুন', 'Add address')}</a></p>}
@@ -115,7 +136,7 @@ export function CheckoutPage() {
         <h2 className="font-semibold">{t('শাখাভিত্তিক ডেলিভারি', 'Delivery by branch')}</h2>
         {branches.map((branch) => <article key={branch.id} className="rounded-2xl border border-border p-4">
           <h3 className="font-semibold">{branch.name}</h3>
-          <select className="mt-3 min-h-11 w-full rounded-lg border border-border bg-white px-3" value={methods[branch.id] ?? ''} onChange={(event) => setMethods((current) => ({ ...current, [branch.id]: event.target.value as DeliveryMethod }))}>
+          <select className="mt-3 min-h-11 w-full rounded-lg border border-border bg-white px-3" value={methods[branch.id] ?? ''} onChange={(event) => { setMethods((current) => ({ ...current, [branch.id]: event.target.value as DeliveryMethod })); setQuote(null); }}>
             <option value="">{t('পদ্ধতি নির্বাচন করুন', 'Select method')}</option>
             {branch.methods.map((method) => <option key={method} value={method}>{methodLabels[method][bn ? 0 : 1]}</option>)}
           </select>
@@ -125,11 +146,11 @@ export function CheckoutPage() {
       <section className="rounded-2xl border border-border p-4">
         <h2 className="font-semibold">{t('অর্ডার সারাংশ', 'Order summary')}</h2>
         <div className="mt-3 flex justify-between text-sm"><span>{t('পণ্যের উপমোট', 'Items subtotal')}</span><strong>৳{cart.subtotal.toFixed(2)}</strong></div>
-        <p className="mt-2 text-xs text-muted">{t('ডেলিভারি চার্জ ও চূড়ান্ত মোট অর্ডার তৈরির সময় সার্ভার হিসাব করবে।', 'Delivery fees and the final total are calculated by the server when the order is placed.')}</p>
+        {quote ? <><div className="mt-2 flex justify-between text-sm"><span>{t('ডেলিভারি চার্জ', 'Delivery fee')}</span><strong>৳{quote.deliveryFee}</strong></div><div className="mt-3 flex justify-between border-t border-border pt-3 text-lg font-bold"><span>{t('চূড়ান্ত সর্বমোট', 'Final total')}</span><strong>৳{quote.grandTotal}</strong></div><p className="mt-2 text-xs text-muted">{t('এই মূল্য সার্ভার যাচাই করেছে। নিশ্চিত করলে অর্ডার তৈরি ও স্টক কমিট হবে।', 'This total was verified by the server. Confirming creates the order and commits stock.')}</p></> : <p className="mt-2 text-xs text-muted">{t('অর্ডারের আগে সার্ভার থেকে ডেলিভারি চার্জ ও চূড়ান্ত মোট যাচাই করুন।', 'Review delivery fees and the final total from the server before placing the order.')}</p>}
         <div className="mt-4 flex justify-between border-t border-border pt-3 text-sm"><span>{t('পেমেন্ট পদ্ধতি', 'Payment method')}</span><strong>{t('ক্যাশ অন ডেলিভারি (COD)', 'Cash on delivery (COD)')}</strong></div>
       </section>
-      <button type="button" disabled={submitting || (needsAddress && !addressId) || branches.some((branch) => !branch.methods.length)} onClick={() => void placeOrder()} className="min-h-12 w-full rounded-xl bg-teal-700 px-5 py-3 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
-        {submitting ? t('অর্ডার করা হচ্ছে…', 'Placing order…') : t('অর্ডার নিশ্চিত করুন', 'Place order')}
+      <button type="button" disabled={submitting || (needsAddress && !addressId) || branches.some((branch) => !branch.methods.length)} onClick={() => void (quote ? placeOrder() : reviewTotal())} className="min-h-12 w-full rounded-xl bg-teal-700 px-5 py-3 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
+        {submitting ? t('অপেক্ষা করুন…', 'Please wait…') : quote ? t('মূল্য নিশ্চিত করে অর্ডার করুন', 'Confirm total and place order') : t('চূড়ান্ত মূল্য দেখুন', 'Review final total')}
       </button>
     </section>
   );
