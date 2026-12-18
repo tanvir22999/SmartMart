@@ -24,7 +24,10 @@
     "navAdminVerification": "বিক্রেতা যাচাই",
     "navInventory": "ইনভেন্টরি",
     "navMarketplace": "বাজারে ফিরুন",
-    "navDeliverySettings": "ডেলিভারি সেটিংস"
+    "navDeliverySettings": "ডেলিভারি সেটিংস",
+    "navSellerDashboard": "ড্যাশবোর্ড",
+    "navSellerSales": "বিক্রি",
+    "navShopHours": "দোকানের সময়সূচি"
   },
   "auth": {
     "registerTitle": "অ্যাকাউন্ট তৈরি করুন",
