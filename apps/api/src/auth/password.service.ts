@@ -141,12 +141,28 @@ export class PasswordService {
     if (!record) throw new BadRequestException(INVALID_CODE);
 
     if (!(await verify(record.codeHash, dto.code))) {
-      await this.prisma.verificationCode.updateMany({
-        where: { id: record.id, attempts: record.attempts, consumedAt: null },
-        data: {
-          attempts: { increment: 1 },
-          ...(record.attempts >= MAX_CODE_ATTEMPTS - 1 ? { consumedAt: now } : {}),
-        },
+      // Serialize failed attempts on the code row. A stale attempts value
+      // must never allow concurrent guesses to skip the five-attempt limit.
+      await this.prisma.$transaction(async (tx) => {
+        const rows = await tx.$queryRaw<Array<{ attempts: number }>>`
+          SELECT "attempts"
+          FROM "VerificationCode"
+          WHERE "id" = ${record.id}::uuid
+            AND "consumedAt" IS NULL
+            AND "expiresAt" > ${now}
+            AND "attempts" < ${MAX_CODE_ATTEMPTS}
+          FOR UPDATE
+        `;
+        const current = rows[0];
+        if (!current) return;
+        const attempts = current.attempts + 1;
+        await tx.verificationCode.update({
+          where: { id: record.id },
+          data: {
+            attempts,
+            ...(attempts >= MAX_CODE_ATTEMPTS ? { consumedAt: now } : {}),
+          },
+        });
       });
       throw new BadRequestException(INVALID_CODE);
     }
