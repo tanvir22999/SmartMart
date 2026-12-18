@@ -198,9 +198,14 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
         );
       }
       // Strip GPS/EXIF and other embedded metadata server-side for every image.
-      const data = file.mime.startsWith('image/')
-        ? stripImageMetadata(receivedData, file.mime)
-        : receivedData;
+      let data = receivedData;
+      if (file.mime.startsWith('image/')) {
+        try {
+          data = stripImageMetadata(receivedData, file.mime);
+        } catch {
+          throw new UnprocessableEntityException('The image is invalid or its metadata could not be safely removed.');
+        }
+      }
 
       await this.storage.put(file.objectKey, data);
       const updated = await this.prisma.storedFile.updateMany({
