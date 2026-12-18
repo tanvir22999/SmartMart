@@ -41,8 +41,14 @@ export function AdminDashboardPage() {
   useEffect(() => {
     // Defer clock reads until the browser so Next.js can safely prerender this page.
     const today = new Date();
-    const todayValue = today.toISOString().slice(0, 10);
-    const start = new Date(today.getTime() - 30 * 86400000).toISOString().slice(0, 10);
+    const dhakaDate = (value: Date) => new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Dhaka',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(value);
+    const todayValue = dhakaDate(today);
+    const start = dhakaDate(new Date(today.getTime() - 30 * 86400000));
     setFrom(start);
     setTo(todayValue);
   }, []);
