@@ -3,6 +3,7 @@ import {
   createDecipheriv,
   createHmac,
   randomBytes,
+  timingSafeEqual,
 } from 'node:crypto';
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -71,17 +72,10 @@ export function matchTotp(
     const expected = totpAt(secret, Number(step) * PERIOD_SECONDS);
     const a = Buffer.from(expected);
     const b = Buffer.from(code);
-    if (a.length === b.length && requireTimingSafeEqual(a, b)) return step;
+    if (a.length === b.length && timingSafeEqual(a, b)) return step;
   }
   return null;
 }
-
-function requireTimingSafeEqual(a: Buffer, b: Buffer): boolean {
-  // Imported lazily to keep this helper dependency-free for browser-facing bundles.
-  return timingSafeEqualImpl(a, b);
-}
-
-import { timingSafeEqual as timingSafeEqualImpl } from 'node:crypto';
 
 function encryptionKey(): Buffer {
   const configured = process.env.ADMIN_MFA_ENCRYPTION_KEY;
