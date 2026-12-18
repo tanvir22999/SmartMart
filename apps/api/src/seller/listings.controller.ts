@@ -7,6 +7,7 @@ import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { CatalogMatchDto, CreateListingDto, ListingQueryDto, ListingStatusDto, UpdateListingDto } from './dto/listing.dto.js';
 import { ListingsService } from './listings.service.js';
+import { AddListingImageDto, AddListingVideoLinkDto, ReorderListingImagesDto } from './dto/listing-media.dto.js';
 
 type SignedInRequest = Request & { user: { id: string } };
 
@@ -29,6 +30,42 @@ export class ListingsController {
   @Post('listings')
   create(@Req() req: SignedInRequest, @Body() dto: CreateListingDto) {
     return this.listings.create(req.user.id, dto);
+  }
+
+  @Post('listings/:id/media/images')
+  addImage(
+    @Req() req: SignedInRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AddListingImageDto,
+  ) {
+    return this.listings.addImage(req.user.id, id, dto, req.ip);
+  }
+
+  @Patch('listings/:id/media/order')
+  reorderImages(
+    @Req() req: SignedInRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReorderListingImagesDto,
+  ) {
+    return this.listings.reorderImages(req.user.id, id, dto, req.ip);
+  }
+
+  @Post('listings/:id/media/video-link')
+  addVideoLink(
+    @Req() req: SignedInRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AddListingVideoLinkDto,
+  ) {
+    return this.listings.addVideoLink(req.user.id, id, dto, req.ip);
+  }
+
+  @Delete('listings/:id/media/:mediaId')
+  removeMedia(
+    @Req() req: SignedInRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('mediaId', ParseUUIDPipe) mediaId: string,
+  ) {
+    return this.listings.removeMedia(req.user.id, id, mediaId, req.ip);
   }
 
   @Get('listings/:id')
