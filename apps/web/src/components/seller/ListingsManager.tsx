@@ -523,6 +523,7 @@ function Manager() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [mediaEditorFor, setMediaEditorFor] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -577,24 +578,42 @@ function Manager() {
         <StatePanel kind="empty">{tr('You have no listings yet.', 'আপনার এখনো কোনো তালিকা নেই।')}</StatePanel>
       ) : (
         <ul className="space-y-3">
-          {items.map((l) => (
-            <li key={l.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-4">
-              <div>
-                <p className="font-bold text-[#102b52]">{l.title}</p>
-                <p className="text-xs text-slate-500">SKU {l.sku} · {l.condition.replace('_', ' ')} · {tr('Stock', 'স্টক')} {l.stock.reduce((s, x) => s + x.available, 0)}</p>
-                <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${statusStyle[l.status]}`}>{l.status}</span>
-                {l.variant.product.status === 'PENDING' && <span className="ml-2 text-xs text-amber-700">{tr('Product awaiting approval', 'পণ্য অনুমোদনের অপেক্ষায়')}</span>}
-              </div>
-              <div className="flex items-center gap-2 text-sm">
-                <span className="mr-2 text-lg font-extrabold text-blue-700">{formatPrice(l.effectivePrice, locale)}</span>
-                <button onClick={() => editPrice(l)} className="rounded-lg border px-2 py-1">{tr('Edit price', 'দাম বদলান')}</button>
-                {l.status === 'ACTIVE'
-                  ? <button onClick={() => act(() => setListingActive(l.id, false))} className="rounded-lg border px-2 py-1">{tr('Deactivate', 'নিষ্ক্রিয়')}</button>
-                  : <button onClick={() => act(() => setListingActive(l.id, true))} className="rounded-lg border px-2 py-1">{tr('Activate', 'সক্রিয়')}</button>}
-                <button onClick={() => { if (window.confirm(tr('Archive this listing?', 'তালিকাটি আর্কাইভ করবেন?'))) void act(() => archiveListing(l.id)); }} className="rounded-lg border border-red-200 px-2 py-1 text-red-700">{tr('Archive', 'আর্কাইভ')}</button>
-              </div>
-            </li>
-          ))}
+          {items.map((l) => {
+            const cover = l.media.find((item) => item.type === 'IMAGE' && item.isCover) ?? l.media.find((item) => item.type === 'IMAGE');
+            return (
+              <li key={l.id} className="rounded-2xl border border-slate-100 bg-white p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    {cover?.url && <Image src={cover.url} alt={cover.altText} width={64} height={64} unoptimized className="h-16 w-16 shrink-0 rounded-lg object-cover" />}
+                    <div>
+                      <p className="font-bold text-[#102b52]">{l.title}</p>
+                      <p className="text-xs text-slate-500">SKU {l.sku} · {l.condition.replace('_', ' ')} · {tr('Stock', 'স্টক')} {l.stock.reduce((s, x) => s + x.available, 0)} · {l.media.filter((item) => item.type === 'IMAGE').length}/8 {tr('photos', 'টি ছবি')}</p>
+                      <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${statusStyle[l.status]}`}>{l.status}</span>
+                      {l.variant.product.status === 'PENDING' && <span className="ml-2 text-xs text-amber-700">{tr('Product awaiting approval', 'পণ্য অনুমোদনের অপেক্ষায়')}</span>}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="mr-2 text-lg font-extrabold text-blue-700">{formatPrice(l.effectivePrice, locale)}</span>
+                    <button type="button" onClick={() => setMediaEditorFor(mediaEditorFor === l.id ? null : l.id)} className="rounded-lg border border-blue-200 px-2 py-1 text-blue-700">
+                      {mediaEditorFor === l.id ? tr('Close photos', 'ছবি বন্ধ করুন') : tr('Manage photos', 'ছবি ব্যবস্থাপনা')}
+                    </button>
+                    <button onClick={() => editPrice(l)} className="rounded-lg border px-2 py-1">{tr('Edit price', 'দাম বদলান')}</button>
+                    {l.status === 'ACTIVE'
+                      ? <button onClick={() => act(() => setListingActive(l.id, false))} className="rounded-lg border px-2 py-1">{tr('Deactivate', 'নিষ্ক্রিয়')}</button>
+                      : <button onClick={() => act(() => setListingActive(l.id, true))} className="rounded-lg border px-2 py-1">{tr('Activate', 'সক্রিয়')}</button>}
+                    <button onClick={() => { if (window.confirm(tr('Archive this listing?', 'তালিকাটি আর্কাইভ করবেন?'))) void act(() => archiveListing(l.id)); }} className="rounded-lg border border-red-200 px-2 py-1 text-red-700">{tr('Archive', 'আর্কাইভ')}</button>
+                  </div>
+                </div>
+                {mediaEditorFor === l.id && (
+                  <ListingMediaEditor
+                    listing={l}
+                    onUpdated={(updated) => setItems((current) => current?.map((item) => item.id === updated.id ? updated : item) ?? null)}
+                    onClose={() => setMediaEditorFor(null)}
+                  />
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
