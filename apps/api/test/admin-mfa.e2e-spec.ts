@@ -2,6 +2,9 @@ import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import { hash } from '@node-rs/argon2';
 import { randomInt } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import request from 'supertest';
 import { totpAt } from '../src/admin/admin-totp.js';
 
@@ -11,10 +14,13 @@ const testDatabase = process.env.TEST_DATABASE_URL;
 describe.skipIf(!testDatabase)('Administrator MFA and access gate (e2e)', () => {
   let app: INestApplication;
   let prisma: any;
+  let storageDir: string;
   const email = `admin-mfa-${randomInt(1_000_000, 9_999_999)}-${Date.now()}@example.test`;
   const password = 'Test-Password-123';
 
   beforeAll(async () => {
+    storageDir = await mkdtemp(join(tmpdir(), 'smartmart-admin-mfa-e2e-'));
+    process.env.STORAGE_DIR = storageDir;
     process.env.DATABASE_URL = testDatabase;
     process.env.JWT_ACCESS_SECRET = 'e2e-admin-access-secret-only';
     process.env.JWT_REFRESH_SECRET = 'e2e-admin-refresh-secret-only';
@@ -34,6 +40,7 @@ describe.skipIf(!testDatabase)('Administrator MFA and access gate (e2e)', () => 
   afterAll(async () => {
     await prisma?.user.deleteMany({ where: { email } });
     await app?.close();
+    await rm(storageDir, { recursive: true, force: true });
   });
 
   it('requires TOTP before admin APIs and supports one-time recovery codes', async () => {
