@@ -166,6 +166,35 @@ export class OrdersService {
         deliveryTotal = deliveryTotal.plus(group.fee);
       }
 
+      const calculatedGrandTotal = money(orderSubtotal.plus(deliveryTotal));
+      if (dto.confirmGrandTotal === undefined) {
+        return {
+          requiresConfirmation: true,
+          quote: {
+            subtotal: money(orderSubtotal).toFixed(2),
+            deliveryFee: money(deliveryTotal).toFixed(2),
+            grandTotal: calculatedGrandTotal.toFixed(2),
+            branches: [...branchGroups.entries()].map(([branchId, group]) => ({
+              branchId,
+              method: group.method,
+              subtotal: money(group.subtotal).toFixed(2),
+              deliveryFee: money(group.fee).toFixed(2),
+              total: money(group.subtotal.plus(group.fee)).toFixed(2),
+              estimatedMinMinutes: group.min,
+              estimatedMaxMinutes: group.max,
+            })),
+          },
+        };
+      }
+      const confirmedGrandTotal = new Prisma.Decimal(dto.confirmGrandTotal);
+      if (!confirmedGrandTotal.isFinite() || !confirmedGrandTotal.equals(calculatedGrandTotal)) {
+        throw new ConflictException({
+          code: 'ORDER_TOTAL_CHANGED',
+          message: 'The order total changed. Review the latest quote and confirm again.',
+          currentGrandTotal: calculatedGrandTotal.toFixed(2),
+        });
+      }
+
       const now = new Date();
       const order = await tx.customerOrder.create({
         data: {
