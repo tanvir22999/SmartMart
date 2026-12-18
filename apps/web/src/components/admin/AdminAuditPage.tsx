@@ -1,5 +1,5 @@
 'use client';
-import {useCallback,useEffect,useState} from 'react';
+import {useEffect,useState} from 'react';
 import {SiteHeader} from '../common/SiteHeader';
 import {useLocale} from '../i18n/LocaleProvider';
 import {apiRequest} from '../../lib/api-client';
