@@ -16,6 +16,7 @@ import {
   NewProductDto,
   UpdateListingDto,
 } from './dto/listing.dto.js';
+import { AddListingImageDto, AddListingVideoLinkDto, ReorderListingImagesDto } from './dto/listing-media.dto.js';
 
 type Attributes = Record<string, string | number | boolean>;
 
@@ -31,6 +32,10 @@ const listingSelect = {
     },
   },
   inventories: { select: { id: true, branchId: true, onHand: true, reserved: true } },
+  media: {
+    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    select: { id: true, type: true, fileId: true, altText: true, videoUrl: true, sortOrder: true, isCover: true },
+  },
 } satisfies Prisma.ListingSelect;
 
 function cleanAttributes(value: Attributes | undefined, label: string): Attributes {
@@ -206,6 +211,254 @@ export class ListingsService {
       this.prisma.listing.count({ where }),
     ]);
     return { items: items.map(present), page, pageSize, total };
+  }
+
+  /** FR-SEL-008: attach an already-uploaded, metadata-stripped image to an owned listing. */
+  async addImage(userId: string, listingId: string, dto: AddListingImageDto, ipAddress?: string) {
+    const altText = dto.altText.trim();
+    if (altText.length < 3 || altText.length > 200) {
+      throw new BadRequestException('Alternative text must be between 3 and 200 characters.');
+    }
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT l."id"
+          FROM "Listing" l
+          JOIN "Shop" s ON s."id" = l."shopId"
+          WHERE l."id" = ${listingId}::uuid
+            AND l."deletedAt" IS NULL
+            AND s."sellerId" = ${userId}::uuid
+          FOR UPDATE OF l
+        `;
+        if (locked.length !== 1) throw new NotFoundException('Listing not found.');
+
+        const images = await tx.listingMedia.findMany({
+          where: { listingId, type: 'IMAGE' },
+          select: { id: true, isCover: true },
+          orderBy: { sortOrder: 'asc' },
+        });
+        if (images.length >= 8) {
+          throw new UnprocessableEntityException('A listing can have at most 8 images.');
+        }
+
+        const file = await tx.storedFile.findFirst({
+          where: {
+            id: dto.fileId,
+            ownerUserId: userId,
+            status: 'UPLOADED',
+            mime: { in: ['image/jpeg', 'image/png', 'image/webp'] },
+            sizeBytes: { lte: 5 * 1024 * 1024 },
+            expiresAt: { gt: new Date() },
+            document: null,
+            avatarFor: null,
+            listingMedia: null,
+          },
+          select: { id: true },
+        });
+        if (!file) throw new NotFoundException('Uploaded image not found or already attached.');
+
+        const claim = await tx.storedFile.updateMany({
+          where: {
+            id: file.id,
+            ownerUserId: userId,
+            status: 'UPLOADED',
+            expiresAt: { gt: new Date() },
+            document: null,
+            avatarFor: null,
+            listingMedia: null,
+          },
+          data: { expiresAt: null },
+        });
+        if (claim.count !== 1) throw new ConflictException('This image has already been attached.');
+
+        const isCover = dto.isCover === true || images.length === 0;
+        if (isCover) {
+          await tx.listingMedia.updateMany({
+            where: { listingId, type: 'IMAGE', isCover: true },
+            data: { isCover: false },
+          });
+        }
+        const media = await tx.listingMedia.create({
+          data: {
+            listingId,
+            fileId: file.id,
+            type: 'IMAGE',
+            altText,
+            sortOrder: images.length,
+            isCover,
+          },
+          select: { id: true },
+        });
+        await tx.auditLog.create({
+          data: {
+            actorId: userId,
+            action: 'LISTING_MEDIA_ADD',
+            entityType: 'ListingMedia',
+            entityId: media.id,
+            ipAddress,
+            after: { listingId, fileId: file.id, type: 'IMAGE', sortOrder: images.length, isCover },
+          },
+        });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error: unknown) {
+      const known = error as { code?: string };
+      if (known?.code === 'P2002') throw new ConflictException('This image is already attached to a listing.');
+      throw error;
+    }
+    return this.view(userId, listingId);
+  }
+
+  /** Reorders every image in one owned listing and sets exactly one cover. */
+  async reorderImages(userId: string, listingId: string, dto: ReorderListingImagesDto, ipAddress?: string) {
+    const ids = dto.mediaIds;
+    if (new Set(ids).size !== ids.length) throw new BadRequestException('Each image may appear only once.');
+    await this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT l."id"
+        FROM "Listing" l
+        JOIN "Shop" s ON s."id" = l."shopId"
+        WHERE l."id" = ${listingId}::uuid
+          AND l."deletedAt" IS NULL
+          AND s."sellerId" = ${userId}::uuid
+        FOR UPDATE OF l
+      `;
+      if (locked.length !== 1) throw new NotFoundException('Listing not found.');
+      const images = await tx.listingMedia.findMany({
+        where: { listingId, type: 'IMAGE' },
+        select: { id: true },
+      });
+      const actual = new Set(images.map((item) => item.id));
+      if (ids.length !== actual.size || ids.some((id) => !actual.has(id))) {
+        throw new BadRequestException('Send every image belonging to this listing exactly once.');
+      }
+      if (ids.length === 0) throw new BadRequestException('At least one image is required.');
+      const coverId = dto.coverMediaId ?? ids[0];
+      if (!actual.has(coverId)) throw new BadRequestException('The cover image must belong to this listing.');
+
+      await tx.listingMedia.updateMany({
+        where: { listingId, type: 'IMAGE' },
+        data: { isCover: false },
+      });
+      for (const [sortOrder, mediaId] of ids.entries()) {
+        await tx.listingMedia.update({
+          where: { id: mediaId },
+          data: { sortOrder, isCover: mediaId === coverId },
+        });
+      }
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'LISTING_MEDIA_REORDER',
+          entityType: 'Listing',
+          entityId: listingId,
+          ipAddress,
+          after: { mediaIds: ids, coverMediaId: coverId },
+        },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return this.view(userId, listingId);
+  }
+
+  /** Video upload is deferred by the SRS; one approved-host HTTPS link is accepted first. */
+  async addVideoLink(userId: string, listingId: string, dto: AddListingVideoLinkDto, ipAddress?: string) {
+    const url = this.validateVideoUrl(dto.videoUrl);
+    const altText = dto.altText.trim();
+    await this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT l."id"
+        FROM "Listing" l
+        JOIN "Shop" s ON s."id" = l."shopId"
+        WHERE l."id" = ${listingId}::uuid
+          AND l."deletedAt" IS NULL
+          AND s."sellerId" = ${userId}::uuid
+        FOR UPDATE OF l
+      `;
+      if (locked.length !== 1) throw new NotFoundException('Listing not found.');
+      const existing = await tx.listingMedia.findFirst({ where: { listingId, type: 'VIDEO_LINK' }, select: { id: true } });
+      if (existing) throw new ConflictException('This listing already has a video link.');
+      const media = await tx.listingMedia.create({
+        data: { listingId, type: 'VIDEO_LINK', videoUrl: url, altText, sortOrder: 100, isCover: false },
+        select: { id: true },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'LISTING_MEDIA_ADD',
+          entityType: 'ListingMedia',
+          entityId: media.id,
+          ipAddress,
+          after: { listingId, type: 'VIDEO_LINK', videoUrl: url },
+        },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return this.view(userId, listingId);
+  }
+
+  async removeMedia(userId: string, listingId: string, mediaId: string, ipAddress?: string) {
+    await this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT l."id"
+        FROM "Listing" l
+        JOIN "Shop" s ON s."id" = l."shopId"
+        WHERE l."id" = ${listingId}::uuid
+          AND l."deletedAt" IS NULL
+          AND s."sellerId" = ${userId}::uuid
+        FOR UPDATE OF l
+      `;
+      if (locked.length !== 1) throw new NotFoundException('Listing not found.');
+      const media = await tx.listingMedia.findFirst({
+        where: { id: mediaId, listingId },
+        select: { id: true, fileId: true, type: true, isCover: true },
+      });
+      if (!media) throw new NotFoundException('Listing media not found.');
+      await tx.listingMedia.delete({ where: { id: media.id } });
+      if (media.fileId) {
+        await tx.storedFile.updateMany({
+          where: { id: media.fileId, ownerUserId: userId, status: 'UPLOADED', listingMedia: null },
+          data: { expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) },
+        });
+      }
+      if (media.type === 'IMAGE') {
+        const images = await tx.listingMedia.findMany({
+          where: { listingId, type: 'IMAGE' },
+          select: { id: true },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        });
+        if (images.length > 0) {
+          for (const [sortOrder, image] of images.entries()) {
+            await tx.listingMedia.update({
+              where: { id: image.id },
+              data: { sortOrder, isCover: media.isCover ? sortOrder === 0 : undefined },
+            });
+          }
+        }
+      }
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'LISTING_MEDIA_REMOVE',
+          entityType: 'ListingMedia',
+          entityId: media.id,
+          ipAddress,
+          before: { listingId, fileId: media.fileId, type: media.type, isCover: media.isCover },
+        },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return this.view(userId, listingId);
+  }
+
+  private validateVideoUrl(value: string) {
+    let url: URL;
+    try {
+      url = new URL(value.trim());
+    } catch {
+      throw new BadRequestException('Enter a valid HTTPS video link.');
+    }
+    const allowedHosts = ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be', 'vimeo.com', 'www.vimeo.com', 'player.vimeo.com'];
+    if (url.protocol !== 'https:' || !allowedHosts.includes(url.hostname.toLowerCase()) || url.username || url.password) {
+      throw new BadRequestException('Video links must use HTTPS on YouTube or Vimeo.');
+    }
+    return url.toString();
   }
 
   async view(userId: string, id: string) {
@@ -430,10 +683,14 @@ export class ListingsService {
 }
 
 function present(listing: Prisma.ListingGetPayload<{ select: typeof listingSelect }>) {
-  const { inventories, ...rest } = listing;
+  const { inventories, media, ...rest } = listing;
   return {
     ...rest,
     effectivePrice: effectivePrice(listing),
+    media: media.map((item) => ({
+      ...item,
+      url: item.type === 'IMAGE' ? `/api/v1/files/listing-media/${item.id}` : null,
+    })),
     stock: inventories.map((inventory) => ({
       branchId: inventory.branchId,
       onHand: Number(inventory.onHand),
