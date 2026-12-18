@@ -5,6 +5,8 @@ import { distanceKm } from './geo.js';
 import { highlightOffers } from './highlights.js';
 import { CompareDto, OffersQueryDto } from './dto/offers.dto.js';
 import { SearchProductsDto } from './dto/search-products.dto.js';
+import { NearbyShopsDto } from './dto/nearby-shops.dto.js';
+import { branchIsOpen } from './branch-hours.js';
 import { escapeLike, expandTokens, normalizeQuery, tokenize } from './search-query.js';
 
 /** What makes a listing visible to customers (FR-CUS-008). */
@@ -58,6 +60,118 @@ export function effectivePrice(
 @Injectable()
 export class PublicCatalogueService {
   constructor(private readonly prisma: PrismaService) {}
+
+
+  /** FR-CUS-016: active nearby branches, exact Haversine radius and stock-aware shop summary. */
+  async nearbyShops(dto: NearbyShopsDto) {
+    const radiusKm = dto.radiusKm ?? 5;
+    const latDelta = radiusKm / 110.574;
+    const cosLat = Math.max(0.01, Math.cos((dto.lat * Math.PI) / 180));
+    const lngDelta = Math.min(180, radiusKm / (111.320 * cosLat));
+    const now = new Date();
+    const branches = await this.prisma.shopBranch.findMany({
+      where: {
+        status: 'ACTIVE',
+        latitude: { gte: dto.lat - latDelta, lte: dto.lat + latDelta },
+        longitude: { gte: dto.lng - lngDelta, lte: dto.lng + lngDelta },
+        shop: { status: 'ACTIVE', seller: { status: 'APPROVED' } },
+      },
+      include: {
+        openingHours: { orderBy: { dayOfWeek: 'asc' } },
+        closures: { where: { startsAt: { lte: now }, endsAt: { gt: now } } },
+        shop: {
+          select: {
+            id: true, name: true, slug: true,
+            seller: { select: { businessName: true, businessPhone: true, businessEmail: true } },
+            listings: {
+              where: { ...publicListing, inventories: { some: { branchId: { not: undefined }, onHand: { gt: 0 } } } },
+              select: { id: true },
+              take: 1,
+            },
+          },
+        },
+      },
+      take: 2000,
+    });
+    const items = branches.map((branch) => ({
+      branchId: branch.id,
+      shopId: branch.shop.id,
+      shopName: branch.shop.name,
+      slug: branch.shop.slug,
+      businessName: branch.shop.seller.businessName,
+      phone: branch.phone ?? branch.shop.seller.businessPhone,
+      addressLine: branch.addressLine,
+      area: branch.area,
+      district: branch.district,
+      latitude: Number(branch.latitude),
+      longitude: Number(branch.longitude),
+      distanceKm: distanceKm(dto, { lat: Number(branch.latitude), lng: Number(branch.longitude) }),
+      isOpen: branchIsOpen(branch.openingHours, branch.closures, now),
+      deliveryAvailable: branch.deliveryAvailable,
+      hasPublicListings: branch.shop.listings.length > 0,
+    })).filter((branch) => branch.distanceKm <= radiusKm)
+      .sort((a, b) => a.distanceKm - b.distanceKm)
+      .map((branch) => ({ ...branch, distanceKm: Math.round(branch.distanceKm * 10) / 10 }));
+    return { items, radiusKm, count: items.length, suggestedRadiusKm: items.length ? null : Math.min(100, radiusKm * 2) };
+  }
+
+  /** FR-CUS-017: public shop profile, branch hours/status, directions coordinates and active products. */
+  async shopDetails(slug: string) {
+    const now = new Date();
+    const shop = await this.prisma.shop.findFirst({
+      where: { slug, status: 'ACTIVE', seller: { status: 'APPROVED' } },
+      select: {
+        id: true, name: true, slug: true, createdAt: true,
+        seller: { select: { businessName: true, businessPhone: true, businessEmail: true } },
+        branches: {
+          where: { status: 'ACTIVE' },
+          include: {
+            openingHours: { orderBy: { dayOfWeek: 'asc' } },
+            closures: { where: { endsAt: { gt: now } }, orderBy: { startsAt: 'asc' } },
+          },
+        },
+        listings: {
+          where: publicListing,
+          select: {
+            id: true, title: true, condition: true, regularPrice: true, salePrice: true,
+            saleStarts: true, saleEnds: true, isPreorder: true,
+            variant: { select: { product: { select: { id: true, nameEn: true, nameBn: true, model: true } } } },
+            inventories: {
+              where: { branch: { status: 'ACTIVE' } },
+              select: { onHand: true, reserved: true, branchId: true },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 100,
+        },
+      },
+    });
+    if (!shop) throw new NotFoundException('Shop not found.');
+    return {
+      id: shop.id,
+      name: shop.name,
+      slug: shop.slug,
+      business: shop.seller,
+      branches: shop.branches.map((branch) => ({
+        id: branch.id, name: branch.name, addressLine: branch.addressLine,
+        area: branch.area, district: branch.district, phone: branch.phone,
+        latitude: Number(branch.latitude), longitude: Number(branch.longitude),
+        deliveryAvailable: branch.deliveryAvailable,
+        openingHours: branch.openingHours,
+        closures: branch.closures,
+        isOpen: branchIsOpen(branch.openingHours, branch.closures, now),
+      })),
+      products: shop.listings.map((listing) => ({
+        listingId: listing.id,
+        product: listing.variant.product,
+        title: listing.title,
+        condition: listing.condition,
+        price: effectivePrice(listing),
+        inStock: listing.inventories.some((inventory) => Number(inventory.onHand) > Number(inventory.reserved)),
+        isPreorder: listing.isPreorder,
+      })),
+    };
+  }
 
   brands(q?: string) {
     return this.prisma.brand.findMany({
