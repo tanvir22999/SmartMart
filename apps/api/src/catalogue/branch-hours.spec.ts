@@ -1,6 +1,6 @@
-import { branchIsOpen } from './branch-hours.js';
+import { branchIsOpen, type OpeningHour } from './branch-hours.js';
 
-const weekly = (opensAt: string, closesAt: string) =>
+const weekly = (opensAt: string, closesAt: string): OpeningHour[] =>
   Array.from({ length: 7 }, (_, dayOfWeek) => ({ dayOfWeek, opensAt, closesAt, isClosed: false }));
 
 describe('branchIsOpen (FR-CUS-017)', () => {
