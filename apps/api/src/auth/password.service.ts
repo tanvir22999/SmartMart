@@ -141,16 +141,29 @@ export class PasswordService {
     if (!record) throw new BadRequestException(INVALID_CODE);
 
     if (!(await verify(record.codeHash, dto.code))) {
-      // One atomic statement: the database increments from its own current
-      // value, so parallel wrong guesses are all counted and the code is
-      // consumed by whichever guess reaches the limit.
-      await this.prisma.$executeRaw`
-        UPDATE "VerificationCode"
-        SET "attempts" = "attempts" + 1,
-            "consumedAt" = CASE WHEN "attempts" + 1 >= ${MAX_CODE_ATTEMPTS} THEN ${now} ELSE "consumedAt" END
-        WHERE "id" = ${record.id}::uuid
-          AND "consumedAt" IS NULL
-          AND "attempts" < ${MAX_CODE_ATTEMPTS}`;
+      // Serialize failed attempts on the code row. A stale attempts value
+      // must never allow concurrent guesses to skip the five-attempt limit.
+      await this.prisma.$transaction(async (tx) => {
+        const rows = await tx.$queryRaw<Array<{ attempts: number }>>`
+          SELECT "attempts"
+          FROM "VerificationCode"
+          WHERE "id" = ${record.id}::uuid
+            AND "consumedAt" IS NULL
+            AND "expiresAt" > ${now}
+            AND "attempts" < ${MAX_CODE_ATTEMPTS}
+          FOR UPDATE
+        `;
+        const current = rows[0];
+        if (!current) return;
+        const attempts = current.attempts + 1;
+        await tx.verificationCode.update({
+          where: { id: record.id },
+          data: {
+            attempts,
+            ...(attempts >= MAX_CODE_ATTEMPTS ? { consumedAt: now } : {}),
+          },
+        });
+      });
       throw new BadRequestException(INVALID_CODE);
     }
 
