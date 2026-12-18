@@ -34,7 +34,7 @@ export function SellerDashboardPage() {
 
   useEffect(() => {
     let active = true;
-    apiRequest<Dashboard>('/seller/dashboard')
+    apiRequest<Dashboard>('/seller/business/dashboard')
       .then((result) => { if (active) setData(result); })
       .catch((cause: unknown) => {
         if (!active) return;
