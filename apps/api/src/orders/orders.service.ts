@@ -154,7 +154,7 @@ export class OrdersService {
         let max: number | null = settings.estimatedMaxMinutes;
         if (method !== 'PICKUP') {
           if (!inventory.branch.deliveryAvailable || !address) throw new ConflictException('This branch does not support the selected delivery method.');
-          zone = settings.zones.find((candidate: any) =>
+          zone = settings.zones.find((candidate) =>
             candidate.isActive && candidate.method === method &&
             normalize(candidate.district) === normalize(address!.district) &&
             normalize(candidate.area) === normalize(address!.area));
