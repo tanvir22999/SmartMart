@@ -54,7 +54,7 @@ test.describe('Admin user management', () => {
     await page.getByRole('button', { name: 'English' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Demo Customer' })).toBeVisible();
     await expect(page.getByText('d***@example.com')).toBeVisible();
-    await expect(page.getByText('Verified')).toBeVisible();
+    await expect(page.getByText('Verified', { exact: true }).first()).toBeVisible();
     await page.getByRole('button', { name: 'Activity & audit' }).click();
     await expect(page.getByText('ADMIN_CUSTOMER_VIEW')).toBeVisible();
     await expect(page.getByText('No recorded activity yet.')).toHaveCount(0);
