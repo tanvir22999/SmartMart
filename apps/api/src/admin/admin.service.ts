@@ -34,8 +34,9 @@ export class AdminService {
     const defaultFrom = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
     const parseBound = (value: string | undefined, upper: boolean) => {
       if (!value) return undefined;
+      // Date-only filters represent Bangladesh calendar days, then persist as UTC instants.
       const timestamp = value.length === 10
-        ? `${value}T${upper ? '23:59:59.999' : '00:00:00.000'}Z`
+        ? `${value}T${upper ? '23:59:59.999' : '00:00:00.000'}+06:00`
         : value;
       const date = new Date(timestamp);
       if (!Number.isFinite(date.getTime())) throw new BadRequestException('Choose a valid reporting period.');
