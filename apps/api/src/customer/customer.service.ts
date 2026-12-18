@@ -172,6 +172,18 @@ export class CustomerService {
     try {
       await this.prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+        const lockKey = `${purpose}:${target}`;
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+        const reservedContact = await tx.user.findFirst({
+          where: {
+            id: { not: userId },
+            OR: dto.email
+              ? [{ email: target }, { pendingEmail: target }]
+              : [{ phone: target }, { pendingPhone: target }],
+          },
+          select: { id: true },
+        });
+        if (reservedContact) throw new ConflictException('This email or phone is already in use.');
         const latest = await tx.verificationCode.findFirst({
           where: { userId, purpose, target },
           orderBy: { createdAt: 'desc' },
