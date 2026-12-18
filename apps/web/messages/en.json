@@ -25,7 +25,8 @@
     "navInventory": "Inventory",
     "navMarketplace": "Marketplace",
     "navDeliverySettings": "Delivery settings",
-    "navAdminDashboard": "Admin dashboard"
+    "navAdminDashboard": "Admin dashboard",
+    "navAdminUsers": "Users"
   },
   "auth": {
     "registerTitle": "Create your account",
