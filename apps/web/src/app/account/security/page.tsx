@@ -10,7 +10,10 @@ function Content() {
   return (
     <main className="p-6 space-y-6">
       <header className="flex items-center justify-between border-b pb-3">
-        <Link href="/">{messages.common.appName}</Link>
+        <div className="flex items-center gap-4">
+          <Link href="/">{messages.common.appName}</Link>
+          <Link href="/account/profile" className="text-sm underline">{locale === 'bn' ? 'প্রোফাইল' : 'Profile'}</Link>
+        </div>
         <button type="button" onClick={toggleLocale}>{messages.common.switchLang}</button>
       </header>
       <AccountSecurity locale={locale} />
