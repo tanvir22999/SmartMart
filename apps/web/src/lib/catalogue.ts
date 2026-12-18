@@ -56,7 +56,7 @@ export interface Offer {
   warranty: string | null;
   returnDays: number | null;
   total: number | null;
-  labels: OfferLabel[];
+  labels: OfferLabel[];\n  rankingScore?: number | null;
 }
 
 export interface ProductDetail {
@@ -111,8 +111,8 @@ export const searchProducts = (params: SearchParams) =>
 
 export const getProduct = (id: string) => apiRequest<ProductDetail>(`/products/${id}`);
 
-export const getOffers = (id: string, loc?: { lat: number; lng: number }, sort: 'price' | 'distance' = 'price') =>
-  apiRequest<{ items: Offer[] }>(`/products/${id}/offers${toQuery({ ...loc, sort })}`);
+export const getOffers = (id: string, loc?: { lat: number; lng: number }, sort: 'price' | 'distance' | 'balanced' = 'price', distanceWeightTakaPerKm = 10) =>
+  apiRequest<{ items: Offer[] }>(`/products/${id}/offers${toQuery({ ...loc, sort, distanceWeightTakaPerKm })}`);
 
 export const compareListings = (listingIds: string[], loc?: { lat: number; lng: number }) =>
   apiRequest<{ items: Offer[]; differentProducts: boolean }>('/compare', {
