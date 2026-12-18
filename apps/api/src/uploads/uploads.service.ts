@@ -79,12 +79,13 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
         expiresAt: { lte: now },
         document: null,
         avatarFor: null,
+        listingMedia: null,
       },
       data: { status: 'EXPIRED' },
     });
 
     const expired = await this.prisma.storedFile.findMany({
-      where: { status: 'EXPIRED', document: null, avatarFor: null },
+      where: { status: 'EXPIRED', document: null, avatarFor: null, listingMedia: null },
       select: { id: true, objectKey: true },
     });
     const removedIds: string[] = [];
@@ -106,6 +107,7 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
           status: 'EXPIRED',
           document: null,
           avatarFor: null,
+          listingMedia: null,
         },
       });
     }
@@ -234,6 +236,39 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
       });
       throw error;
     }
+  }
+
+  /** Public file access is granted only while its listing is publicly visible. */
+  async readPublicListingMedia(mediaId: string) {
+    const media = await this.prisma.listingMedia.findFirst({
+      where: {
+        id: mediaId,
+        type: 'IMAGE',
+        file: { is: { status: 'UPLOADED' } },
+        listing: {
+          is: {
+            status: 'ACTIVE',
+            deletedAt: null,
+            shop: { is: { status: 'ACTIVE', seller: { is: { status: 'APPROVED' } } } },
+            variant: {
+              is: {
+                product: {
+                  is: {
+                    status: 'ACTIVE',
+                    category: { is: { isActive: true, isRestricted: false } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      select: { file: { select: { mime: true, objectKey: true } } },
+    });
+    if (!media?.file || !['image/jpeg', 'image/png', 'image/webp'].includes(media.file.mime)) {
+      throw new NotFoundException('Listing image not found.');
+    }
+    return { mime: media.file.mime, data: await this.storage.get(media.file.objectKey) };
   }
 
   /** Issue a short-lived URL only for the file currently selected as this user's avatar. */

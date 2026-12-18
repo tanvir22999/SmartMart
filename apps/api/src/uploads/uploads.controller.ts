@@ -42,6 +42,14 @@ export class UploadsController {
 export class FilesController {
   constructor(private readonly uploads: UploadsService) {}
 
+  @Get('listing-media/:mediaId')
+  @Header('Cache-Control', 'public, max-age=60, must-revalidate')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async readListingMedia(@Param('mediaId', ParseUUIDPipe) mediaId: string) {
+    const file = await this.uploads.readPublicListingMedia(mediaId);
+    return new StreamableFile(file.data, { type: file.mime, disposition: 'inline' });
+  }
+
   @Get('avatar/:token')
   @Header('Cache-Control', 'private, no-store')
   @Header('X-Content-Type-Options', 'nosniff')

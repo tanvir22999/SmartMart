@@ -2,6 +2,16 @@ import { apiRequest } from './api-client';
 
 export type Condition = 'NEW' | 'USED' | 'REFURBISHED' | 'OPEN_BOX';
 export type OfferLabel = 'CHEAPEST' | 'LOWEST_TOTAL' | 'NEAREST' | 'BEST_RATED';
+export interface ListingMediaItem {
+  id: string;
+  type: 'IMAGE' | 'VIDEO_LINK';
+  fileId?: string | null;
+  altText: string;
+  videoUrl: string | null;
+  sortOrder: number;
+  isCover: boolean;
+  url: string | null;
+}
 
 export interface SearchParams {
   q?: string;
@@ -58,6 +68,7 @@ export interface Offer {
   total: number | null;
   labels: OfferLabel[];
   rankingScore?: number | null;
+  media: ListingMediaItem[];
 }
 
 export interface ProductDetail {
@@ -148,6 +159,7 @@ export interface MyListing {
   status: 'DRAFT' | 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
   variant: { id: string; product: { id: string; nameEn: string; nameBn: string | null; status: string } };
   stock: { branchId: string; onHand: number; reserved: number; available: number }[];
+  media: ListingMediaItem[];
 }
 
 export interface CatalogCandidate {
@@ -195,6 +207,52 @@ export const createListing = (payload: CreateListingPayload) =>
   apiRequest<{ listing: MyListing; published: boolean; notPublishedReason: string | null }>('/seller/listings', {
     method: 'POST',
     body: payload,
+  });
+
+/** The API validates the actual file signature and strips embedded image metadata. */
+export async function uploadListingImage(file: File): Promise<string> {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    throw new Error('Choose a JPEG, PNG or WebP image.');
+  }
+  if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
+    throw new Error('Each image must be 5 MB or smaller.');
+  }
+  const upload = await apiRequest<{ fileId: string }>('/uploads', {
+    method: 'POST',
+    body: { mime: file.type, size: file.size },
+  });
+  await apiRequest<{ fileId: string; status: 'UPLOADED' }>(`/uploads/${upload.fileId}/content`, {
+    method: 'PUT',
+    body: file,
+  });
+  return upload.fileId;
+}
+
+export const addListingImage = (listingId: string, fileId: string, altText: string, isCover = false) =>
+  apiRequest<MyListing>(`/seller/listings/${listingId}/media/images`, {
+    method: 'POST',
+    body: { fileId, altText, isCover },
+  });
+
+export const reorderListingImages = (listingId: string, mediaIds: string[], coverMediaId: string) =>
+  apiRequest<MyListing>(`/seller/listings/${listingId}/media/order`, {
+    method: 'PATCH',
+    body: { mediaIds, coverMediaId },
+  });
+
+export const updateListingMediaAltText = (listingId: string, mediaId: string, altText: string) =>
+  apiRequest<MyListing>(`/seller/listings/${listingId}/media/${mediaId}`, {
+    method: 'PATCH',
+    body: { altText },
+  });
+
+export const removeListingMedia = (listingId: string, mediaId: string) =>
+  apiRequest<MyListing>(`/seller/listings/${listingId}/media/${mediaId}`, { method: 'DELETE' });
+
+export const addListingVideoLink = (listingId: string, videoUrl: string, altText: string) =>
+  apiRequest<MyListing>(`/seller/listings/${listingId}/media/video-link`, {
+    method: 'POST',
+    body: { videoUrl, altText },
   });
 
 export const updateListingPrice = (id: string, regularPrice: number, salePrice: number | null) =>
