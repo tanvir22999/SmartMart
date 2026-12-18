@@ -47,7 +47,7 @@ export function AdminCustomerDetailPage() {
       const result = await apiRequest<CustomerDetail>('/admin/customers/' + customerId);
       setCustomer(result);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 403) setForbidden(true);
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) setForbidden(true);
       setError(e instanceof Error ? e.message : t('Could not load customer.','গ্রাহকের তথ্য লোড করা যায়নি।'));
     } finally { setLoading(false); }
   }, [customerId]);
