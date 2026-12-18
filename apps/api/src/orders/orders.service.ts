@@ -148,7 +148,7 @@ export class OrdersService {
           throw new ConflictException(`Delivery method is unavailable for ${inventory.listing.title}.`);
         }
 
-        let zone: any = null;
+        let zone: DeliveryZoneSnapshot | null = null;
         let fee = new Prisma.Decimal(0);
         let min: number | null = settings.estimatedMinMinutes;
         let max: number | null = settings.estimatedMaxMinutes;
