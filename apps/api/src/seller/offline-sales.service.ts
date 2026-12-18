@@ -7,7 +7,7 @@ import {
 import { createHash } from 'node:crypto';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { CreateOfflineSaleDto } from './dto/offline-sale.dto.js';
+import { CreateOfflineSaleDto, ListOfflineSalesQueryDto } from './dto/offline-sale.dto.js';
 
 function movementKey(sellerId: string, reference: string, inventoryId: string) {
   const digest = createHash('sha256')
@@ -195,16 +195,67 @@ export class OfflineSalesService {
 
 
 
-  async list(sellerId: string) {
-    return this.prisma.offlineSale.findMany({
-      where: { sellerId },
-      orderBy: [{ soldAt: 'desc' }, { id: 'desc' }],
-      take: 50,
-      include: {
-        branch: { select: { name: true } },
-        lines: { select: { id: true, productName: true, sku: true, quantity: true, unitPrice: true, lineTotal: true } },
+  async list(sellerId: string, query: ListOfflineSalesQueryDto) {
+    const from = query.from ? this.dateBoundary(query.from, false) : undefined;
+    const to = query.to ? this.dateBoundary(query.to, true) : undefined;
+    if (from && to && from > to) {
+      throw new BadRequestException('The start date must be on or before the end date.');
+    }
+
+    const where: Prisma.OfflineSaleWhereInput = {
+      sellerId,
+      ...(from || to ? { soldAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
+      ...(query.branchId ? { branchId: query.branchId } : {}),
+      ...(query.product ? { lines: { some: { productName: { contains: query.product.trim(), mode: 'insensitive' } } } } : {}),
+    };
+    const page = query.page || 1;
+    const pageSize = query.pageSize || 20;
+    const [items, total, grouped] = await Promise.all([
+      this.prisma.offlineSale.findMany({
+        where,
+        orderBy: [{ soldAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: {
+          branch: { select: { name: true } },
+          lines: { select: { id: true, productName: true, sku: true, quantity: true, unitPrice: true, lineTotal: true } },
+        },
+      }),
+      this.prisma.offlineSale.count({ where }),
+      this.prisma.offlineSale.groupBy({
+        by: ['status'],
+        where,
+        _sum: { totalAmount: true },
+        _count: { _all: true },
+      }),
+    ]);
+    const completed = grouped.find((entry) => entry.status === 'COMPLETED');
+    const voided = grouped.find((entry) => entry.status === 'VOIDED');
+    return {
+      items,
+      total,
+      page,
+      pageSize,
+      totals: {
+        recordCount: total,
+        completedCount: completed?._count._all ?? 0,
+        voidedCount: voided?._count._all ?? 0,
+        completedAmount: Number(completed?._sum.totalAmount ?? 0),
+        voidedAmount: Number(voided?._sum.totalAmount ?? 0),
       },
-    });
+    };
+  }
+
+  private dateBoundary(value: string, endOfDay: boolean) {
+    const dateOnly = /^\\d{4}-\\d{2}-\\d{2}$/.test(value);
+    const normalized = dateOnly
+      ? value + (endOfDay ? 'T23:59:59.999+06:00' : 'T00:00:00.000+06:00')
+      : value;
+    const date = new Date(normalized);
+    if (Number.isNaN(date.getTime())) {
+      throw new BadRequestException('A valid date range is required.');
+    }
+    return date;
   }
 
   async voidSale(sellerId: string, saleId: string, reason: string) {
