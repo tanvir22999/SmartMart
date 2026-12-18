@@ -62,7 +62,7 @@ export class AdminService {
     return this.prisma.$transaction(async (tx) => {
       const target = await tx.user.findUnique({
         where: { id: targetId },
-        select: { id: true, status: true, roles: { select: { role: true } } },
+        select: { id: true, status: true, roles: { select: { role: true } }, sellerProfile: { select: { status: true } } },
       });
       if (!target) throw new BadRequestException('User not found.');
       if (target.roles.some((entry) => entry.role === 'ADMIN')) {
@@ -80,6 +80,13 @@ export class AdminService {
 
       const now = new Date();
       await tx.user.update({ where: { id: targetId }, data: { status } });
+      const isSeller = target.roles.some((entry) => entry.role === 'BUSINESS');
+      if (isSeller && status === 'SUSPENDED' && target.sellerProfile?.status === 'APPROVED') {
+        await tx.sellerProfile.update({ where: { userId: targetId }, data: { status: 'SUSPENDED' } });
+      }
+      if (isSeller && status === 'ACTIVE' && target.sellerProfile?.status === 'SUSPENDED') {
+        await tx.sellerProfile.update({ where: { userId: targetId }, data: { status: 'APPROVED' } });
+      }
       if (status === 'SUSPENDED') {
         await tx.userSession.updateMany({
           where: { userId: targetId, revokedAt: null },
@@ -93,8 +100,8 @@ export class AdminService {
           entityType: 'User',
           entityId: targetId,
           ipAddress,
-          before: { status: target.status },
-          after: { status, reason: normalizedReason },
+          before: { status: target.status, sellerStatus: target.sellerProfile?.status ?? null },
+          after: { status, reason: normalizedReason, sellerStatus: isSeller ? (status === 'SUSPENDED' ? 'SUSPENDED' : 'APPROVED') : null },
         },
       });
       return { userId: targetId, status, replayed: false };
