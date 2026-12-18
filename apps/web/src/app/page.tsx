@@ -81,7 +81,7 @@ function HomeContent() {
   }, [key, search, category, coordinates]);
 
   return (
-    <main id="page-content" className="min-h-screen bg-[#f7f9fc] text-slate-800">
+    <>
       <div className="bg-[#102b52] px-4 py-2 text-center text-xs font-medium text-white sm:text-sm">
         {bn ? 'আপনার এলাকার বিশ্বস্ত দোকান, এখন এক জায়গায়!' : 'Your neighbourhood shops, all in one place!'}
       </div>
@@ -96,6 +96,8 @@ function HomeContent() {
           </button>
         }
       />
+
+      <main id="page-content" className="min-h-screen bg-[#f7f9fc] text-slate-800">
 
       {locationError && (
         <p role="alert" className="mx-auto max-w-7xl px-4 pt-3 text-sm text-amber-800">
@@ -268,6 +270,7 @@ function HomeContent() {
         </div>
       </section>
 
+      </main>
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-8 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between lg:px-8">
           <div className="font-extrabold text-[#102b52]">Smart<span className="text-blue-600">Mart</span></div>
@@ -276,7 +279,7 @@ function HomeContent() {
           <p>© 2026 SmartMart</p>
         </div>
       </footer>
-    </main>
+    </>
   );
 }
 
