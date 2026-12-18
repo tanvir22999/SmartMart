@@ -490,4 +490,84 @@ describe('AuthService login security and email OTP', () => {
     expect(result.expiresInSeconds).toBe(300);
     expect(result.retryAfterSeconds).toBe(60);
   });
+  it('resends OTP to a pending email change even though the current email is verified', async () => {
+    prisma.user.findFirst.mockResolvedValue({
+      id: 'user-123',
+      name: 'Test Customer',
+      emailVerifiedAt: new Date(),
+      phoneVerifiedAt: null,
+      pendingEmail: 'new@example.com',
+      pendingPhone: null,
+    });
+
+    const result = await service.resendOtp({
+      purpose: 'EMAIL_CHANGE',
+      target: 'New@Example.com',
+    });
+
+    expect(prisma.user.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { pendingEmail: 'new@example.com' },
+    }));
+    expect(emailOtpService.sendOtpEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ to: 'new@example.com', otp: expect.stringMatching(/^[0-9]{6}$/) }),
+    );
+    expect(result.deliveryStatus).toBe('SENT');
+  });
+
+  it('replaces the current email only after the pending email OTP is valid', async () => {
+    prisma.verificationCode.findFirst.mockResolvedValue({
+      id: 'email-change-code',
+      userId: 'user-123',
+      codeHash: await hash('123456'),
+      attempts: 0,
+    });
+    transaction.user.findUnique.mockResolvedValue({
+      emailVerifiedAt: new Date(),
+      phoneVerifiedAt: null,
+      pendingEmail: 'new@example.com',
+      pendingPhone: null,
+      status: 'ACTIVE',
+    });
+
+    const result = await service.verifyOtp({
+      purpose: 'EMAIL_CHANGE',
+      target: 'New@Example.com',
+      code: '123456',
+    });
+
+    expect(transaction.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-123' },
+      data: {
+        email: 'new@example.com',
+        pendingEmail: null,
+        emailVerifiedAt: expect.any(Date),
+      },
+    });
+    expect(result.message).toContain('Email updated and verified');
+  });
+
+  it('does not apply an old contact-change OTP after a different address is pending', async () => {
+    prisma.verificationCode.findFirst.mockResolvedValue({
+      id: 'stale-email-change-code',
+      userId: 'user-123',
+      codeHash: await hash('123456'),
+      attempts: 0,
+    });
+    transaction.user.findUnique.mockResolvedValue({
+      emailVerifiedAt: new Date(),
+      phoneVerifiedAt: null,
+      pendingEmail: 'another@example.com',
+      pendingPhone: null,
+      status: 'ACTIVE',
+    });
+
+    await expect(service.verifyOtp({
+      purpose: 'EMAIL_CHANGE',
+      target: 'old-pending@example.com',
+      code: '123456',
+    })).rejects.toThrow('This email change is no longer pending.');
+
+    expect(transaction.user.update).not.toHaveBeenCalled();
+  });
+
 });

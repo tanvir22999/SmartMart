@@ -22,7 +22,7 @@ export function SiteHeader({
   onSearchSubmit,
   locationAction,
 }: SiteHeaderProps) {
-  const { toggleLocale, messages } = useLocale();
+  const { toggleLocale, messages, locale } = useLocale();
   const [localQuery, setLocalQuery] = useState(searchValue ?? '');
   const [menuOpen, setMenuOpen] = useState(false);
   const controlledSearch = searchValue !== undefined && onSearchChange !== undefined;
@@ -52,6 +52,7 @@ export function SiteHeader({
           { href: '/onboarding', label: messages.common.navBecomeSeller },
           { href: '/onboarding', label: messages.common.signIn, mobileOnly: true },
         ];
+  items.push({ href: '/account/profile', label: locale === 'bn' ? 'আমার অ্যাকাউন্ট' : 'My account' });
 
   const handleSearch = (event: FormEvent<HTMLFormElement>) => {
     if (onSearchSubmit) {

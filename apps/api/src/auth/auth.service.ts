@@ -181,21 +181,27 @@ export class AuthService {
 
   async resendOtp(dto: ResendOtpDto) {
     const purpose = dto.purpose;
-    const target =
-      purpose === 'EMAIL'
-        ? this.normalizeEmail(dto.target)
-        : normalizePhone(dto.target);
+    const isEmail = purpose === 'EMAIL' || purpose === 'EMAIL_CHANGE';
+    const isContactChange = purpose === 'EMAIL_CHANGE' || purpose === 'PHONE_CHANGE';
+    const target = isEmail
+      ? this.normalizeEmail(dto.target)
+      : normalizePhone(dto.target);
 
     const user = await this.prisma.user.findFirst({
-      where:
-        purpose === 'EMAIL'
-          ? { email: target }
-          : { phone: target },
+      where: purpose === 'EMAIL'
+        ? { email: target }
+        : purpose === 'PHONE'
+          ? { phone: target }
+          : purpose === 'EMAIL_CHANGE'
+            ? { pendingEmail: target }
+            : { pendingPhone: target },
       select: {
         id: true,
         name: true,
         emailVerifiedAt: true,
         phoneVerifiedAt: true,
+        pendingEmail: true,
+        pendingPhone: true,
       },
     });
 
@@ -205,10 +211,9 @@ export class AuthService {
       );
     }
 
-    const verified =
-      purpose === 'EMAIL'
-        ? user.emailVerifiedAt
-        : user.phoneVerifiedAt;
+    const verified = !isContactChange
+      ? (purpose === 'EMAIL' ? user.emailVerifiedAt : user.phoneVerifiedAt)
+      : null;
 
     if (verified) {
       throw new BadRequestException(
@@ -264,7 +269,7 @@ export class AuthService {
     });
 
     let deliveryStatus: 'SENT' | 'FAILED' | 'NOT_CONFIGURED' | 'DEV_LOG_ONLY';
-    if (purpose === 'EMAIL') {
+    if (isEmail) {
       const sent = await this.emailOtpService.sendOtpEmail({
         to: target,
         name: user.name,
@@ -278,12 +283,12 @@ export class AuthService {
 
     if (process.env.NODE_ENV !== 'production') {
       console.info(
-        `[DEV OTP] ${purpose} (${this.maskTarget(target, purpose)}): ${otp}`,
+        `[DEV OTP] ${purpose} (${this.maskTarget(target, isEmail ? 'EMAIL' : 'PHONE')}): ${otp}`,
       );
     }
 
     return {
-      message: `A new ${purpose === 'EMAIL' ? 'email' : 'phone'} verification OTP has been generated.`,
+      message: `A new ${isEmail ? 'email' : 'phone'} verification OTP has been generated.`,
       deliveryStatus,
       expiresInSeconds: 300,
       retryAfterSeconds: 60,
@@ -292,10 +297,11 @@ export class AuthService {
 
   async verifyOtp(dto: VerifyOtpDto) {
     const purpose = dto.purpose;
-    const target =
-      purpose === 'EMAIL'
-        ? this.normalizeEmail(dto.target)
-        : normalizePhone(dto.target);
+    const isEmail = purpose === 'EMAIL' || purpose === 'EMAIL_CHANGE';
+    const isContactChange = purpose === 'EMAIL_CHANGE' || purpose === 'PHONE_CHANGE';
+    const target = isEmail
+      ? this.normalizeEmail(dto.target)
+      : normalizePhone(dto.target);
     const now = new Date();
 
     const record = await this.prisma.verificationCode.findFirst({
@@ -364,6 +370,8 @@ export class AuthService {
         select: {
           emailVerifiedAt: true,
           phoneVerifiedAt: true,
+          pendingEmail: true,
+          pendingPhone: true,
           status: true,
         },
       });
@@ -372,12 +380,31 @@ export class AuthService {
         throw new BadRequestException('Account not found.');
       }
 
+      if (purpose === 'EMAIL_CHANGE' && currentUser.pendingEmail !== target) {
+        throw new BadRequestException('This email change is no longer pending.');
+      }
+      if (purpose === 'PHONE_CHANGE' && currentUser.pendingPhone !== target) {
+        throw new BadRequestException('This phone change is no longer pending.');
+      }
+
+      if (purpose === 'EMAIL_CHANGE') {
+        await tx.user.update({
+          where: { id: record.userId },
+          data: { email: target, pendingEmail: null, emailVerifiedAt: now },
+        });
+        return;
+      }
+      if (purpose === 'PHONE_CHANGE') {
+        await tx.user.update({
+          where: { id: record.userId },
+          data: { phone: target, pendingPhone: null, phoneVerifiedAt: now },
+        });
+        return;
+      }
+
       const emailVerifiedAt =
         purpose === 'EMAIL' ? now : currentUser.emailVerifiedAt;
-      const phoneVerifiedAt =
-        purpose === 'PHONE' ? now : currentUser.phoneVerifiedAt;
       // SRS FR-CUS-001 allows email-first activation when SMS is unavailable.
-      // Phone verification must be enforced by order placement before checkout.
       const shouldActivate =
         Boolean(emailVerifiedAt) &&
         currentUser.status === 'PENDING_VERIFICATION';
@@ -394,7 +421,7 @@ export class AuthService {
     });
 
     return {
-      message: `${purpose === 'EMAIL' ? 'Email' : 'Phone'} verified successfully.`,
+      message: `${isEmail ? 'Email' : 'Phone'} ${isContactChange ? 'updated and verified' : 'verified'} successfully.`,
     };
   }
   async login(dto: LoginDto, meta: LoginMeta = {}) {
