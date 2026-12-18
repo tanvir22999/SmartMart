@@ -21,6 +21,7 @@
     "navBecomeSeller": "Become a seller",
     "navMyListings": "My listings",
     "navAdminCatalogue": "Product review",
+    "navAdminDashboard": "Admin dashboard",
     "navAdminVerification": "Seller verification",
     "navInventory": "Inventory",
     "navMarketplace": "Marketplace"
@@ -47,5 +48,24 @@
     "district": "District",
     "area": "Area",
     "acceptAgreement": "I accept the Seller Agreement"
+  }
+,
+  "admin": {
+    "dashboardTitle": "Platform overview",
+    "dashboardPeriod": "Reporting period",
+    "customers": "Customers",
+    "sellers": "Sellers",
+    "verifiedSellers": "Verified sellers",
+    "activeSellers": "Active sellers (30 days)",
+    "inactiveSellers": "Inactive sellers",
+    "products": "Products",
+    "availableProducts": "Available listings",
+    "unavailableMetrics": "Not available yet",
+    "signInRequired": "Sign in with your administrator account and verify your authenticator.",
+    "retry": "Retry",
+    "from": "From",
+    "to": "To",
+    "apply": "Apply",
+    "loading": "Loading dashboard…"
   }
 }
