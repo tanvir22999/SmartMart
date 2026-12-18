@@ -125,7 +125,7 @@ model User {
   passwordHash    String     @db.VarChar(255)
   status          UserStatus @default(PENDING_VERIFICATION)
   language        String     @default("bn") @db.VarChar(5)
-  avatarFileId    String?    @db.Uuid
+  avatarFileId    String?    @unique @db.Uuid
   emailVerifiedAt DateTime?  @db.Timestamptz(6)
   phoneVerifiedAt DateTime?  @db.Timestamptz(6)
   createdAt       DateTime   @default(now()) @db.Timestamptz(6)
