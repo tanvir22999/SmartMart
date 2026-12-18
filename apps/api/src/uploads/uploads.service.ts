@@ -16,11 +16,19 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageProvider } from '../storage/storage.provider.js';
 import { CreateUploadDto } from './dto/create-upload.dto.js';
 import { detectMime, MAX_UPLOAD_BYTES } from './file-type.js';
+import { stripImageMetadata } from './strip-image-metadata.js';
 
 const LINK_SECONDS = 300;
+const AVATAR_LINK_SECONDS = 60 * 60;
 const MAX_PENDING_UPLOADS = 20;
 const UNATTACHED_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+
+type AvatarFileLinkPayload = {
+  fid: string;
+  uid: string;
+  type: 'profile-avatar';
+};
 
 type VerificationFileLinkPayload = {
   fid: string;
@@ -181,12 +189,16 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
       }
       if (size === 0) throw new BadRequestException('The file is empty.');
 
-      const data = Buffer.concat(chunks);
-      if (detectMime(data) !== file.mime) {
+      const receivedData = Buffer.concat(chunks);
+      if (detectMime(receivedData) !== file.mime) {
         throw new UnprocessableEntityException(
           'The file content does not match an allowed type.',
         );
       }
+      // Strip GPS/EXIF and other embedded metadata server-side for every image.
+      const data = file.mime.startsWith('image/')
+        ? stripImageMetadata(receivedData, file.mime)
+        : receivedData;
 
       await this.storage.put(file.objectKey, data);
       const updated = await this.prisma.storedFile.updateMany({
@@ -195,7 +207,7 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
           status: 'UPLOADING',
           expiresAt: { gt: new Date() },
         },
-        data: { status: 'UPLOADED', sizeBytes: size },
+        data: { status: 'UPLOADED', sizeBytes: data.length },
       });
       if (updated.count !== 1) {
         await this.storage.delete(file.objectKey);
@@ -215,6 +227,67 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
       });
       throw error;
     }
+  }
+
+  /** Issue a short-lived URL only for the file currently selected as this user's avatar. */
+  async createAvatarLink(fileId: string, userId: string) {
+    const [file, user] = await Promise.all([
+      this.prisma.storedFile.findFirst({
+        where: {
+          id: fileId,
+          ownerUserId: userId,
+          status: 'UPLOADED',
+          mime: { in: ['image/jpeg', 'image/png', 'image/webp'] },
+        },
+        select: { id: true },
+      }),
+      this.prisma.user.findFirst({
+        where: { id: userId, avatarFileId: fileId, status: 'ACTIVE' },
+        select: { id: true },
+      }),
+    ]);
+    if (!file || !user) throw new NotFoundException('Avatar not found.');
+
+    const token = await this.jwt.signAsync(
+      { fid: fileId, uid: userId, type: 'profile-avatar' },
+      { secret: this.secret(), expiresIn: AVATAR_LINK_SECONDS },
+    );
+    return { url: `/api/v1/files/avatar/${token}`, expiresInSeconds: AVATAR_LINK_SECONDS };
+  }
+
+  async readAvatarByLink(token: string) {
+    let payload: AvatarFileLinkPayload;
+    try {
+      payload = await this.jwt.verifyAsync<AvatarFileLinkPayload>(token, {
+        secret: this.secret(),
+      });
+    } catch {
+      throw new NotFoundException('This avatar link is invalid or has expired.');
+    }
+    if (
+      payload.type !== 'profile-avatar' ||
+      typeof payload.fid !== 'string' ||
+      typeof payload.uid !== 'string'
+    ) {
+      throw new NotFoundException('This avatar link is invalid or has expired.');
+    }
+
+    const [file, user] = await Promise.all([
+      this.prisma.storedFile.findFirst({
+        where: {
+          id: payload.fid,
+          ownerUserId: payload.uid,
+          status: 'UPLOADED',
+          mime: { in: ['image/jpeg', 'image/png', 'image/webp'] },
+        },
+      }),
+      this.prisma.user.findFirst({
+        where: { id: payload.uid, avatarFileId: payload.fid, status: 'ACTIVE' },
+        select: { id: true },
+      }),
+    ]);
+    if (!file || !user) throw new NotFoundException('Avatar not found.');
+    return { mime: file.mime, data: await this.storage.get(file.objectKey) };
   }
 
   private secret() {
