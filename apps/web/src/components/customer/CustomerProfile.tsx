@@ -180,11 +180,11 @@ export function CustomerProfile() {
     }
   };
 
-  if (loading) return <main className="mx-auto w-full max-w-3xl p-6" aria-busy="true">{messages.common.loading}</main>;
-  if (!profile) return <main className="mx-auto w-full max-w-3xl p-6"><p role="alert">{error}</p></main>;
+  if (loading) return <section className="mx-auto w-full max-w-3xl p-6" aria-busy="true">{messages.common.loading}</section>;
+  if (!profile) return <section className="mx-auto w-full max-w-3xl p-6"><p role="alert">{error}</p></section>;
 
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
+    <section className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
       <header className="space-y-1 border-b pb-4">
         <h1 className="text-2xl font-semibold">{t('আমার প্রোফাইল', 'My profile')}</h1>
         <p className="text-sm text-slate-600">{t('আপনার ব্যক্তিগত তথ্য ও যোগাযোগের পছন্দ পরিচালনা করুন।', 'Manage your personal information and contact preferences.')}</p>
@@ -260,6 +260,6 @@ export function CustomerProfile() {
           </form>
         )}
       </section>
-    </main>
+    </section>
   );
 }
