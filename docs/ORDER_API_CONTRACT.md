@@ -97,6 +97,12 @@ The fingerprint binds the confirmation to the server-calculated cart lines, curr
 - Responses contain stored product, variant, warranty, return-condition, address, delivery-fee and ETA snapshots. Current listing values are not used to reconstruct historical order lines.
 - Customer responses omit seller account IDs, inventory IDs and listing foreign keys.
 
+## Customer cancellation and seller COD
+
+- `POST /me/orders/:orderId/seller-orders/:sellerOrderId/cancel` with `{ "reason": "..." }` cancels an eligible seller order before dispatch and releases all active order reservations in the same transaction. Replays are safe; a cancelled seller order cannot be cancelled twice or release stock twice.
+- `GET /seller/orders/cod-summary` returns seller-scoped collected and pending COD order counts and totals.
+- `POST /seller/orders/:sellerOrderId/cod-collection` records the full COD amount only after that seller order is `DELIVERED`. Replays are safe. The parent order becomes `PAID` only when every seller order has been collected.
+
 ## Seller COD setting
 
 The existing seller delivery-settings update API accepts optional `cashOnDeliveryEnabled: boolean` and returns the persisted value. It defaults to false. Seller UI should expose this opt-in setting; delivery methods and COD payment availability are separate controls.
