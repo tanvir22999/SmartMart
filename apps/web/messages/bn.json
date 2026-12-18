@@ -25,7 +25,8 @@
     "navInventory": "ইনভেন্টরি",
     "navMarketplace": "বাজারে ফিরুন",
     "navDeliverySettings": "ডেলিভারি সেটিংস",
-    "navAdminDashboard": "অ্যাডমিন ড্যাশবোর্ড"
+    "navAdminDashboard": "অ্যাডমিন ড্যাশবোর্ড",
+    "navAdminUsers": "ব্যবহারকারী"
   },
   "auth": {
     "registerTitle": "অ্যাকাউন্ট তৈরি করুন",
