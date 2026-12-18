@@ -623,4 +623,36 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     expect(nearby.body.items.some((item: any) => item.shopId === s.shopId)).toBe(false);
   });
 
+  it('ranks in-stock offers by price plus ৳10/km and enforces price and distance limits', async () => {
+    const near = await seller(true, 23.87, 90.4);
+    const far = await seller(true, 23.90, 90.4);
+    const { variantId, productId } = await catalogProduct(`${tag} Weighted Ranking Item`);
+    const nearListing = (await list(near, variantId, { regularPrice: 920 }).expect(201)).body.listing.id;
+    const farListing = (await list(far, variantId, { regularPrice: 900 }).expect(201)).body.listing.id;
+
+    const balanced = await http().get(`/api/v1/products/${productId}/offers`)
+      .query({ lat: 23.87, lng: 90.4, sort: 'balanced' }).expect(200);
+    expect(balanced.body.items[0].listingId).toBe(nearListing);
+    expect(balanced.body.items[0].rankingScore).toBe(920);
+
+    const priceLimited = await http().get(`/api/v1/products/${productId}/offers`)
+      .query({ lat: 23.87, lng: 90.4, maxPrice: 910 }).expect(200);
+    expect(priceLimited.body.items.map((item: any) => item.listingId)).toEqual([farListing]);
+
+    const distanceLimited = await http().get(`/api/v1/products/${productId}/offers`)
+      .query({ lat: 23.87, lng: 90.4, maxDistanceKm: 1 }).expect(200);
+    expect(distanceLimited.body.items.map((item: any) => item.listingId)).toEqual([nearListing]);
+  });
+
+  it('returns preorder options when no matching in-stock offer exists nearby', async () => {
+    const s = await seller(true, 23.87, 90.4);
+    const { variantId, productId } = await catalogProduct(`${tag} Preorder Fallback Item`);
+    await list(s, variantId, { stock: [{ branchId: s.branchId, quantity: 0 }], isPreorder: true }).expect(201);
+    const response = await http().get(`/api/v1/products/${productId}/offers`)
+      .query({ lat: 23.87, lng: 90.4 }).expect(200);
+    expect(response.body.availability).toBe('NO_NEARBY_STOCK');
+    expect(response.body.preorderAvailable).toBe(true);
+    expect(response.body.items).toHaveLength(1);
+  });
+
 });
