@@ -100,6 +100,11 @@ enum ReservationStatus {
   EXPIRED
 }
 
+enum ListingMediaType {
+  IMAGE
+  VIDEO_LINK
+}
+
 enum VerificationPurpose {
   EMAIL
   PHONE
@@ -354,6 +359,7 @@ model StoredFile {
   owner    User                  @relation("StoredFileOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
   avatarFor User?                @relation("UserAvatar")
   document VerificationDocument?
+  listingMedia ListingMedia?
 
   @@index([ownerUserId, status])
   @@index([status, expiresAt])
@@ -513,9 +519,28 @@ model Listing {
   variant      ProductVariant @relation(fields: [variantId], references: [id])
   inventories  Inventory[]
   priceHistory PriceHistory[]
+  media        ListingMedia[]
 
   @@unique([shopId, sku])
   @@index([variantId, status])
+}
+
+
+model ListingMedia {
+  id        String          @id @default(uuid()) @db.Uuid
+  listingId String          @db.Uuid
+  fileId    String?         @unique @db.Uuid
+  type      ListingMediaType @default(IMAGE)
+  altText   String          @db.VarChar(200)
+  videoUrl  String?         @db.VarChar(1000)
+  sortOrder Int             @default(0)
+  isCover   Boolean         @default(false)
+  createdAt DateTime        @default(now()) @db.Timestamptz(6)
+
+  listing Listing    @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  file    StoredFile? @relation(fields: [fileId], references: [id], onDelete: Restrict)
+
+  @@index([listingId, sortOrder])
 }
 
 model PriceHistory {
