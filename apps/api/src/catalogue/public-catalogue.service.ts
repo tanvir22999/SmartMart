@@ -28,6 +28,10 @@ const offerInclude = {
       product: { select: { id: true, nameEn: true, nameBn: true, model: true } },
     },
   },
+  media: {
+    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    select: { id: true, type: true, altText: true, videoUrl: true, sortOrder: true, isCover: true },
+  },
   inventories: {
     where: { branch: { status: 'ACTIVE' } },
     select: {
@@ -135,6 +139,10 @@ export class PublicCatalogueService {
           select: {
             id: true, title: true, condition: true, regularPrice: true, salePrice: true,
             saleStarts: true, saleEnds: true, isPreorder: true,
+            media: {
+              orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+              select: { id: true, type: true, altText: true, videoUrl: true, sortOrder: true, isCover: true },
+            },
             variant: { select: { product: { select: { id: true, nameEn: true, nameBn: true, model: true } } } },
             inventories: {
               where: { branch: { status: 'ACTIVE' } },
@@ -169,6 +177,10 @@ export class PublicCatalogueService {
         price: effectivePrice(listing),
         inStock: listing.inventories.some((inventory) => Number(inventory.onHand) > Number(inventory.reserved)),
         isPreorder: listing.isPreorder,
+        media: listing.media.map((item) => ({
+          ...item,
+          url: item.type === 'IMAGE' ? `/api/v1/files/listing-media/${item.id}` : null,
+        })),
       })),
     };
   }
@@ -452,6 +464,10 @@ export class PublicCatalogueService {
         returnDays: listing.returnDays,
         returnPolicy: listing.returnPolicy,
         deliveryCharge: null as number | null,
+        media: listing.media.map((item) => ({
+          ...item,
+          url: item.type === 'IMAGE' ? `/api/v1/files/listing-media/${item.id}` : null,
+        })),
         _distance: nearest?.distanceKm ?? null,
         _rankingScore: nearest?.distanceKm == null ? null : price + nearest.distanceKm * distanceWeightTakaPerKm,
       };
