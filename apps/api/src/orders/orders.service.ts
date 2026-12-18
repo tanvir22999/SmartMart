@@ -455,6 +455,14 @@ export class OrdersService {
       }
 
       await tx.$queryRaw`SELECT "id" FROM "SellerOrder" WHERE "id" = ${sellerOrderId}::uuid FOR UPDATE`;
+      const lockedOrder = await tx.sellerOrder.findUnique({
+        where: { id: sellerOrderId }, select: { status: true },
+      });
+      if (!lockedOrder) throw new NotFoundException('Order not found.');
+      if (lockedOrder.status === 'CANCELLED') return { sellerOrderId, cancelled: true, replayed: true, releasedReservations: 0 };
+      if (!['PLACED', 'ACCEPTED', 'PROCESSING'].includes(lockedOrder.status)) {
+        throw new ConflictException('This seller order can no longer be cancelled by the customer.');
+      }
       const activeReservations = await tx.inventoryReservation.findMany({
         where: { orderItem: { sellerOrderId }, status: 'RESERVED' },
         select: { id: true },
