@@ -84,7 +84,7 @@ export class PublicCatalogueService {
             id: true, name: true, slug: true,
             seller: { select: { businessName: true, businessPhone: true, businessEmail: true } },
             listings: {
-              where: { ...publicListing, inventories: { some: { branchId: { not: undefined }, onHand: { gt: 0 } } } },
+              where: { ...publicListing, inventories: { some: { onHand: { gt: 0 } } } },
               select: { id: true },
               take: 1,
             },
