@@ -2,7 +2,7 @@
 
 **Source:** SmartMart Software Requirements Specification v1.0 (12 December 2026)  
 **Review date:** 18 December 2026  
-**Reviewed branch:** `main` at `152a2ad131d4c2171fe1085f12f53e108006fc19`  
+**Reviewed branch:** `main` at `7e9b1ec3a7fd7c9a8283d3732f75a7a3491960f1`  
 **Purpose:** Evidence-based implementation status. This document deliberately does not claim that the full SRS is complete.
 
 The SRS lists 136 functional requirements across Customer, Seller, Administrator, AI and Additional modules. Priorities are 88 Must Have, 32 Should Have, 14 Could Have and 2 Won't. The roadmap has seven phases; Release 1 targets Must Have work across Phases 1–3 with COD, and later releases add AI, payment and wider admin/production capabilities.
@@ -25,6 +25,7 @@ The SRS lists 136 functional requirements across Customer, Seller, Administrator
 | #27 — public-schema RLS lockdown | `290bafa4444e9a552ffd13c48c1d8383f6d9cea2` | [CI run 50286440944](https://github.com/tanvir22999/SmartMart/actions/runs/50286440944) — integration checks passed; Supabase empty-project lockdown was separately verified. |
 | #28 — listing media foundation (FR-SEL-008) | `db2c59214b0d83bfcecb9e0f6c4fd314609e6dee` | [CI run 50290165121](https://github.com/tanvir22999/SmartMart/actions/runs/50290165121) — final PR head passed; an earlier head failed because a seller-listing test fixture omitted the now-required `media` array, then the fixture was aligned before merge. |
 | #29 — legacy listing media UI fallback | `152a2ad131d4c2171fe1085f12f53e108006fc19` | [CI run 50293977169](https://github.com/tanvir22999/SmartMart/actions/runs/50293977169) — API/Web typechecks, lint, unit tests, API/browser E2E and both production builds passed. Vercel preview was rate-limited by the free-tier deployment quota. |
+| #30 — customer delivery addresses (FR-CUS-005) | `7e9b1ec3a7fd7c9a8283d3732f75a7a3491960f1` | [CI run 50296674824](https://github.com/tanvir22999/SmartMart/actions/runs/50296674824) — PostGIS migration, Prisma drift, typecheck, lint, API/Web unit and E2E tests, and both production builds passed. Vercel preview was rate-limited by the free-tier deployment quota. |
 
 PR #26 integrates the already-merged customer profile screen into the shared responsive marketplace shell and removes a nested `main` landmark.
 
@@ -48,7 +49,10 @@ PR #26 integrates the already-merged customer profile screen into the shared res
 | FR-CUS-016 — nearby shops on map and list | **PARTIAL** | Radius-based nearby-shop API, list results, current-location/manual-coordinate search, list/map toggle and directions links exist. **The map is currently a centre-point preview, not a true multi-pin map showing every matching shop.** |
 | FR-CUS-017 — public shop page, hours and directions | **VERIFIED** | Public shop page, weekly schedule, temporary closure windows, Bangladesh-time open/closed logic (including overnight hours), delivery availability and directions are implemented and covered by CI. |
 | FR-CUS-018 — nearest affordable shop | **PARTIAL** | API supports distance-aware offer ranking, a configurable distance weight (default ৳10/km), maximum-price and maximum-distance limits, and preorder fallback. A complete customer map/pin explanation and all acceptance UX remain. |
-| FR-CUS-019 onwards — favorites, reviews, messages, cart, checkout, orders, COD, returns and notifications | **NOT IMPLEMENTED / PARTIAL** | These Phase 3 customer journeys are not yet end-to-end complete. Do not treat product discovery as equivalent to ordering or payment. |
+| FR-CUS-019–032 — favorites, reviews, messaging and customer protection | **NOT IMPLEMENTED / PARTIAL** | These customer journeys remain incomplete and need their own requirement-level implementation and acceptance evidence. Cart and checkout are tracked separately below. |
+| FR-CUS-033 — shopping cart | **PARTIAL** | Customer-owned persistent cart, branch-specific listing entries, shop-grouped server-calculated item subtotals, guest device cart and sign-in merge, quantity/remove, live price/availability comparison, acknowledgement, and unavailable/ineligible state are implemented with unit coverage. Cart does not reserve stock. Existing schema has no delivery-fee configuration, so delivery charge and final total are explicitly null and checkout remains disabled; full SRS acceptance is not met. |
+| FR-CUS-034 — multi-shop checkout and place order | **NOT IMPLEMENTED** | Depends on completing FR-CUS-033 delivery-charge calculation and implementing checkout/order snapshots, per-shop delivery/payment selection, atomic stock reservation, idempotency and seller sub-orders. |
+| FR-CUS-035 onward — order tracking, COD, returns and after-sales | **NOT IMPLEMENTED / PARTIAL** | Requires the checkout/order aggregate and related payment, fulfillment, dispute and notification workflows. |
 
 ## Seller requirements
 
@@ -93,6 +97,6 @@ PR #26 integrates the already-merged customer profile screen into the shared res
 
 ## Overall completion statement
 
-**The full SRS is not complete.** Several Phase 1 customer discovery and seller modules are merged and tested, but the nearby-shop multi-pin map, listing thumbnail generation, full rating/review data, customer wishlist, order-address snapshots, cart/checkout/orders/COD, returns, messaging, AI, online payments, admin MFA/dashboard and production operations remain. Release 1 is therefore not complete until all Must Have acceptance criteria for Phases 1–3 are implemented and verified.
+**The full SRS is not complete.** Several Phase 1 customer discovery and seller modules are merged and tested, and the shopping cart now has a server-priced, shop-grouped partial foundation. The nearby-shop multi-pin map, listing thumbnail generation, full rating/review data, customer wishlist, delivery-fee calculation, checkout/order snapshots, atomic order stock reservation, order history/tracking/COD, returns, messaging, AI, online payments, full admin workflows and production operations remain. Release 1 is therefore not complete until all Must Have acceptance criteria for Phases 1–3 are implemented and verified. Release 1 is therefore not complete until all Must Have acceptance criteria for Phases 1–3 are implemented and verified.
 
 Do not count a feature as complete solely because a route or component exists. The acceptance criteria and test/production evidence must also pass.
