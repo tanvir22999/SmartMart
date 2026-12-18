@@ -1,0 +1,35 @@
+import { Type } from 'class-transformer';
+import { IsNumber, IsOptional, IsUUID, Max, Min } from 'class-validator';
+
+export class AddCartItemDto {
+  @IsUUID()
+  listingId!: string;
+
+  @IsUUID()
+  branchId!: string;
+
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0.001)
+  @Max(100000)
+  quantity!: number;
+
+  // Used for guest-cart merge; it is only a display acknowledgement baseline,
+  // never a price input for checkout or payment.
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  expectedUnitPrice?: number;
+}
+
+export class UpdateCartItemDto {
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0.001)
+  @Max(100000)
+  quantity!: number;
+
+  @IsOptional()
+  acknowledgeChanges?: boolean;
+}
