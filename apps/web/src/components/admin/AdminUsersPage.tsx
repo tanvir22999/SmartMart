@@ -6,9 +6,9 @@ import { useLocale } from '../i18n/LocaleProvider';
 import { apiRequest } from '../../lib/api-client';
 type UserRow={id:string;name:string;email:string|null;phone:string|null;status:string;createdAt:string;roles:Array<{role:string}>;sellerProfile:{businessName:string;status:string}|null};
 type Result={items:UserRow[];total:number;page:number;pageSize:number;pageCount:number};
-export function AdminUsersPage(){
+export function AdminUsersPage({initialRole=''}:{initialRole?:string}){
  const {locale}=useLocale(),bn=locale==='bn',t=(e:string,b:string)=>bn?b:e;
- const [q,setQ]=useState(''),[role,setRole]=useState(''),[status,setStatus]=useState(''),[page,setPage]=useState(1);
+ const [q,setQ]=useState(''),[role,setRole]=useState(initialRole),[status,setStatus]=useState(''),[page,setPage]=useState(1);
  const [data,setData]=useState<Result|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[refreshKey,setRefreshKey]=useState(0);
  const [target,setTarget]=useState<UserRow|null>(null),[nextStatus,setNextStatus]=useState<'ACTIVE'|'SUSPENDED'>('SUSPENDED'),[reason,setReason]=useState(''),[saving,setSaving]=useState(false);
  useEffect(()=>{let active=true;const run=async()=>{try{const p=new URLSearchParams({page:String(page),pageSize:'20'});if(q.trim())p.set('q',q.trim());if(role)p.set('role',role);if(status)p.set('status',status);const result=await apiRequest<Result>('/admin/users?'+p.toString());if(active)setData(result);}catch(e){if(active)setError(e instanceof Error?e.message:t('Could not load users.','ব্যবহারকারীদের তথ্য লোড করা যায়নি।'));}finally{if(active)setLoading(false);}};void run();return()=>{active=false;};},[q,role,status,page,bn,refreshKey]);
