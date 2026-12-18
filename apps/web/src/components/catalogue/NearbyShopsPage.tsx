@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { apiRequest } from '../../lib/api-client';
 import { useLocale } from '../i18n/LocaleProvider';
 import { useTr } from './CatalogueShell';
@@ -38,7 +38,7 @@ export function NearbyShopsPage() {
     } finally { setLoading(false); }
   }
 
-  function useLocation() {
+  function requestCurrentLocation() {
     if (!navigator.geolocation) { setError(tr('Location is not available. Enter coordinates manually.', 'লোকেশন পাওয়া যাচ্ছে না। অক্ষাংশ ও দ্রাঘিমাংশ লিখুন।')); return; }
     setLoading(true);
     navigator.geolocation.getCurrentPosition(
@@ -67,7 +67,7 @@ export function NearbyShopsPage() {
         <label className="text-sm font-medium text-slate-700">{tr('Latitude', 'অক্ষাংশ')}<input className="mt-1 w-full rounded-lg border p-2" value={lat} onChange={(e) => setLat(e.target.value)} inputMode="decimal" /></label>
         <label className="text-sm font-medium text-slate-700">{tr('Longitude', 'দ্রাঘিমাংশ')}<input className="mt-1 w-full rounded-lg border p-2" value={lng} onChange={(e) => setLng(e.target.value)} inputMode="decimal" /></label>
         <label className="text-sm font-medium text-slate-700">{tr('Radius', 'ব্যাসার্ধ')}<select className="mt-1 w-full rounded-lg border p-2" value={radius} onChange={(e) => setRadius(e.target.value)}><option value="1">1 km</option><option value="3">3 km</option><option value="5">5 km</option><option value="10">10 km</option><option value="20">20 km</option><option value="50">50 km</option></select></label>
-        <div className="flex flex-wrap items-end gap-2"><button onClick={() => useLocation()} className="rounded-lg border px-3 py-2 text-sm">{tr('Use my location', 'আমার অবস্থান ব্যবহার করুন')}</button><button onClick={() => void search()} className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white" disabled={loading}>{loading ? tr('Searching…', 'খোঁজা হচ্ছে…') : tr('Search', 'খুঁজুন')}</button></div>
+        <div className="flex flex-wrap items-end gap-2"><button onClick={() => requestCurrentLocation()} className="rounded-lg border px-3 py-2 text-sm">{tr('Use my location', 'আমার অবস্থান ব্যবহার করুন')}</button><button onClick={() => void search()} className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white" disabled={loading}>{loading ? tr('Searching…', 'খোঁজা হচ্ছে…') : tr('Search', 'খুঁজুন')}</button></div>
       </section>
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-slate-600">{searched ? tr(`${items.length} nearby branch(es) found`, `${items.length}টি কাছের শাখা পাওয়া গেছে`) : tr('Search nearby shops', 'কাছের দোকান খুঁজুন')}</p>
