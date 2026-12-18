@@ -348,16 +348,32 @@ export class PublicCatalogueService {
       include: offerInclude,
     });
     const presented = this.present(listings, origin, query.sort ?? 'price', query.distanceWeightTakaPerKm ?? 10).items;
-    const inStock = presented.filter((offer) =>
+    const priceMatched = presented.filter(
+      (offer) => query.maxPrice === undefined || offer.price <= query.maxPrice,
+    );
+    const inStock = priceMatched.filter((offer) =>
       offer.inStock &&
-      (query.maxPrice === undefined || offer.price <= query.maxPrice) &&
-      (query.maxDistanceKm === undefined || (offer.branch?.distanceKm !== null && offer.branch?.distanceKm !== undefined && offer.branch.distanceKm <= query.maxDistanceKm)),
+      (query.maxDistanceKm === undefined ||
+        (offer.branch?.distanceKm !== null &&
+          offer.branch?.distanceKm !== undefined &&
+          offer.branch.distanceKm <= query.maxDistanceKm)),
     );
-    if (inStock.length > 0) return { items: inStock, availability: 'IN_STOCK' as const, preorderAvailable: false };
+    if (inStock.length > 0) {
+      // Keep matching out-of-stock listings visible when no distance cutoff is
+      // requested so customers can compare availability; in-stock offers remain
+      // ranked first by present(). A distance cutoff needs a real branch, so
+      // only in-stock offers within that radius can be returned in that case.
+      const items = query.maxDistanceKm === undefined
+        ? priceMatched
+        : inStock;
+      return {
+        items,
+        availability: 'IN_STOCK' as const,
+        preorderAvailable: items.some((offer) => !offer.inStock && offer.isPreorder),
+      };
+    }
 
-    const preorder = presented.filter((offer) =>
-      offer.isPreorder && (query.maxPrice === undefined || offer.price <= query.maxPrice),
-    );
+    const preorder = priceMatched.filter((offer) => offer.isPreorder);
     return {
       items: preorder,
       availability: 'NO_NEARBY_STOCK' as const,
