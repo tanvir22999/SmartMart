@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { ApiError, apiRequest } from '../../lib/api-client';
 import { useLocale } from '../i18n/LocaleProvider';
@@ -30,6 +30,13 @@ function formatCount(value: number, locale: 'bn' | 'en') {
   return new Intl.NumberFormat(locale === 'bn' ? 'bn-BD' : 'en-US').format(value);
 }
 
+function formatDate(value: string, locale: 'bn' | 'en') {
+  return new Intl.DateTimeFormat(locale === 'bn' ? 'bn-BD' : 'en-GB', {
+    dateStyle: 'medium',
+    timeZone: 'Asia/Dhaka',
+  }).format(new Date(value));
+}
+
 export function AdminDashboardPage() {
   const { locale, messages } = useLocale();
   const [from, setFrom] = useState('');
@@ -38,38 +45,48 @@ export function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    // Defer clock reads until the browser so Next.js can safely prerender this page.
-    const today = new Date();
-    const dhakaDate = (value: Date) => new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Dhaka',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(value);
-    const todayValue = dhakaDate(today);
-    const start = dhakaDate(new Date(today.getTime() - 30 * 86400000));
-    setFrom(start);
-    setTo(todayValue);
-  }, []);
+  const signInRequired = messages.admin.signInRequired;
 
-  const load = useCallback(async () => {
-    if (!from || !to) return;
+  useEffect(() => {
+    let active = true;
+    apiRequest<DashboardData>('/admin/dashboard')
+      .then((result) => {
+        if (!active) return;
+        setData(result);
+        setError('');
+      })
+      .catch((cause: unknown) => {
+        if (!active) return;
+        setData(null);
+        setError(cause instanceof ApiError ? cause.message : signInRequired);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [signInRequired]);
+
+  async function load(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     setLoading(true);
     setError('');
     try {
-      const query = new URLSearchParams({ from, to });
-      const result = await apiRequest<DashboardData>(`/admin/dashboard?${query.toString()}`);
+      const query = new URLSearchParams();
+      if (from) query.set('from', from);
+      if (to) query.set('to', to);
+      const suffix = query.size > 0 ? `?${query.toString()}` : '';
+      const result = await apiRequest<DashboardData>(`/admin/dashboard${suffix}`);
       setData(result);
     } catch (cause) {
       setData(null);
-      setError(cause instanceof ApiError ? cause.message : messages.admin.signInRequired);
+      setError(cause instanceof ApiError ? cause.message : signInRequired);
     } finally {
       setLoading(false);
     }
-  }, [from, to, messages.admin.signInRequired]);
-
-  useEffect(() => { if (from && to) void load(); }, [from, to, load]);
+  }
 
   const t = messages.admin;
   const cards: Array<{ key: string; value: number | null | undefined; description?: string }> = [
@@ -94,6 +111,11 @@ export function AdminDashboardPage() {
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-brand-700">SmartMart · Admin</p>
               <h1 className="mt-2 text-3xl font-extrabold text-brand-950">{t.dashboardTitle}</h1>
               <p className="mt-2 text-sm text-muted">{t.dashboardPeriod}</p>
+              {data && (
+                <p className="mt-1 text-xs text-muted">
+                  {formatDate(data.period.from, locale)} – {formatDate(data.period.to, locale)}
+                </p>
+              )}
             </div>
             <Link href="/admin/catalogue" className="inline-flex min-h-11 items-center rounded-xl border border-border bg-surface px-4 text-sm font-semibold">
               {messages.common.navAdminCatalogue}
@@ -102,24 +124,30 @@ export function AdminDashboardPage() {
 
           <form
             className="grid gap-3 rounded-2xl border border-border bg-surface p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
-            onSubmit={(event) => { event.preventDefault(); void load(); }}
+            onSubmit={load}
+            data-admin-dashboard-filter
           >
             <label className="space-y-1 text-sm font-semibold">
               <span>{t.from}</span>
-              <Input type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} />
+              <Input type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
             </label>
             <label className="space-y-1 text-sm font-semibold">
               <span>{t.to}</span>
-              <Input type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} />
+              <Input type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
             </label>
-            <Button type="submit" disabled={loading || !from || !to}>{t.apply}</Button>
+            <Button type="submit" disabled={loading || Boolean(from && to && from > to)}>{t.apply}</Button>
           </form>
 
           {error && (
             <Card className="space-y-3 border-danger-200 bg-danger-50 p-4">
               <p role="alert" className="text-sm text-danger-800">{error}</p>
               <Link href="/admin/login" className="inline-flex min-h-11 items-center font-semibold text-danger-900 underline">{t.signInRequired}</Link>
-              <div><Button variant="secondary" size="sm" onClick={() => void load()}>{t.retry}</Button></div>
+              <div>
+                <Button variant="secondary" size="sm" onClick={() => {
+                  const form = document.querySelector<HTMLFormElement>('[data-admin-dashboard-filter]');
+                  form?.requestSubmit();
+                }}>{t.retry}</Button>
+              </div>
             </Card>
           )}
 
@@ -136,9 +164,7 @@ export function AdminDashboardPage() {
                   </Card>
                 ))}
               </section>
-              <p className="text-xs text-muted">
-                {t.unavailableMetrics}
-              </p>
+              <p className="text-xs text-muted">{t.unavailableMetrics}</p>
             </>
           )}
         </PageContainer>
