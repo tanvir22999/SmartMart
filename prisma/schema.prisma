@@ -351,6 +351,7 @@ model Shop {
   seller   SellerProfile @relation(fields: [sellerId], references: [userId], onDelete: Cascade)
   branches ShopBranch[]
   listings Listing[]
+  sellerOrders SellerOrder[]
 
   @@index([sellerId])
 }
