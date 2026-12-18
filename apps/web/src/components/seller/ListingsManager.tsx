@@ -3,8 +3,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ApiError, type Locale } from '../../lib/api-client';
 import {
-  BrandOption, CatalogCandidate, CategoryAttribute, CategoryNode, Condition, MyBranch, MyListing, archiveListing, createListing, flattenCategories, getBrands,
-  getCategories, getMyBranches, listMyListings, matchCatalog, setListingActive, updateListingPrice,
+  BrandOption, CatalogCandidate, CategoryAttribute, CategoryNode, Condition, MyBranch, MyListing, ListingMediaItem, addListingImage, addListingVideoLink, archiveListing, createListing, flattenCategories, getBrands,
+  getCategories, getMyBranches, listMyListings, matchCatalog, reorderListingImages, removeListingMedia, setListingActive, updateListingMediaAltText, updateListingPrice, uploadListingImage,
 } from '../../lib/catalogue';
 import { CatalogueShell, StatePanel, formatPrice, useTr } from '../catalogue/CatalogueShell';
 import { useLocale } from '../i18n/LocaleProvider';
@@ -71,6 +71,9 @@ function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (messa
   const [cost, setCost] = useState('');
   const [quantity, setQuantity] = useState('0');
   const [branchId, setBranchId] = useState(branches[0]?.id ?? '');
+  const [mediaImages, setMediaImages] = useState<Array<{ file: File; altText: string }>>([]);
+  const [videoUrl, setVideoUrl] = useState('');
+  const [videoAltText, setVideoAltText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -94,6 +97,16 @@ function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (messa
     setError(null);
     const regularPrice = Number(price);
     if (!(regularPrice > 0)) return setError(tr('Enter a price above 0.', '০-এর বেশি দাম দিন।'));
+    if (mediaImages.length > 8 || mediaImages.some((item) =>
+      item.file.size <= 0 || item.file.size > 5 * 1024 * 1024 ||
+      !['image/jpeg', 'image/png', 'image/webp'].includes(item.file.type) ||
+      item.altText.trim().length < 3
+    )) {
+      return setError(tr('Add up to 8 JPEG, PNG or WebP images (5 MB each) and write alternative text for every image.', 'সর্বোচ্চ ৮টি JPEG, PNG বা WebP ছবি (প্রতিটি ৫ MB) দিন এবং প্রতিটি ছবির বিকল্প বর্ণনা লিখুন।'));
+    }
+    if (videoUrl.trim() && videoAltText.trim().length < 3) {
+      return setError(tr('Describe the video link with at least 3 characters.', 'ভিডিও লিংকের জন্য কমপক্ষে ৩ অক্ষরের বর্ণনা দিন।'));
+    }
     if (!proposeNew && !variantId) return setError(tr('Choose a catalogue product or propose a new one.', 'ক্যাটালগের পণ্য বাছুন বা নতুন প্রস্তাব করুন।'));
     if (proposeNew && (!name.trim() || !categoryId)) return setError(tr('Product name and category are required.', 'পণ্যের নাম ও ক্যাটাগরি আবশ্যক।'));
     if (proposeNew) {
@@ -138,8 +151,27 @@ function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (messa
         ...(cost ? { purchaseCost: Number(cost) } : {}),
         stock: branchId && Number(quantity) > 0 ? [{ branchId, quantity: Number(quantity) }] : [],
       });
+      const mediaErrors: string[] = [];
+      for (const [index, image] of mediaImages.entries()) {
+        try {
+          const fileId = await uploadListingImage(image.file);
+          await addListingImage(result.listing.id, fileId, image.altText.trim(), index === 0);
+        } catch (mediaError) {
+          mediaErrors.push(image.file.name);
+        }
+      }
+      if (videoUrl.trim()) {
+        try {
+          await addListingVideoLink(result.listing.id, videoUrl.trim(), videoAltText.trim());
+        } catch {
+          mediaErrors.push(tr('video link', 'ভিডিও লিংক'));
+        }
+      }
       const reason = result.notPublishedReason && REASONS[result.notPublishedReason];
-      onDone(result.published ? tr('Listing published.', 'তালিকা প্রকাশিত হয়েছে।') : reason ? tr(reason[0], reason[1]) : tr('Saved as draft.', 'খসড়া সংরক্ষিত।'));
+      const saved = result.published ? tr('Listing published.', 'তালিকা প্রকাশিত হয়েছে।') : reason ? tr(reason[0], reason[1]) : tr('Saved as draft.', 'খসড়া সংরক্ষিত।');
+      onDone(mediaErrors.length
+        ? `${saved} ${tr('Listing was saved, but some media could not be attached:', 'তালিকা সংরক্ষিত, তবে কিছু মিডিয়া যুক্ত হয়নি:')} ${mediaErrors.join(', ')}`
+        : saved);
     } catch (err) {
       const message = err instanceof ApiError ? err.message : tr('Could not save.', 'সংরক্ষণ করা যায়নি।');
       setError(message);
@@ -243,6 +275,56 @@ function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (messa
           })}
         </div>
       )}
+
+      <section className="space-y-3 rounded-xl border border-slate-200 p-3">
+        <div>
+          <h3 className="text-sm font-bold text-[#102b52]">{tr('Product photos', 'পণ্যের ছবি')}</h3>
+          <p className="text-xs text-slate-500">{tr('Up to 8 JPEG, PNG or WebP images, 5 MB each. Alternative text is required.', 'সর্বোচ্চ ৮টি JPEG, PNG বা WebP ছবি, প্রতিটি ৫ MB। প্রতিটি ছবির বিকল্প বর্ণনা আবশ্যক।')}</p>
+        </div>
+        <label className="block text-sm font-semibold">
+          {tr('Choose images', 'ছবি নির্বাচন করুন')}
+          <input className={`${input} mt-1`} type="file" accept="image/jpeg,image/png,image/webp" multiple
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? []);
+              if (files.length + mediaImages.length > 8) {
+                setError(tr('A listing can have at most 8 images.', 'একটি তালিকায় সর্বোচ্চ ৮টি ছবি দেওয়া যাবে।'));
+                event.target.value = '';
+                return;
+              }
+              if (files.some((file) => file.size > 5 * 1024 * 1024 || !['image/jpeg','image/png','image/webp'].includes(file.type))) {
+                setError(tr('Each image must be JPEG, PNG or WebP and 5 MB or smaller.', 'প্রতিটি ছবি JPEG, PNG বা WebP হতে হবে এবং ৫ MB-এর বেশি হতে পারবে না।'));
+                event.target.value = '';
+                return;
+              }
+              setMediaImages((current) => [...current, ...files.map((file) => ({ file, altText: '' }))]);
+              setError(null);
+              event.target.value = '';
+            }} />
+        </label>
+        {mediaImages.map((image, index) => (
+          <div key={`${image.file.name}-${image.file.size}-${image.file.lastModified}-${index}`} className="grid gap-2 sm:grid-cols-[1fr_2fr_auto]">
+            <p className="truncate self-center text-xs text-slate-600">{index === 0 ? tr('Cover candidate · ', 'কভার ছবি · ') : ''}{image.file.name}</p>
+            <label className="text-xs">
+              {tr('Alternative text', 'ছবির বিকল্প বর্ণনা')}
+              <input className={`${input} mt-1`} maxLength={200} required minLength={3} value={image.altText}
+                onChange={(event) => setMediaImages((current) => current.map((entry, itemIndex) => itemIndex === index ? { ...entry, altText: event.target.value } : entry))} />
+            </label>
+            <button type="button" className="rounded-lg border border-rose-200 px-3 py-2 text-xs text-rose-700"
+              onClick={() => setMediaImages((current) => current.filter((_, itemIndex) => itemIndex !== index))}>{tr('Remove', 'সরান')}</button>
+          </div>
+        ))}
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="text-sm font-semibold">
+            {tr('Video link (optional)', 'ভিডিও লিংক (ঐচ্ছিক)')}
+            <input className={`${input} mt-1`} type="url" maxLength={1000} placeholder="https://youtu.be/…" value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} />
+          </label>
+          <label className="text-sm font-semibold">
+            {tr('Video description', 'ভিডিওর বর্ণনা')}
+            <input className={`${input} mt-1`} maxLength={200} value={videoAltText} onChange={(event) => setVideoAltText(event.target.value)} />
+          </label>
+        </div>
+        <p className="text-xs text-slate-500">{tr('Only HTTPS links from YouTube or Vimeo are accepted. Video-file upload is not enabled.', 'শুধু YouTube বা Vimeo-এর HTTPS লিংক গ্রহণ করা হয়। ভিডিও ফাইল আপলোড এখনো চালু নয়।')}</p>
+      </section>
 
       <div className="grid gap-3 sm:grid-cols-4">
         <label><span className="mb-1 block text-sm font-semibold">{tr('Condition', 'অবস্থা')}</span>
