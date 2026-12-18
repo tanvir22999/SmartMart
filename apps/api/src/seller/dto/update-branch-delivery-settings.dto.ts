@@ -5,6 +5,7 @@ import {
   ArrayUnique,
   IsArray,
   IsBoolean,
+  IsDefined,
   IsEnum,
   IsInt,
   IsOptional,
@@ -55,7 +56,7 @@ export class InventoryDeliveryExceptionInputDto {
 }
 
 export class UpdateBranchDeliverySettingsDto {
-  @IsArray() @ArrayMaxSize(4) @ArrayUnique()
+  @IsDefined() @IsArray() @ArrayMaxSize(4) @ArrayUnique()
   @IsEnum(DeliveryMethod, { each: true })
   methods!: DeliveryMethod[];
 
@@ -68,11 +69,11 @@ export class UpdateBranchDeliverySettingsDto {
   @IsOptional() @IsInt() @Min(1) @Max(10080)
   estimatedMaxMinutes?: number | null;
 
-  @IsArray() @ArrayMaxSize(200)
+  @IsDefined() @IsArray() @ArrayMaxSize(200)
   @ValidateNested({ each: true }) @Type(() => DeliveryZoneInputDto)
   zones!: DeliveryZoneInputDto[];
 
-  @IsArray() @ArrayMaxSize(500)
+  @IsDefined() @IsArray() @ArrayMaxSize(500)
   @ValidateNested({ each: true }) @Type(() => InventoryDeliveryExceptionInputDto)
   productExceptions!: InventoryDeliveryExceptionInputDto[];
 }

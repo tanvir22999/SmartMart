@@ -1,10 +1,14 @@
-import { CatalogueShell } from '../../../components/catalogue/CatalogueShell';
+import { LocaleProvider } from '../../../components/i18n/LocaleProvider';
+import { SiteHeader } from '../../../components/common/SiteHeader';
 import { DeliverySettingsPage } from '../../../components/seller/DeliverySettingsPage';
 
 export default function Page() {
   return (
-    <CatalogueShell variant="seller">
-      <DeliverySettingsPage />
-    </CatalogueShell>
+    <LocaleProvider>
+      <div className="min-h-screen bg-background text-foreground">
+        <SiteHeader variant="seller" />
+        <DeliverySettingsPage />
+      </div>
+    </LocaleProvider>
   );
 }
