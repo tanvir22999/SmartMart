@@ -28,14 +28,14 @@ type CheckoutInventory = {
     } | null;
   };
   listing: {
-    id: string; shopId: string; sku: string; title: string; status: string; deletedAt: Date | null;
+    id: string; shopId: string; sku: string; title: string; condition: string; isPreorder: boolean; status: string; deletedAt: Date | null;
     regularPrice: Prisma.Decimal; salePrice: Prisma.Decimal | null; saleStarts: Date | null; saleEnds: Date | null;
     warranty: string | null; returnDays: number | null; returnPolicy: string | null;
     shop: { id: string; sellerId: string; status: string; seller: { status: string } };
     variant: {
       variantKey: string; attributes: Prisma.JsonValue; unit: string;
       product: {
-        nameEn: string; nameBn: string | null; status: string;
+        id: string; nameEn: string; nameBn: string | null; status: string;
         category: { isActive: boolean; isRestricted: boolean };
       };
     };
@@ -201,6 +201,9 @@ export class OrdersService {
       const branchGroups = new Map<string, BranchGroup>();
       for (const item of items) {
         const inventory = item.inventory;
+        if (inventory.listing.isPreorder) {
+          throw new ConflictException({ code: 'PREORDER_REQUIRES_SELLER_CONFIRMATION', message: 'Pre-order items are not yet supported by standard stock checkout.' });
+        }
         const stock = stockById.get(inventory.id);
         if (!stock || !publicInventory(inventory)) {
           throw new ConflictException({ code: 'ITEM_UNAVAILABLE', inventoryId: inventory.id, message: 'A cart item is no longer available.' });
@@ -305,6 +308,16 @@ export class OrdersService {
           unitPrice: livePrice(item.inventory.listing, now).toFixed(2),
           shopId: item.inventory.listing.shopId, branchId: item.inventory.branchId,
           listingId: item.inventory.listing.id, sku: item.inventory.listing.sku,
+          listingTitle: item.inventory.listing.title, condition: item.inventory.listing.condition,
+          productId: item.inventory.listing.variant.product.id,
+          productNameEn: item.inventory.listing.variant.product.nameEn,
+          productNameBn: item.inventory.listing.variant.product.nameBn,
+          variantKey: item.inventory.listing.variant.variantKey,
+          variantAttributes: item.inventory.listing.variant.attributes,
+          unit: item.inventory.listing.variant.unit,
+          warranty: item.inventory.listing.warranty,
+          returnDays: item.inventory.listing.returnDays,
+          returnPolicy: item.inventory.listing.returnPolicy,
         })).sort((left, right) => left.inventoryId.localeCompare(right.inventoryId)),
         shops: [...shopGroups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([shopId, shop]) => ({
           shopId, method: shop.method, subtotal: money(shop.subtotal).toFixed(2), fee: money(shop.fee).toFixed(2),
