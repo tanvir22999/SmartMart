@@ -12,7 +12,6 @@ import {
   Length,
   Max,
   Min,
-  Min,
   ValidateNested,
 } from 'class-validator';
 
