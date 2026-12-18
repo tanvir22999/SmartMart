@@ -888,6 +888,7 @@ model OrderItem {
   sellerOrder SellerOrder @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
   listing     Listing     @relation(fields: [listingIdSnapshot], references: [id], onDelete: Restrict)
   inventory   Inventory   @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
+  reservation InventoryReservation?
 
   @@index([sellerOrderId, createdAt])
   @@index([inventoryId])
