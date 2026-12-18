@@ -402,8 +402,6 @@ export class OrdersService {
       return { order: customerOrderView(order), replayed: false };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
- { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-  }
 
   async listOrders(
     customerId: string, page = 1, limit = 20,
