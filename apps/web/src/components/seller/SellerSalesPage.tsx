@@ -20,7 +20,7 @@ export function SellerSalesPage() {
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
-    setLoading(true); setError('');
+    
     try {
       const params = new URLSearchParams({ page: String(page), pageSize: '20' });
       if (from) params.set('from', from);
