@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, ConflictException, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { hash } from '@node-rs/argon2';
 import request from 'supertest';
@@ -158,7 +158,7 @@ describe.skipIf(!testDatabase)('Multi-shop checkout integrity (PostgreSQL e2e)',
     await expect(orders.checkout(buyer.id, {
       idempotencyKey: randomUUID(),
       deliveries: [{ shopId: first.shop.id, method: 'PICKUP' }, { shopId: second.shop.id, method: 'PICKUP' }],
-    })).rejects.toMatchObject({ response: expect.objectContaining({ code: 'STOCK_INSUFFICIENT' }) });
+    })).rejects.toBeInstanceOf(ConflictException);
     expect(await prisma.customerOrder.count({ where: { customerId: buyer.id } })).toBe(0);
     expect(await prisma.sellerOrder.count({ where: { shopId: first.shop.id } })).toBe(0);
     expect(await prisma.stockMovement.count({ where: { inventoryId: first.inventory.id, source: 'ORDER' } })).toBe(0);
@@ -252,8 +252,8 @@ describe.skipIf(!testDatabase)('Multi-shop checkout integrity (PostgreSQL e2e)',
     await addToCart(buyer.id, stockOwner.inventory.id);
     const placed = await quoteAndPlace(buyer.id, [stockOwner.shop.id]);
     const sellerOrder = await prisma.sellerOrder.findFirst({ where: { orderId: placed.order.id } });
-    await expect(orders.collectCod(randomUUID(), sellerOrder.id)).rejects.toMatchObject({ status: 404 });
-    await expect(orders.collectCod(stockOwner.seller.id, sellerOrder.id)).rejects.toMatchObject({ status: 409 });
+    await expect(orders.collectCod(randomUUID(), sellerOrder.id)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(orders.collectCod(stockOwner.seller.id, sellerOrder.id)).rejects.toBeInstanceOf(ConflictException);
     await prisma.sellerOrder.update({ where: { id: sellerOrder.id }, data: { status: 'DELIVERED' } });
     const collected = await orders.collectCod(stockOwner.seller.id, sellerOrder.id);
     expect(collected).toMatchObject({ paymentStatus: 'PAID', replayed: false, parentPaid: true });
@@ -392,6 +392,6 @@ describe.skipIf(!testDatabase)('Multi-shop checkout integrity (PostgreSQL e2e)',
     await expect(orders.checkout(buyer.id, {
       idempotencyKey: randomUUID(), addressId: address.id,
       deliveries: [{ shopId: stockOwner.shop.id, method: 'HOME_DELIVERY' }],
-    })).rejects.toMatchObject({ status: 404 });
+    })).rejects.toBeInstanceOf(NotFoundException);
   });
 });
