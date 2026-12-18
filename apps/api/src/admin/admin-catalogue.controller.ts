@@ -21,6 +21,11 @@ export class AdminCatalogueController {
     return this.catalogue.createBrand(req.user.id, dto, req.ip);
   }
 
+  @Get('categories')
+  categories() {
+    return this.catalogue.listCategories();
+  }
+
   @Post('categories')
   createCategory(@Req() req: SignedInRequest, @Body() dto: CreateCategoryDto) {
     return this.catalogue.createCategory(req.user.id, dto, req.ip);

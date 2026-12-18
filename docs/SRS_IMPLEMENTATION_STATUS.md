@@ -55,7 +55,7 @@ No requirement is marked **VERIFIED** until the relevant tests and acceptance ch
 | FR-ADM-006 Seller management | **PARTIAL** | Admin verification queue and seller verification details exist. Complete seller management/search and suspension workflows remain incomplete. |
 | FR-ADM-007 Approve/reject business verification | **CODE PRESENT — VALIDATION PENDING** | Conditional transactional decision, APPROVE/REJECT/MORE_INFO, resubmission lifecycle, document-view audit and shop activation are present. Regression tests cover concurrent decisions and MORE_INFO; CI execution is pending. |
 | FR-ADM-008 Suspend/reactivate accounts | **NOT IMPLEMENTED** | Reasoned suspension/reactivation and immediate session revocation workflow are not complete. |
-| FR-ADM-010 Category management | **PARTIAL** | Category hierarchy and API operations exist. Complete admin management UI and acceptance evidence are pending. |
+| FR-ADM-010 Category management | **PARTIAL** | Category hierarchy API (max depth 3, hard delete refused when in use, audit) plus `GET /admin/categories` and the admin UI at `/admin/categories` (add, edit, order, deactivate, delete unused) are present with unit, e2e and mocked/live browser evidence. Gaps: reparenting/move, drag reorder, CI result pending. |
 | FR-ADM-011 Brand and attribute management | **PARTIAL** | Brand/category-attribute APIs and before/after audit snapshots exist. Complete admin UI, seller suggestions and merge workflows are pending. |
 
 ## Security, storage and data-integrity requirements
