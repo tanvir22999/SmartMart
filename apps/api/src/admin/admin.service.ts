@@ -45,7 +45,14 @@ export class AdminService {
       }),
       this.prisma.user.count({ where }),
     ]);
-    return { items: users, total, page, pageSize, pageCount: Math.ceil(total / pageSize) };
+    return {
+      items: users.map((user) => ({
+        ...user,
+        email: this.maskCustomerEmail(user.email),
+        phone: this.maskCustomerPhone(user.phone),
+      })),
+      total, page, pageSize, pageCount: Math.ceil(total / pageSize),
+    };
   }
 
   async changeUserStatus(
