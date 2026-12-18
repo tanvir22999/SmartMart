@@ -166,6 +166,9 @@ export interface MyBranch {
   id: string;
   name: string;
   area: string;
+  deliveryAvailable?: boolean;
+  openingHours?: BranchOpeningHourInput[];
+  closures?: { startsAt: string; endsAt: string; reason: string | null }[];
 }
 
 export interface BranchOpeningHourInput { dayOfWeek: number; isClosed: boolean; opensAt?: string; closesAt?: string }
