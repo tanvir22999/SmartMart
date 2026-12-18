@@ -1,4 +1,4 @@
-import { Controller, Get, Param, ParseIntPipe, ParseUUIDPipe, Post, Query, Req, UseGuards, UsePipes, ValidationPipe, Body } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
 import type { Request } from 'express';
 import { AuthGuard } from '../auth/auth.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
@@ -23,10 +23,10 @@ export class OrdersController {
   @Get()
   history(
     @Req() request: SignedInRequest,
-    @Query('page', new ParseIntPipe({ optional: true })) page?: number,
-    @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
   ) {
-    return this.orders.listOrders(request.user.id, page, limit);
+    return this.orders.listOrders(request.user.id, page === undefined ? 1 : Number(page), limit === undefined ? 20 : Number(limit));
   }
 
   @Get(':id')
