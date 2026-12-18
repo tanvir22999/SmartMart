@@ -56,7 +56,8 @@ export interface Offer {
   warranty: string | null;
   returnDays: number | null;
   total: number | null;
-  labels: OfferLabel[];\n  rankingScore?: number | null;
+  labels: OfferLabel[];
+  rankingScore?: number | null;
 }
 
 export interface ProductDetail {
