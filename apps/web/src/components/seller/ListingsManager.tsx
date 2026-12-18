@@ -362,7 +362,7 @@ function Manager() {
 
 export function ListingsManager({ initialLocale }: { initialLocale?: Locale }) {
   return (
-    <CatalogueShell initialLocale={initialLocale}>
+    <CatalogueShell initialLocale={initialLocale} variant="seller">
       <Manager />
     </CatalogueShell>
   );

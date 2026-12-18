@@ -499,7 +499,7 @@ function InventoryContent() {
 
 export function InventoryManager() {
   return (
-    <CatalogueShell>
+    <CatalogueShell variant="seller">
       <InventoryContent />
     </CatalogueShell>
   );

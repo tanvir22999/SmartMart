@@ -1,25 +1,141 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
+  --background: #f5f7fb;
+  --foreground: #172b4d;
+  --surface: #ffffff;
+  --muted: #52647a;
+  --border: #dce4ee;
+  --brand-50: #eef5fb;
+  --brand-100: #dceaf6;
+  --brand-200: #bed6eb;
+  --brand-700: #245f91;
+  --brand-900: #173f65;
+  --brand-950: #102b52;
+  --brand-action: var(--brand-900);
+  --brand-action-hover: var(--brand-950);
+  --success-50: #ecfdf5;
+  --success-200: #a7f3d0;
+  --success-800: #166534;
+  --warning-50: #fffbeb;
+  --warning-200: #fde68a;
+  --warning-800: #92400e;
+  --danger-50: #fff1f2;
+  --danger-200: #fecdd3;
+  --danger-700: #be123c;
+  --danger-800: #9f1239;
+  --danger-action: var(--danger-700);
+  --danger-action-hover: var(--danger-800);
+  --card-shadow: 0 8px 24px rgb(16 43 82 / 6%);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-brand-50: var(--brand-50);
+  --color-brand-100: var(--brand-100);
+  --color-brand-200: var(--brand-200);
+  --color-brand-700: var(--brand-700);
+  --color-brand-900: var(--brand-900);
+  --color-brand-950: var(--brand-950);
+  --color-brand-action: var(--brand-action);
+  --color-brand-action-hover: var(--brand-action-hover);
+  --color-success-50: var(--success-50);
+  --color-success-200: var(--success-200);
+  --color-success-800: var(--success-800);
+  --color-warning-50: var(--warning-50);
+  --color-warning-200: var(--warning-200);
+  --color-warning-800: var(--warning-800);
+  --color-danger-50: var(--danger-50);
+  --color-danger-200: var(--danger-200);
+  --color-danger-700: var(--danger-700);
+  --color-danger-800: var(--danger-800);
+  --color-danger-action: var(--danger-action);
+  --color-danger-action-hover: var(--danger-action-hover);
   --font-sans: "Noto Sans Bengali", system-ui, sans-serif;
+  --spacing-page: clamp(1rem, 3vw, 2rem);
+  --spacing-section: clamp(2.5rem, 6vw, 5rem);
+  --radius-panel: 1.25rem;
+  --shadow-card: var(--card-shadow);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    color-scheme: dark;
+    --background: #0b1220;
+    --foreground: #e5edf7;
+    --surface: #111c2c;
+    --muted: #b4c1d1;
+    --border: #35445a;
+    --brand-50: #142a3a;
+    --brand-100: #1c364b;
+    --brand-200: #2a536d;
+    --brand-700: #79c8ec;
+    --brand-900: #174c68;
+    --brand-950: #a6dff5;
+    --brand-action: #174c68;
+    --brand-action-hover: #10394f;
+    --success-50: #103527;
+    --success-200: #285d46;
+    --success-800: #a7f3d0;
+    --warning-50: #392b10;
+    --warning-200: #6a501b;
+    --warning-800: #fde68a;
+    --danger-50: #3b1821;
+    --danger-200: #672838;
+    --danger-700: #f16b84;
+    --danger-800: #fecdd3;
+    --danger-action: #a92743;
+    --danger-action-hover: #821b33;
+    --card-shadow: 0 8px 24px rgb(0 0 0 / 24%);
   }
 }
 
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
 body {
+  min-height: 100%;
+  margin: 0;
   background: var(--background);
   color: var(--foreground);
   font-family: "Noto Sans Bengali", system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+::selection {
+  background: var(--brand-100);
+  color: var(--brand-950);
+}
+
+:focus-visible {
+  outline: 3px solid var(--brand-700);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
