@@ -9,6 +9,34 @@ type AddressSnapshot = {
   lat: number | null; lng: number | null;
 };
 type LockedInventory = { id: string; onHand: Prisma.Decimal; reserved: Prisma.Decimal };
+type DeliveryZoneSnapshot = {
+  method: DeliveryMethod; district: string; area: string; deliveryFee: Prisma.Decimal;
+  freeDeliveryThreshold: Prisma.Decimal | null; estimatedMinMinutes: number | null;
+  estimatedMaxMinutes: number | null; isActive: boolean;
+};
+type CheckoutInventory = {
+  id: string; listingId: string; branchId: string; onHand: Prisma.Decimal; reserved: Prisma.Decimal;
+  deliveryException: { blockedMethods: DeliveryMethod[] } | null;
+  branch: {
+    id: string; shopId: string; status: string; deliveryAvailable: boolean;
+    deliverySettings: {
+      methods: DeliveryMethod[]; defaultFreeDeliveryThreshold: Prisma.Decimal | null;
+      estimatedMinMinutes: number | null; estimatedMaxMinutes: number | null;
+      zones: DeliveryZoneSnapshot[];
+    } | null;
+  };
+  listing: {
+    id: string; shopId: string; sku: string; title: string; status: string; deletedAt: Date | null;
+    regularPrice: Prisma.Decimal; salePrice: Prisma.Decimal | null; saleStarts: Date | null; saleEnds: Date | null;
+    shop: { id: string; sellerId: string; status: string; seller: { status: string } };
+    variant: { product: { nameEn: string; status: string; category: { isActive: boolean; isRestricted: boolean } } };
+  };
+};
+type CartRow = {
+  id: string; inventoryId: string; quantity: Prisma.Decimal;
+  acceptedUnitPrice: Prisma.Decimal; acceptedAvailable: Prisma.Decimal;
+  inventory: CheckoutInventory;
+};
 const checkoutCartInclude = {
   items: { include: { inventory: {
     include: {
@@ -21,10 +49,6 @@ const checkoutCartInclude = {
     },
   } } },
 } satisfies Prisma.CartInclude;
-
-type CartRow = Prisma.CartGetPayload<{ include: typeof checkoutCartInclude }>['items'][number];
-type CheckoutInventory = CartRow['inventory'];
-type DeliveryZoneSnapshot = NonNullable<NonNullable<CheckoutInventory['branch']['deliverySettings']>['zones']>[number];
 
 const money = (value: Prisma.Decimal) => value.toDecimalPlaces(2);
 const normalize = (value: string) => value.trim().normalize('NFKC').toLocaleLowerCase('en');
@@ -158,9 +182,11 @@ export class OrdersService {
       for (const [branchId, group] of branchGroups) {
         if (group.method !== 'PICKUP') {
           const settings = group.items[0].inventory.branch.deliverySettings;
-          const threshold = group.zone.freeDeliveryThreshold ?? settings.defaultFreeDeliveryThreshold;
+          const zone = group.zone;
+          if (!settings || !zone) throw new ConflictException('Delivery configuration changed. Review checkout again.');
+          const threshold = zone.freeDeliveryThreshold ?? settings.defaultFreeDeliveryThreshold;
           group.fee = threshold !== null && group.subtotal.gte(threshold)
-            ? new Prisma.Decimal(0) : new Prisma.Decimal(group.zone.deliveryFee);
+            ? new Prisma.Decimal(0) : new Prisma.Decimal(zone.deliveryFee);
         }
         orderSubtotal = orderSubtotal.plus(group.subtotal);
         deliveryTotal = deliveryTotal.plus(group.fee);
