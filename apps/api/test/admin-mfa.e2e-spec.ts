@@ -16,6 +16,7 @@ describe.skipIf(!testDatabase)('Administrator MFA and access gate (e2e)', () => 
   let prisma: any;
   let storageDir: string;
   const email = `admin-mfa-${randomInt(1_000_000, 9_999_999)}-${Date.now()}@example.test`;
+  const customerEmail = `admin-customer-${randomInt(1_000_000, 9_999_999)}-${Date.now()}@example.test`;
   const password = 'Test-Password-123';
 
   beforeAll(async () => {
@@ -38,7 +39,7 @@ describe.skipIf(!testDatabase)('Administrator MFA and access gate (e2e)', () => 
   });
 
   afterAll(async () => {
-    await prisma?.user.deleteMany({ where: { email } });
+    await prisma?.user.deleteMany({ where: { email: { in: [email, customerEmail] } } });
     await app?.close();
     await rm(storageDir, { recursive: true, force: true });
   });
@@ -97,6 +98,49 @@ describe.skipIf(!testDatabase)('Administrator MFA and access gate (e2e)', () => 
     expect(dashboard.body.orders).toBeNull();
     await http().get('/api/v1/admin/dashboard?from=2026-12-20&to=2026-12-01')
       .set('Authorization', auth).expect(400);
+
+
+    const customer = await prisma.user.create({
+      data: {
+        name: 'Customer Investigation E2E',
+        email: customerEmail,
+        phone: `+88018${randomInt(10_000_000, 99_999_999)}`,
+        passwordHash: await hash(password),
+        status: 'ACTIVE',
+        emailVerifiedAt: new Date(),
+        roles: { create: { role: 'CUSTOMER' } },
+      },
+    });
+    await prisma.userSession.create({
+      data: {
+        userId: customer.id,
+        refreshTokenHash: `customer-refresh-${randomInt(1_000_000, 9_999_999)}`,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      },
+    });
+
+    const search = await http().get('/api/v1/admin/users')
+      .query({ q: customerEmail, role: 'CUSTOMER', page: 1, pageSize: 10 })
+      .set('Authorization', auth).expect(200);
+    expect(search.body.items.some((item: { id: string }) => item.id === customer.id)).toBe(true);
+
+    const detail = await http().get(`/api/v1/admin/customers/${customer.id}`)
+      .set('Authorization', auth).expect(200);
+    expect(detail.body.email).toMatch(/^a\\*\\*\\*@example\\.test$/u);
+    expect(detail.body.verification.emailVerified).toBe(true);
+    expect(detail.body.sessionActivity).toMatchObject({ total: 1, active: 1 });
+    expect(JSON.stringify(detail.body)).not.toMatch(/passwordHash|refreshTokenHash|mfaSecret|recoveryCode/i);
+
+    const activity = await http().get(`/api/v1/admin/customers/${customer.id}/activity`)
+      .query({ page: 1, pageSize: 10 }).set('Authorization', auth).expect(200);
+    expect(activity.body.items.some((item: { action: string }) => item.action === 'ADMIN_CUSTOMER_VIEW')).toBe(true);
+    await http().get(`/api/v1/admin/customers/${customer.id}/activity?page=0`)
+      .set('Authorization', auth).expect(400);
+
+    await http().patch(`/api/v1/admin/users/${customer.id}/status`)
+      .set('Authorization', auth).send({ status: 'SUSPENDED', reason: 'E2E security review' }).expect(200);
+    const revokedSession = await prisma.userSession.findFirst({ where: { userId: customer.id } });
+    expect(revokedSession.revokedAt).toBeInstanceOf(Date);
 
     await prisma.userSession.updateMany({
       where: { userId: user.id, revokedAt: null },
