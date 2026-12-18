@@ -53,7 +53,7 @@ function HomeContent() {
   }, [locale]);
 
   useEffect(() => {
-    if (!coordinates) { setNearby(null); setNearbyFailed(false); return; }
+    if (!coordinates) return;
     let cancelled = false;
     apiRequest<{ items: NearbyBranch[]; suggestedRadiusKm: number | null }>(
       `/shops/nearby?lat=${encodeURIComponent(coordinates.lat)}&lng=${encodeURIComponent(coordinates.lng)}&radiusKm=5`,
