@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
 
 :root {
   color-scheme: light;
@@ -149,4 +150,47 @@ textarea {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+
+.smartmart-map-div-icon {
+  border: 0 !important;
+  background: transparent !important;
+}
+
+.smartmart-map-pin {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 2px solid #ffffff;
+  border-radius: 50% 50% 50% 0;
+  background: #0f766e;
+  box-shadow: 0 2px 8px rgb(15 23 42 / 35%);
+  color: #ffffff;
+  font: 700 13px/1 system-ui, sans-serif;
+  transform: rotate(-45deg);
+}
+
+.smartmart-map-pin > span {
+  transform: rotate(45deg);
+}
+
+.smartmart-map-popup {
+  display: grid;
+  gap: 5px;
+  min-width: 150px;
+  color: #172b4d;
+  font-size: 13px;
+}
+
+.smartmart-map-popup p {
+  margin: 0;
+}
+
+.smartmart-map-popup a {
+  color: #0f766e;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }

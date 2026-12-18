@@ -2,7 +2,7 @@
 
 **Source:** SmartMart Software Requirements Specification v1.0 (12 December 2026)  
 **Review date:** 18 December 2026  
-**Reviewed branch:** `main` at `152a2ad131d4c2171fe1085f12f53e108006fc19`  
+**Reviewed branch:** `feat/fr-cus-016-multi-pin-leaflet-map` based on `main` at `7e9b1ec3a7fd7c9a8283d3732f75a7a3491960f1`  
 **Purpose:** Evidence-based implementation status. This document deliberately does not claim that the full SRS is complete.
 
 The SRS lists 136 functional requirements across Customer, Seller, Administrator, AI and Additional modules. Priorities are 88 Must Have, 32 Should Have, 14 Could Have and 2 Won't. The roadmap has seven phases; Release 1 targets Must Have work across Phases 1–3 with COD, and later releases add AI, payment and wider admin/production capabilities.
@@ -45,7 +45,7 @@ PR #26 integrates the already-merged customer profile screen into the shared res
 | FR-CUS-013 — product comparison | **PARTIAL** | Comparison and product-identity validation exist. Complete side-by-side media/specification coverage and all missing-data states remain. |
 | FR-CUS-014 — best-option highlights | **PARTIAL** | Cheapest/nearest and weighted offer ranking are available where data supports them. Delivery-inclusive lowest-total and best-rated labels remain unavailable until real delivery charges and review data exist. |
 | FR-CUS-015 — current or manual location | **PARTIAL** | Browser geolocation and manual latitude/longitude are supported. District/area selector, map-point picking and saved-location preferences remain. |
-| FR-CUS-016 — nearby shops on map and list | **PARTIAL** | Radius-based nearby-shop API, list results, current-location/manual-coordinate search, list/map toggle and directions links exist. **The map is currently a centre-point preview, not a true multi-pin map showing every matching shop.** |
+| FR-CUS-016 — nearby shops on map and list | **PARTIAL** | Existing radius/geodesic API and list are reused. This change adds a Leaflet map with one keyboard-accessible numbered marker per returned branch, marker-to-shop selection, a selected-shop panel, configurable tile URL/attribution, and automatic return to the working list if the map library or tiles fail. The existing API continues to enforce radius filtering and supplies the approximate distance. Production tile-provider configuration and staging verification remain deployment prerequisites. |
 | FR-CUS-017 — public shop page, hours and directions | **VERIFIED** | Public shop page, weekly schedule, temporary closure windows, Bangladesh-time open/closed logic (including overnight hours), delivery availability and directions are implemented and covered by CI. |
 | FR-CUS-018 — nearest affordable shop | **PARTIAL** | API supports distance-aware offer ranking, a configurable distance weight (default ৳10/km), maximum-price and maximum-distance limits, and preorder fallback. A complete customer map/pin explanation and all acceptance UX remain. |
 | FR-CUS-019 onwards — favorites, reviews, messages, cart, checkout, orders, COD, returns and notifications | **NOT IMPLEMENTED / PARTIAL** | These Phase 3 customer journeys are not yet end-to-end complete. Do not treat product discovery as equivalent to ordering or payment. |
@@ -78,7 +78,7 @@ PR #26 integrates the already-merged customer profile screen into the shared res
 | Admin MFA and complete dashboard | **NOT IMPLEMENTED** | MFA and full operational analytics remain. |
 | Account suspension/reactivation | **NOT IMPLEMENTED** | Reasoned suspension/reactivation and session revocation workflow remain. |
 | Responsive bilingual UI foundation | **PARTIAL** | Shared responsive header, search/navigation variants, primitives, accessible focus/skip links and Bangla/English labels are merged. Remaining screens still need full SRS review for mobile bottom navigation, every-state coverage and consistent shared component usage. |
-| Nearby-shop multi-pin map | **NOT IMPLEMENTED** | A true multi-pin map with list/map selection and a location-provider decision remains a known UI gap. |
+| Nearby-shop multi-pin map | **PARTIAL — implementation in this branch** | Leaflet renders all nearby branches as numbered pins; selecting a pin exposes the shop details, and a failed map falls back to the list. A production tile provider and attribution still need environment configuration and staging verification. |
 
 ## Security, storage and production readiness
 
@@ -93,6 +93,6 @@ PR #26 integrates the already-merged customer profile screen into the shared res
 
 ## Overall completion statement
 
-**The full SRS is not complete.** Several Phase 1 customer discovery and seller modules are merged and tested, but the nearby-shop multi-pin map, listing thumbnail generation, full rating/review data, customer wishlist, order-address snapshots, cart/checkout/orders/COD, returns, messaging, AI, online payments, admin MFA/dashboard and production operations remain. Release 1 is therefore not complete until all Must Have acceptance criteria for Phases 1–3 are implemented and verified.
+**The full SRS is not complete.** Several Phase 1 customer discovery and seller modules are merged and tested. Multi-pin map implementation is in this branch, but production tile-provider configuration and staging verification remain; listing thumbnail generation, full rating/review data, customer wishlist, order-address snapshots, cart/checkout/orders/COD, returns, messaging, AI, online payments, admin MFA/dashboard and production operations also remain. Release 1 is therefore not complete until all Must Have acceptance criteria for Phases 1–3 are implemented and verified.
 
 Do not count a feature as complete solely because a route or component exists. The acceptance criteria and test/production evidence must also pass.
