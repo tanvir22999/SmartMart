@@ -4,7 +4,7 @@ import { Type } from 'class-transformer';
 
 export class OrderDeliveryChoiceDto {
   @IsUUID()
-  branchId!: string;
+  shopId!: string;
 
   @IsEnum(DeliveryMethod)
   method!: DeliveryMethod;
@@ -32,4 +32,10 @@ export class CreateOrderDto {
   @IsString()
   @Matches(/^\d{1,12}(?:\.\d{1,2})?$/u)
   confirmGrandTotal?: string;
+
+  /** Hash returned by the server preview; binds confirmation to the exact quote. */
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/u)
+  quoteFingerprint?: string;
 }
