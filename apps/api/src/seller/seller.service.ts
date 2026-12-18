@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { normalizePhone } from '../common/phone.js';
 import { makeSlug } from '../common/slug.js';
 import { RegisterBusinessDto } from './dto/register-business.dto.js';
+import { UpdateBranchScheduleDto } from './dto/update-branch-schedule.dto.js';
 
 export const SELLER_AGREEMENT_VERSION = '1.0';
 
@@ -39,6 +40,9 @@ const businessSelect = {
           phone: true,
           isPrimary: true,
           status: true,
+          deliveryAvailable: true,
+          openingHours: { orderBy: { dayOfWeek: 'asc' } },
+          closures: { orderBy: { startsAt: 'asc' } },
         },
       },
     },
@@ -151,6 +155,75 @@ export class SellerService {
     }
 
     return this.getBusiness(userId);
+  }
+
+  /** FR-SEL-004: replace a seller-owned branch's weekly schedule and closure windows. */
+  async updateBranchSchedule(userId: string, branchId: string, dto: UpdateBranchScheduleDto) {
+    const days = new Set(dto.openingHours.map((hour) => hour.dayOfWeek));
+    if (days.size !== 7 || [0, 1, 2, 3, 4, 5, 6].some((day) => !days.has(day))) {
+      throw new BadRequestException('Provide exactly one opening-hours entry for each weekday (0-6).');
+    }
+    for (const hour of dto.openingHours) {
+      if (!hour.isClosed && (!hour.opensAt || !hour.closesAt)) {
+        throw new BadRequestException('Open days must include both opening and closing times.');
+      }
+      if (hour.isClosed && (hour.opensAt || hour.closesAt)) {
+        throw new BadRequestException('Closed days cannot include opening or closing times.');
+      }
+    }
+    for (const closure of dto.closures ?? []) {
+      if (new Date(closure.endsAt).getTime() <= new Date(closure.startsAt).getTime()) {
+        throw new BadRequestException('A temporary closure must end after it starts.');
+      }
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const branch = await tx.shopBranch.findFirst({
+        where: { id: branchId, shop: { sellerId: userId } },
+        select: { id: true },
+      });
+      if (!branch) throw new NotFoundException('Branch not found for this seller.');
+
+      await tx.branchOpeningHour.deleteMany({ where: { branchId } });
+      await tx.branchOpeningHour.createMany({
+        data: dto.openingHours.map((hour) => ({
+          branchId,
+          dayOfWeek: hour.dayOfWeek,
+          isClosed: hour.isClosed,
+          opensAt: hour.isClosed ? null : hour.opensAt!,
+          closesAt: hour.isClosed ? null : hour.closesAt!,
+        })),
+      });
+
+      if (dto.closures !== undefined) {
+        await tx.branchClosure.deleteMany({ where: { branchId } });
+        if (dto.closures.length) {
+          await tx.branchClosure.createMany({
+            data: dto.closures.map((closure) => ({
+              branchId,
+              startsAt: new Date(closure.startsAt),
+              endsAt: new Date(closure.endsAt),
+              reason: closure.reason,
+            })),
+          });
+        }
+      }
+
+      if (dto.deliveryAvailable !== undefined) {
+        await tx.shopBranch.update({
+          where: { id: branchId },
+          data: { deliveryAvailable: dto.deliveryAvailable },
+        });
+      }
+
+      return tx.shopBranch.findUnique({
+        where: { id: branchId },
+        include: {
+          openingHours: { orderBy: { dayOfWeek: 'asc' } },
+          closures: { orderBy: { startsAt: 'asc' } },
+        },
+      });
+    });
   }
 
   /** Always scoped to the signed-in seller. */

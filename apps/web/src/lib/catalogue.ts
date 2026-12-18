@@ -57,6 +57,7 @@ export interface Offer {
   returnDays: number | null;
   total: number | null;
   labels: OfferLabel[];
+  rankingScore?: number | null;
 }
 
 export interface ProductDetail {
@@ -111,8 +112,15 @@ export const searchProducts = (params: SearchParams) =>
 
 export const getProduct = (id: string) => apiRequest<ProductDetail>(`/products/${id}`);
 
-export const getOffers = (id: string, loc?: { lat: number; lng: number }, sort: 'price' | 'distance' = 'price') =>
-  apiRequest<{ items: Offer[] }>(`/products/${id}/offers${toQuery({ ...loc, sort })}`);
+export const getOffers = (
+  id: string,
+  loc?: { lat: number; lng: number },
+  sort: 'price' | 'distance' | 'balanced' = 'price',
+  distanceWeightTakaPerKm = 10,
+  limits: { maxPrice?: number; maxDistanceKm?: number } = {},
+) => apiRequest<{ items: Offer[]; availability?: 'IN_STOCK' | 'NO_NEARBY_STOCK'; preorderAvailable?: boolean; message?: string }>(
+  `/products/${id}/offers${toQuery({ ...loc, sort, distanceWeightTakaPerKm, ...limits })}`,
+);
 
 export const compareListings = (listingIds: string[], loc?: { lat: number; lng: number }) =>
   apiRequest<{ items: Offer[]; differentProducts: boolean }>('/compare', {
@@ -165,7 +173,15 @@ export interface MyBranch {
   id: string;
   name: string;
   area: string;
+  deliveryAvailable?: boolean;
+  openingHours?: BranchOpeningHourInput[];
+  closures?: { startsAt: string; endsAt: string; reason: string | null }[];
 }
+
+export interface BranchOpeningHourInput { dayOfWeek: number; isClosed: boolean; opensAt?: string; closesAt?: string }
+export interface BranchClosureInput { startsAt: string; endsAt: string; reason?: string }
+export const updateBranchSchedule = (branchId: string, payload: { openingHours: BranchOpeningHourInput[]; closures?: BranchClosureInput[]; deliveryAvailable?: boolean }) =>
+  apiRequest(`/seller/business/branches/${branchId}/schedule`, { method: 'PATCH', body: payload });
 
 export const listMyListings = (status?: string, page = 1) =>
   apiRequest<{ items: MyListing[]; page: number; pageSize: number; total: number }>(

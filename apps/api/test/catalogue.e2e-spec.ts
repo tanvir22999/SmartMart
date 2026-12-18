@@ -598,4 +598,61 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     expect(results.filter((r) => r.status === 409)).toHaveLength(3);
     expect(await prisma.auditLog.count({ where: { entityId: id, action: { in: ['PRODUCT_ACTIVE', 'PRODUCT_REJECTED'] } } })).toBe(1);
   });
+  it('publishes nearby active shops and their public profile with Dhaka opening status', async () => {
+    const s = await seller(true, 23.87, 90.4);
+    const openingHours = Array.from({ length: 7 }, (_, dayOfWeek) => ({
+      dayOfWeek, isClosed: false, opensAt: '00:00', closesAt: '23:59',
+    }));
+    await http().patch(`/api/v1/seller/business/branches/${s.branchId}/schedule`)
+      .set('Authorization', s.auth)
+      .send({ openingHours, deliveryAvailable: true })
+      .expect(200);
+
+    const nearby = await http().get('/api/v1/shops/nearby?lat=23.87&lng=90.4&radiusKm=5').expect(200);
+    expect(nearby.body.items.some((item: any) => item.shopId === s.shopId)).toBe(true);
+    const shop = await prisma.shop.findUnique({ where: { id: s.shopId }, select: { slug: true } });
+    const profile = await http().get(`/api/v1/shops/${shop.slug}`).expect(200);
+    expect(profile.body.id).toBe(s.shopId);
+    expect(profile.body.branches[0].deliveryAvailable).toBe(true);
+    expect(profile.body.branches[0].openingHours).toHaveLength(7);
+  });
+
+  it('does not return shops outside the requested nearby radius', async () => {
+    const s = await seller(true, 23.87, 90.4);
+    const nearby = await http().get('/api/v1/shops/nearby?lat=23.80&lng=90.4&radiusKm=1').expect(200);
+    expect(nearby.body.items.some((item: any) => item.shopId === s.shopId)).toBe(false);
+  });
+
+  it('ranks in-stock offers by price plus ৳10/km and enforces price and distance limits', async () => {
+    const near = await seller(true, 23.87, 90.4);
+    const far = await seller(true, 23.90, 90.4);
+    const { variantId, productId } = await catalogProduct(`${tag} Weighted Ranking Item`);
+    const nearListing = (await list(near, variantId, { regularPrice: 920 }).expect(201)).body.listing.id;
+    const farListing = (await list(far, variantId, { regularPrice: 900 }).expect(201)).body.listing.id;
+
+    const balanced = await http().get(`/api/v1/products/${productId}/offers`)
+      .query({ lat: 23.87, lng: 90.4, sort: 'balanced' }).expect(200);
+    expect(balanced.body.items[0].listingId).toBe(nearListing);
+    expect(balanced.body.items[0].rankingScore).toBe(920);
+
+    const priceLimited = await http().get(`/api/v1/products/${productId}/offers`)
+      .query({ lat: 23.87, lng: 90.4, maxPrice: 910 }).expect(200);
+    expect(priceLimited.body.items.map((item: any) => item.listingId)).toEqual([farListing]);
+
+    const distanceLimited = await http().get(`/api/v1/products/${productId}/offers`)
+      .query({ lat: 23.87, lng: 90.4, maxDistanceKm: 1 }).expect(200);
+    expect(distanceLimited.body.items.map((item: any) => item.listingId)).toEqual([nearListing]);
+  });
+
+  it('returns preorder options when no matching in-stock offer exists nearby', async () => {
+    const s = await seller(true, 23.87, 90.4);
+    const { variantId, productId } = await catalogProduct(`${tag} Preorder Fallback Item`);
+    await list(s, variantId, { stock: [{ branchId: s.branchId, quantity: 0 }], isPreorder: true }).expect(201);
+    const response = await http().get(`/api/v1/products/${productId}/offers`)
+      .query({ lat: 23.87, lng: 90.4 }).expect(200);
+    expect(response.body.availability).toBe('NO_NEARBY_STOCK');
+    expect(response.body.preorderAvailable).toBe(true);
+    expect(response.body.items).toHaveLength(1);
+  });
+
 });

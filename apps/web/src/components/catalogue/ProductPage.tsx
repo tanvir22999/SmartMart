@@ -32,25 +32,30 @@ function ProductContent({ id }: { id: string }) {
   const lat = params.get('lat') ? Number(params.get('lat')) : undefined;
   const lng = params.get('lng') ? Number(params.get('lng')) : undefined;
   const loc = lat !== undefined && lng !== undefined ? { lat, lng } : undefined;
-  const [data, setData] = useState<{ key: string; product: ProductDetail | null; offers: Offer[] | null; error: string | null } | null>(null);
-  const key = `${id}|${lat}|${lng}`;
+  const [sort, setSort] = useState<'price' | 'distance' | 'balanced'>('price');
+  const [priceInput, setPriceInput] = useState('');
+  const [distanceInput, setDistanceInput] = useState('');
+  const [limits, setLimits] = useState<{ maxPrice?: number; maxDistanceKm?: number }>({});
+  const [data, setData] = useState<{ key: string; product: ProductDetail | null; offers: Offer[] | null; error: string | null; message: string | null } | null>(null);
+  const key = `${id}|${lat}|${lng}|${sort}|${limits.maxPrice ?? ''}|${limits.maxDistanceKm ?? ''}`;
   const current = data?.key === key ? data : null;
   const product = current?.product ?? null;
   const offers = current?.offers ?? null;
   const error = current?.error ?? null;
+  const availabilityMessage = current?.message ?? null;
   const [selected, setSelected] = useState<string[]>([]);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([getProduct(id), getOffers(id, loc)])
-      .then(([p, o]) => { if (!cancelled) setData({ key, product: p, offers: o.items, error: null }); })
+    Promise.all([getProduct(id), getOffers(id, loc, sort, 10, limits)])
+      .then(([p, o]) => { if (!cancelled) setData({ key, product: p, offers: o.items, error: null, message: o.message ?? null }); })
       .catch((e: unknown) => {
         if (cancelled) return;
-        setData({ key, product: null, offers: null, error: e instanceof ApiError && e.status === 404 ? tr('This product was not found.', 'পণ্যটি পাওয়া যায়নি।') : tr('Could not load the product.', 'পণ্য লোড করা যায়নি।') });
+        setData({ key, product: null, offers: null, message: null, error: e instanceof ApiError && e.status === 404 ? tr('This product was not found.', 'পণ্যটি পাওয়া যায়নি।') : tr('Could not load the product.', 'পণ্য লোড করা যায়নি।') });
       });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, lat, lng]);
+  }, [id, lat, lng, sort, limits.maxPrice, limits.maxDistanceKm]);
 
   if (error) return <StatePanel kind="error">{error}</StatePanel>;
   if (!product || !offers) return <StatePanel kind="loading">{tr('Loading…', 'লোড হচ্ছে…')}</StatePanel>;
@@ -65,8 +70,15 @@ function ProductContent({ id }: { id: string }) {
       <p className="text-sm text-slate-500">{[product.brand?.name, locale === 'bn' ? product.category.nameBn : product.category.nameEn, product.model].filter(Boolean).join(' · ')}</p>
       {product.description && <p className="mt-3 max-w-2xl text-sm text-slate-700">{product.description}</p>}
 
-      <div className="mt-6 flex items-center justify-between">
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-bold">{tr('Where to buy', 'কোথায় কিনবেন')}</h2>
+        <label className="text-sm text-slate-600">{tr('Sort offers', 'অফার সাজান')}
+          <select className="ml-2 rounded-lg border px-2 py-1.5" value={sort} onChange={(event) => setSort(event.target.value as 'price' | 'distance' | 'balanced')}>
+            <option value="price">{tr('Lowest price', 'কম দাম')}</option>
+            <option value="distance" disabled={!loc}>{tr('Nearest', 'কাছের')}</option>
+            <option value="balanced" disabled={!loc}>{tr('Price + distance (৳10/km)', 'দাম + দূরত্ব (৳১০/কিমি)')}</option>
+          </select>
+        </label>
         {selected.length >= 2 && (
           <Link href={`/compare${toQuery({ ids: selected.join(','), ...loc })}`} className="rounded-lg bg-[#102b52] px-4 py-2 text-sm font-semibold text-white">
             {tr(`Compare ${selected.length}`, `${selected.length}টি তুলনা করুন`)}
@@ -74,6 +86,13 @@ function ProductContent({ id }: { id: string }) {
         )}
       </div>
 
+      <form className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border bg-white p-3" onSubmit={(event) => { event.preventDefault(); setLimits({ maxPrice: priceInput ? Number(priceInput) : undefined, maxDistanceKm: distanceInput ? Number(distanceInput) : undefined }); }}>
+        <label className="text-xs text-slate-600">{tr('Maximum price (৳)', 'সর্বোচ্চ দাম (৳)')}<input className="mt-1 block w-32 rounded-lg border p-2 text-sm" type="number" min="0" value={priceInput} onChange={(event) => setPriceInput(event.target.value)} /></label>
+        <label className="text-xs text-slate-600">{tr('Maximum distance (km)', 'সর্বোচ্চ দূরত্ব (কিমি)')}<input className="mt-1 block w-32 rounded-lg border p-2 text-sm" type="number" min="0.1" max="500" step="0.1" disabled={!loc} value={distanceInput} onChange={(event) => setDistanceInput(event.target.value)} /></label>
+        <button className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white" type="submit">{tr('Apply limits', 'সীমা প্রয়োগ')}</button>
+        <button className="rounded-lg border px-3 py-2 text-sm" type="button" onClick={() => { setPriceInput(''); setDistanceInput(''); setLimits({}); }}>{tr('Clear', 'মুছুন')}</button>
+      </form>
+      {availabilityMessage && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{availabilityMessage}</p>}
       {offers.length === 0 ? (
         <div className="mt-3"><StatePanel kind="empty">{tr('No shop is selling this right now.', 'এখন কোনো দোকান এটি বিক্রি করছে না।')}</StatePanel></div>
       ) : (

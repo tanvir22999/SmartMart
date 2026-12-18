@@ -153,6 +153,7 @@ export class ListingsService {
             returnDays: dto.returnDays,
             returnPolicy: dto.returnPolicy,
             isNegotiable: dto.isNegotiable ?? false,
+            isPreorder: dto.isPreorder ?? false,
             status: wantsPublish && !reason ? 'ACTIVE' : 'DRAFT',
           },
           select: { id: true, status: true, regularPrice: true, salePrice: true, saleStarts: true, saleEnds: true },

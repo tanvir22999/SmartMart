@@ -186,4 +186,50 @@ describe.skipIf(!testDatabase)('Seller business registration (e2e)', () => {
     });
     expect(flags.map((f: any) => f.nameFlagged).sort()).toEqual([false, true]);
   });
+  it('lets a seller manage seven-day opening hours, closures and delivery only for their own branch', async () => {
+    const user = await signedInUser();
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/seller/business')
+      .set('Authorization', user.auth)
+      .send(business())
+      .expect(201);
+    const branchId = created.body.shops[0].branches[0].id;
+    const openingHours = Array.from({ length: 7 }, (_, dayOfWeek) => ({
+      dayOfWeek, isClosed: dayOfWeek === 5,
+      ...(dayOfWeek === 5 ? {} : { opensAt: '09:00', closesAt: '18:00' }),
+    }));
+    const startsAt = new Date(Date.now() + 60_000).toISOString();
+    const endsAt = new Date(Date.now() + 3_600_000).toISOString();
+
+    const saved = await request(app.getHttpServer())
+      .patch(`/api/v1/seller/business/branches/${branchId}/schedule`)
+      .set('Authorization', user.auth)
+      .send({ openingHours, closures: [{ startsAt, endsAt, reason: 'Holiday' }], deliveryAvailable: true })
+      .expect(200);
+    expect(saved.body.openingHours).toHaveLength(7);
+    expect(saved.body.closures).toHaveLength(1);
+    expect(saved.body.deliveryAvailable).toBe(true);
+
+    await request(app.getHttpServer())
+      .patch('/api/v1/seller/business/branches/00000000-0000-4000-8000-000000000000/schedule')
+      .set('Authorization', user.auth)
+      .send({ openingHours })
+      .expect(404);
+  });
+
+  it('rejects an incomplete weekly schedule', async () => {
+    const user = await signedInUser();
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/seller/business')
+      .set('Authorization', user.auth)
+      .send(business())
+      .expect(201);
+    const branchId = created.body.shops[0].branches[0].id;
+    await request(app.getHttpServer())
+      .patch(`/api/v1/seller/business/branches/${branchId}/schedule`)
+      .set('Authorization', user.auth)
+      .send({ openingHours: [{ dayOfWeek: 0, isClosed: true }] })
+      .expect(400);
+  });
+
 });
