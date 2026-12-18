@@ -146,7 +146,6 @@ model User {
   avatarFile        StoredFile?  @relation("UserAvatar", fields: [avatarFileId], references: [id], onDelete: SetNull)
   reservations      InventoryReservation[]
   offlineSales      OfflineSale[]
-  addresses         CustomerAddress[]
 
   @@index([status])
   @@index([createdAt])
@@ -169,27 +168,6 @@ model CustomerProfile {
   updatedAt DateTime @updatedAt @db.Timestamptz(6)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-}
-
-// PostGIS geography is queried with parameterized SQL by CustomerService.
-model CustomerAddress {
-  id        String   @id @default(uuid()) @db.Uuid
-  userId    String   @db.Uuid
-  label     String?  @db.VarChar(30)
-  recipient String   @db.VarChar(120)
-  phone     String   @db.VarChar(14)
-  district  String   @db.VarChar(60)
-  area      String   @db.VarChar(80)
-  line      String   @db.VarChar(250)
-  location  Unsupported("geography(Point,4326)")?
-  isDefault Boolean  @default(false)
-  deletedAt DateTime? @db.Timestamptz(6)
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @db.Timestamptz(6)
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, deletedAt, createdAt])
 }
 
 model SellerProfile {

@@ -16,6 +16,21 @@ import { UpdateCustomerProfileDto } from './dto/update-customer-profile.dto.js';
 import { RequestContactChangeDto } from './dto/request-contact-change.dto.js';
 import { CreateCustomerAddressDto, UpdateCustomerAddressDto } from './dto/customer-address.dto.js';
 
+type CustomerAddressView = {
+  id: string;
+  label: string | null;
+  recipient: string;
+  phone: string;
+  district: string;
+  area: string;
+  line: string;
+  lat: number | null;
+  lng: number | null;
+  isDefault: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
 const AVATAR_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 
@@ -264,4 +279,270 @@ export class CustomerService {
       retryAfterSeconds: 60,
     };
   }
+
+  async listAddresses(userId: string): Promise<CustomerAddressView[]> {
+    return this.prisma.$queryRaw<CustomerAddressView[]> `
+      SELECT
+        "id", "label", "recipient", "phone", "district", "area", "line",
+        ST_Y("location"::geometry) AS "lat",
+        ST_X("location"::geometry) AS "lng",
+        "isDefault", "createdAt", "updatedAt"
+      FROM "CustomerAddress"
+      WHERE "userId" = ${userId}::uuid AND "deletedAt" IS NULL
+      ORDER BY "isDefault" DESC, "createdAt" ASC, "id" ASC
+    `;
+  }
+
+  private assertAddressCoordinates(lat: number | null | undefined, lng: number | null | undefined) {
+    if ((lat === undefined) !== (lng === undefined)) {
+      throw new BadRequestException('Provide both latitude and longitude for a map pin.');
+    }
+    if ((lat === null) !== (lng === null)) {
+      throw new BadRequestException('Latitude and longitude must both be set or both be cleared.');
+    }
+  }
+
+  private async loadAddressView(userId: string, addressId: string) {
+    const addresses = await this.listAddresses(userId);
+    const address = addresses.find((item) => item.id === addressId);
+    if (!address) throw new NotFoundException('Delivery address not found.');
+    return address;
+  }
+
+  async createAddress(userId: string, dto: CreateCustomerAddressDto, ipAddress?: string) {
+    this.assertAddressCoordinates(dto.lat, dto.lng);
+    const addressId = await this.prisma.$transaction(async (tx) => {
+      // Serialize writes for this customer to protect the 10-address cap and
+      // the exactly-one-default invariant from concurrent requests.
+      await tx.$queryRaw `SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+      const activeCount = await tx.customerAddress.count({
+        where: { userId, deletedAt: null },
+      });
+      if (activeCount >= 10) {
+        throw new ConflictException('You can save up to 10 delivery addresses. Remove one before adding another.');
+      }
+
+      const isDefault = activeCount === 0 || dto.isDefault === true;
+      if (isDefault) {
+        await tx.customerAddress.updateMany({
+          where: { userId, deletedAt: null, isDefault: true },
+          data: { isDefault: false },
+        });
+      }
+
+      const address = await tx.customerAddress.create({
+        data: {
+          userId,
+          label: dto.label?.trim() || null,
+          recipient: dto.recipient.trim(),
+          phone: normalizePhone(dto.phone),
+          district: dto.district.trim(),
+          area: dto.area.trim(),
+          line: dto.line.trim(),
+          isDefault,
+        },
+      });
+
+      if (typeof dto.lat === 'number' && typeof dto.lng === 'number') {
+        await tx.$executeRaw `
+          UPDATE "CustomerAddress"
+          SET "location" = ST_SetSRID(ST_MakePoint(${dto.lng}, ${dto.lat}), 4326)::geography
+          WHERE "id" = ${address.id}::uuid AND "userId" = ${userId}::uuid
+        `;
+      }
+
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'CUSTOMER_ADDRESS_CREATE',
+          entityType: 'CustomerAddress',
+          entityId: address.id,
+          after: {
+            label: address.label,
+            recipient: address.recipient,
+            phone: address.phone,
+            district: address.district,
+            area: address.area,
+            line: address.line,
+            lat: dto.lat ?? null,
+            lng: dto.lng ?? null,
+            isDefault: address.isDefault,
+          },
+          ipAddress,
+        },
+      });
+      return address.id;
+    });
+
+    return this.loadAddressView(userId, addressId);
+  }
+
+  async updateAddress(
+    userId: string,
+    addressId: string,
+    dto: UpdateCustomerAddressDto,
+    ipAddress?: string,
+  ) {
+    this.assertAddressCoordinates(dto.lat, dto.lng);
+    if (Object.values(dto).every((value) => value === undefined)) {
+      throw new BadRequestException('Provide at least one delivery address field to update.');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw `SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+      const before = await tx.customerAddress.findFirst({
+        where: { id: addressId, userId, deletedAt: null },
+      });
+      if (!before) throw new NotFoundException('Delivery address not found.');
+
+      const data: {
+        label?: string | null;
+        recipient?: string;
+        phone?: string;
+        district?: string;
+        area?: string;
+        line?: string;
+        isDefault?: boolean;
+      } = {};
+      if (dto.label !== undefined) data.label = dto.label?.trim() || null;
+      if (dto.recipient !== undefined) data.recipient = dto.recipient.trim();
+      if (dto.phone !== undefined) data.phone = normalizePhone(dto.phone);
+      if (dto.district !== undefined) data.district = dto.district.trim();
+      if (dto.area !== undefined) data.area = dto.area.trim();
+      if (dto.line !== undefined) data.line = dto.line.trim();
+
+      let promoteAddressId: string | null = null;
+      if (dto.isDefault === true) {
+        await tx.customerAddress.updateMany({
+          where: { userId, deletedAt: null, isDefault: true },
+          data: { isDefault: false },
+        });
+        data.isDefault = true;
+      } else if (dto.isDefault === false) {
+        if (before.isDefault) {
+          const fallback = await tx.customerAddress.findFirst({
+            where: { userId, deletedAt: null, id: { not: addressId } },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            select: { id: true },
+          });
+          if (fallback) {
+            data.isDefault = false;
+            promoteAddressId = fallback.id;
+          } else {
+            // A customer's only active address must remain the default.
+            data.isDefault = true;
+          }
+        } else {
+          data.isDefault = false;
+        }
+      }
+
+      const updated = await tx.customerAddress.update({
+        where: { id: addressId },
+        data,
+      });
+      if (promoteAddressId) {
+        await tx.customerAddress.update({
+          where: { id: promoteAddressId },
+          data: { isDefault: true },
+        });
+      }
+
+      if (dto.lat !== undefined && dto.lng !== undefined) {
+        if (dto.lat === null && dto.lng === null) {
+          await tx.$executeRaw `
+            UPDATE "CustomerAddress" SET "location" = NULL
+            WHERE "id" = ${addressId}::uuid AND "userId" = ${userId}::uuid
+          `;
+        } else if (typeof dto.lat === 'number' && typeof dto.lng === 'number') {
+          await tx.$executeRaw `
+            UPDATE "CustomerAddress"
+            SET "location" = ST_SetSRID(ST_MakePoint(${dto.lng}, ${dto.lat}), 4326)::geography
+            WHERE "id" = ${addressId}::uuid AND "userId" = ${userId}::uuid
+          `;
+        }
+      }
+
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'CUSTOMER_ADDRESS_UPDATE',
+          entityType: 'CustomerAddress',
+          entityId: addressId,
+          before: {
+            label: before.label,
+            recipient: before.recipient,
+            phone: before.phone,
+            district: before.district,
+            area: before.area,
+            line: before.line,
+            isDefault: before.isDefault,
+          },
+          after: {
+            label: updated.label,
+            recipient: updated.recipient,
+            phone: updated.phone,
+            district: updated.district,
+            area: updated.area,
+            line: updated.line,
+            lat: dto.lat === undefined ? 'unchanged' : dto.lat,
+            lng: dto.lng === undefined ? 'unchanged' : dto.lng,
+            isDefault: updated.isDefault,
+          },
+          ipAddress,
+        },
+      });
+    });
+
+    return this.loadAddressView(userId, addressId);
+  }
+
+  async deleteAddress(userId: string, addressId: string, ipAddress?: string) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw `SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+      const before = await tx.customerAddress.findFirst({
+        where: { id: addressId, userId, deletedAt: null },
+      });
+      if (!before) throw new NotFoundException('Delivery address not found.');
+
+      const fallback = before.isDefault
+        ? await tx.customerAddress.findFirst({
+            where: { userId, deletedAt: null, id: { not: addressId } },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            select: { id: true },
+          })
+        : null;
+      const deletedAt = new Date();
+
+      await tx.customerAddress.update({
+        where: { id: addressId },
+        data: { deletedAt, isDefault: false },
+      });
+      if (fallback) {
+        await tx.customerAddress.update({
+          where: { id: fallback.id },
+          data: { isDefault: true },
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'CUSTOMER_ADDRESS_DELETE',
+          entityType: 'CustomerAddress',
+          entityId: addressId,
+          before: {
+            recipient: before.recipient,
+            district: before.district,
+            area: before.area,
+            line: before.line,
+            isDefault: before.isDefault,
+          },
+          after: { deletedAt: deletedAt.toISOString() },
+          ipAddress,
+        },
+      });
+    });
+  }
+
 }
