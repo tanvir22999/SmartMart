@@ -122,7 +122,7 @@ export function AdminLoginPage() {
               </label>
               <label className="block space-y-1">
                 <span className="text-sm font-semibold">{t('Password', 'পাসওয়ার্ড')}</span>
-                <Input inputType="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
+                <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
               </label>
               <Button type="submit" disabled={busy} className="w-full">
                 {busy ? t('Signing in…', 'সাইন ইন হচ্ছে…') : t('Continue securely', 'নিরাপদে এগিয়ে যান')}
@@ -140,7 +140,7 @@ export function AdminLoginPage() {
               </div>
               <label className="block space-y-1">
                 <span className="text-sm font-semibold">{t('Six-digit authenticator code', 'ছয় সংখ্যার অথেনটিকেটর কোড')}</span>
-                <Input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/gu, '').slice(0, 6))} inputType="text" mask="numeric" placeholder="000000" required maxLength={6} />
+                <Input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/gu, '').slice(0, 6))} type="text" placeholder="000000" required maxLength={6} />
               </label>
               <Button type="submit" disabled={busy || code.length !== 6} className="w-full">
                 {busy ? t('Enabling…', 'চালু হচ্ছে…') : t('Enable MFA', 'MFA চালু করুন')}
