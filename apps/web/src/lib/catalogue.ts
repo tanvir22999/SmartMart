@@ -167,6 +167,11 @@ export interface MyBranch {
   area: string;
 }
 
+export interface BranchOpeningHourInput { dayOfWeek: number; isClosed: boolean; opensAt?: string; closesAt?: string }
+export interface BranchClosureInput { startsAt: string; endsAt: string; reason?: string }
+export const updateBranchSchedule = (branchId: string, payload: { openingHours: BranchOpeningHourInput[]; closures?: BranchClosureInput[]; deliveryAvailable?: boolean }) =>
+  apiRequest(`/seller/business/branches/${branchId}/schedule`, { method: 'PATCH', body: payload });
+
 export const listMyListings = (status?: string, page = 1) =>
   apiRequest<{ items: MyListing[]; page: number; pageSize: number; total: number }>(
     `/seller/listings${toQuery({ status, page })}`,
