@@ -161,7 +161,7 @@ function ProductContent({ id }: { id: string }) {
                     } catch (err) {
                       setCartFeedback((current) => ({
                         ...current,
-                        [o.listingId]: err instanceof ApiError ? err.message : tr('কার্টে যোগ করা যায়নি', 'Could not add to cart'),
+                        [o.listingId]: err instanceof ApiError ? err.message : tr('Could not add to cart', 'কার্টে যোগ করা যায়নি'),
                       }));
                     } finally {
                       setAddingListingId(null);
