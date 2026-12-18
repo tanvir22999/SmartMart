@@ -339,7 +339,7 @@ export class PublicCatalogueService {
   /** FR-CUS-012, 014: every shop selling the product, with highlights. */
   async offers(productId: string, query: OffersQueryDto) {
     const origin = this.origin(query.lat, query.lng);
-    if ((query.sort === 'distance' || query.sort === 'balanced') && !origin) {
+    if ((query.sort === 'distance' || query.sort === 'balanced' || query.maxDistanceKm !== undefined) && !origin) {
       throw new BadRequestException('Location is required to sort offers by distance.');
     }
     await this.product(productId);
@@ -347,7 +347,23 @@ export class PublicCatalogueService {
       where: { ...publicListing, variant: { productId, product: { status: 'ACTIVE' }, ...(query.variantId ? { id: query.variantId } : {}) } },
       include: offerInclude,
     });
-    return this.present(listings, origin, query.sort ?? 'price', query.distanceWeightTakaPerKm ?? 10);
+    const presented = this.present(listings, origin, query.sort ?? 'price', query.distanceWeightTakaPerKm ?? 10).items;
+    const inStock = presented.filter((offer) =>
+      offer.inStock &&
+      (query.maxPrice === undefined || offer.price <= query.maxPrice) &&
+      (query.maxDistanceKm === undefined || (offer.branch?.distanceKm !== null && offer.branch?.distanceKm !== undefined && offer.branch.distanceKm <= query.maxDistanceKm)),
+    );
+    if (inStock.length > 0) return { items: inStock, availability: 'IN_STOCK' as const, preorderAvailable: false };
+
+    const preorder = presented.filter((offer) =>
+      offer.isPreorder && (query.maxPrice === undefined || offer.price <= query.maxPrice),
+    );
+    return {
+      items: preorder,
+      availability: 'NO_NEARBY_STOCK' as const,
+      preorderAvailable: preorder.length > 0,
+      message: preorder.length ? 'No matching in-stock offer is available nearby; preorder options are shown.' : 'No matching in-stock offer is available nearby.',
+    };
   }
 
   /** FR-CUS-013. Different products are allowed but flagged. */
