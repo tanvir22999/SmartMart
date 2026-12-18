@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
-import { DeliveryMethod } from '../generated/prisma/enums.js';
+import type { DeliveryMethod } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateOrderDto } from './dto/create-order.dto.js';
 
@@ -9,22 +9,33 @@ type AddressSnapshot = {
   lat: number | null; lng: number | null;
 };
 type LockedInventory = { id: string; onHand: Prisma.Decimal; reserved: Prisma.Decimal };
-type CartRow = {
-  id: string; quantity: Prisma.Decimal; acceptedUnitPrice: Prisma.Decimal;
-  acceptedAvailable: Prisma.Decimal;
-  inventory: any;
-};
+const checkoutCartInclude = {
+  items: { include: { inventory: {
+    include: {
+      branch: { include: { deliverySettings: { include: { zones: true } } } },
+      deliveryException: true,
+      listing: { include: {
+        shop: { include: { seller: { select: { status: true } } } },
+        variant: { include: { product: { include: { category: true } } } },
+      } },
+    },
+  } } },
+} satisfies Prisma.CartInclude;
+
+type CartRow = Prisma.CartGetPayload<{ include: typeof checkoutCartInclude }>['items'][number];
+type CheckoutInventory = CartRow['inventory'];
+type DeliveryZoneSnapshot = NonNullable<NonNullable<CheckoutInventory['branch']['deliverySettings']>['zones']>[number];
 
 const money = (value: Prisma.Decimal) => value.toDecimalPlaces(2);
 const normalize = (value: string) => value.trim().normalize('NFKC').toLocaleLowerCase('en');
 
-function livePrice(listing: { regularPrice: Prisma.Decimal; salePrice: Prisma.Decimal | null; saleStarts: Date | null; saleEnds: Date | null }) {
+function livePrice(listing: Pick<CheckoutInventory['listing'], 'regularPrice' | 'salePrice' | 'saleStarts' | 'saleEnds'>) {
   const now = new Date();
   return listing.salePrice && (!listing.saleStarts || listing.saleStarts <= now) &&
     (!listing.saleEnds || listing.saleEnds > now) ? listing.salePrice : listing.regularPrice;
 }
 
-function publicInventory(row: any) {
+function publicInventory(row: CheckoutInventory) {
   const { listing, branch } = row;
   return listing.status === 'ACTIVE' && listing.deletedAt === null &&
     listing.shop.status === 'ACTIVE' && listing.shop.seller.status === 'APPROVED' &&
@@ -49,16 +60,7 @@ export class OrdersService {
 
       const cart = await tx.cart.findUnique({
         where: { customerId },
-        include: { items: { include: { inventory: {
-          include: {
-            branch: { include: { deliverySettings: { include: { zones: true } } } },
-            deliveryException: true,
-            listing: { include: {
-              shop: { include: { seller: { select: { status: true } } } },
-              variant: { include: { product: { include: { category: true } } } },
-            } },
-          },
-        } } } },
+        include: checkoutCartInclude,
       });
       if (!cart?.items.length) throw new BadRequestException('Your cart is empty.');
 
@@ -97,7 +99,7 @@ export class OrdersService {
         FOR UPDATE OF i, l
       `;
       const stockById = new Map(locked.map((row) => [row.id, row]));
-      const branchGroups = new Map<string, { items: CartRow[]; subtotal: Prisma.Decimal; fee: Prisma.Decimal; method: DeliveryMethod; zone: any; min: number | null; max: number | null }>();
+      const branchGroups = new Map<string, { items: CartRow[]; subtotal: Prisma.Decimal; fee: Prisma.Decimal; method: DeliveryMethod; zone: DeliveryZoneSnapshot | null; min: number | null; max: number | null }>();
       let orderSubtotal = new Prisma.Decimal(0);
       let deliveryTotal = new Prisma.Decimal(0);
 
