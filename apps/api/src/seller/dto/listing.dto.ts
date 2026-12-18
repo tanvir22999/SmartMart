@@ -109,6 +109,10 @@ export class CreateListingDto {
   @IsOptional() @IsBoolean()
   isNegotiable?: boolean;
 
+  /** Customers may preorder when available stock is insufficient. */
+  @IsOptional() @IsBoolean()
+  isPreorder?: boolean;
+
   @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => StockEntryDto)
   stock?: StockEntryDto[];
 
