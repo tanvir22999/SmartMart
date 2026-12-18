@@ -121,7 +121,7 @@ export function AdminDashboardPage() {
                 ))}
               </section>
               <p className="text-xs text-muted">
-                {t.unavailableMetrics}: {data.unavailableMetrics.join(', ')}
+                {t.unavailableMetrics}
               </p>
             </>
           )}
