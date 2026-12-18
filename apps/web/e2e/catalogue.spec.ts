@@ -58,7 +58,7 @@ test.describe('SmartMart catalogue routes', () => {
 
     await page.goto('/');
     await page.getByRole('button', { name: 'English' }).click();
-    await page.getByRole('button', { name: 'Use my location' }).click();
+    await page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('button', { name: 'Use my location' }).click();
     await expect(page.getByText('Your current location')).toBeVisible();
     await expect.poll(() => ({
       lat: searchParams?.get('lat'),
@@ -103,7 +103,7 @@ test.describe('SmartMart catalogue routes', () => {
 
     await page.goto('/');
     await page.getByRole('button', { name: 'English' }).click();
-    await page.getByRole('button', { name: 'Use my location' }).click();
+    await page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('button', { name: 'Use my location' }).click();
     await expect(page.getByRole('heading', { name: 'Verified Local Store' })).toBeVisible();
     await expect(page.getByText('Sample shops')).toHaveCount(0);
     await expect(page.getByText('Fresh Basket')).toHaveCount(0);
