@@ -173,7 +173,7 @@ export class OrdersService {
             create: [...branchGroups.entries()].map(([branchId, group]) => {
               const first = group.items[0].inventory;
               return {
-                sellerId: first.listing.shop.sellerId ?? first.listing.shop.seller?.userId ?? first.listing.shop.sellerId,
+                sellerId: first.listing.shop.sellerId,
                 shopId: first.listing.shopId,
                 branchId,
                 deliveryMethod: group.method,
