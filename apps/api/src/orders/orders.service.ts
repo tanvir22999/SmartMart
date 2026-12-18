@@ -441,6 +441,54 @@ export class OrdersService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 
+  async collectCod(sellerId: string, sellerOrderId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "SellerOrder" WHERE "id" = ${sellerOrderId}::uuid AND "sellerId" = ${sellerId}::uuid FOR UPDATE`;
+      const sellerOrder = await tx.sellerOrder.findFirst({
+        where: { id: sellerOrderId, sellerId },
+        include: { order: { select: { id: true, paymentMethod: true } } },
+      });
+      if (!sellerOrder) throw new NotFoundException('Seller order not found.');
+      if (sellerOrder.order.paymentMethod !== 'COD') {
+        throw new ConflictException('This order is not payable by cash on delivery.');
+      }
+      if (sellerOrder.paymentStatus === 'PAID') {
+        return { sellerOrderId, paymentStatus: 'PAID', replayed: true };
+      }
+      if (sellerOrder.status !== 'DELIVERED') {
+        throw new ConflictException('COD can be collected only after the order is delivered or picked up.');
+      }
+      await tx.sellerOrder.update({
+        where: { id: sellerOrderId },
+        data: { paymentStatus: 'PAID', codCollectedAt: new Date(), codCollectedById: sellerId },
+      });
+      const pending = await tx.sellerOrder.count({
+        where: { orderId: sellerOrder.order.id, paymentStatus: { not: 'PAID' } },
+      });
+      if (pending === 0) {
+        await tx.customerOrder.update({
+          where: { id: sellerOrder.order.id }, data: { paymentStatus: 'PAID' },
+        });
+      }
+      return { sellerOrderId, paymentStatus: 'PAID', replayed: false, parentPaid: pending === 0 };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+  }
+
+  async getCodSummary(sellerId: string) {
+    const groups = await this.prisma.sellerOrder.groupBy({
+      by: ['paymentStatus'],
+      where: { sellerId, order: { paymentMethod: 'COD' } },
+      _sum: { total: true },
+      _count: { _all: true },
+    });
+    const collected = groups.find((group) => group.paymentStatus === 'PAID');
+    const pending = groups.find((group) => group.paymentStatus === 'UNPAID');
+    return {
+      collected: { orderCount: collected?._count._all ?? 0, amount: (collected?._sum.total ?? new Prisma.Decimal(0)).toFixed(2) },
+      pending: { orderCount: pending?._count._all ?? 0, amount: (pending?._sum.total ?? new Prisma.Decimal(0)).toFixed(2) },
+    };
+  }
+
   async cancelSellerOrder(customerId: string, orderId: string, sellerOrderId: string, reason: string) {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "CustomerOrder" WHERE "id" = ${orderId}::uuid AND "customerId" = ${customerId}::uuid FOR UPDATE`;
