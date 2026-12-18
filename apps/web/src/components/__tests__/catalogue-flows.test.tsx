@@ -240,7 +240,7 @@ describe('catalogue screens', () => {
     fetchMock.mockImplementation(async (url, init) => {
       const u = String(url);
       if (u.includes('/seller/listings') && init?.method === 'POST') return json({ listing: {}, published: true, notPublishedReason: null }, 201);
-      if (u.includes('/seller/listings')) return json({ items: [{ id: 'x', sku: 'SM-1', title: 'My Rice', condition: 'NEW', regularPrice: '1000', salePrice: null, effectivePrice: 1000, status: 'ACTIVE', variant: { id: 'v', product: { id: 'p', nameEn: 'Rice', nameBn: null, status: 'ACTIVE' } }, stock: [{ branchId: 'b', onHand: 5, reserved: 1, available: 4 }] }], page: 1, pageSize: 20, total: 1 });
+      if (u.includes('/seller/listings')) return json({ items: [{ id: 'x', sku: 'SM-1', title: 'My Rice', condition: 'NEW', regularPrice: '1000', salePrice: null, effectivePrice: 1000, status: 'ACTIVE', variant: { id: 'v', product: { id: 'p', nameEn: 'Rice', nameBn: null, status: 'ACTIVE' } }, stock: [{ branchId: 'b', onHand: 5, reserved: 1, available: 4 }], media: [] }], page: 1, pageSize: 20, total: 1 });
       if (u.includes('/seller/business')) return json({ shops: [{ branches: [{ id: 'b', name: 'Main', area: 'Uttara' }] }] });
       if (u.includes('/seller/catalog/match')) return json({ exact: false, candidates: [{ id: 'p', nameEn: 'Rice', nameBn: null, variants: [{ id: 'v', variantKey: 'default' }] }] });
       return json([]);
