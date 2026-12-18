@@ -9,7 +9,7 @@ const cartInclude = {
     include: {
       inventory: {
         include: {
-          branch: true,
+          branch: { include: { deliverySettings: { select: { methods: true } } } },
           listing: {
             include: {
               shop: { include: { seller: { select: { status: true } } } },
@@ -145,6 +145,7 @@ export class CartService {
           area: branch.area,
           district: branch.district,
           deliveryAvailable: branch.deliveryAvailable,
+          deliveryMethods: branch.deliverySettings?.methods ?? [],
         },
         image: image ? { id: image.id, altText: image.altText, url: `/api/v1/files/listing-media/${image.id}` } : null,
       };
