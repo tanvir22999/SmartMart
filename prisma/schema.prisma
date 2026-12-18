@@ -103,6 +103,8 @@ enum ReservationStatus {
 enum VerificationPurpose {
   EMAIL
   PHONE
+  EMAIL_CHANGE
+  PHONE_CHANGE
   PASSWORD_RESET
 }
 
@@ -118,6 +120,8 @@ model User {
   name            String     @db.VarChar(120)
   email           String?    @unique @db.VarChar(254)
   phone           String?    @unique @db.VarChar(16)
+  pendingEmail    String?    @unique @db.VarChar(254)
+  pendingPhone    String?    @unique @db.VarChar(16)
   passwordHash    String     @db.VarChar(255)
   status          UserStatus @default(PENDING_VERIFICATION)
   language        String     @default("bn") @db.VarChar(5)
@@ -133,7 +137,8 @@ model User {
   sessions          UserSession[]
   verificationCodes VerificationCode[]
   consents          ConsentRecord[]
-  files             StoredFile[]
+  files             StoredFile[] @relation("StoredFileOwner")
+  avatarFile        StoredFile?  @relation("UserAvatar", fields: [avatarFileId], references: [id], onDelete: SetNull)
   reservations      InventoryReservation[]
   offlineSales      OfflineSale[]
 
@@ -346,7 +351,8 @@ model StoredFile {
   expiresAt   DateTime?  @db.Timestamptz(6)
   createdAt   DateTime   @default(now()) @db.Timestamptz(6)
 
-  owner    User                  @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  owner    User                  @relation("StoredFileOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  avatarFor User?                @relation("UserAvatar")
   document VerificationDocument?
 
   @@index([ownerUserId, status])
