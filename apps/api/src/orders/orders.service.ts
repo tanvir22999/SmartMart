@@ -495,30 +495,38 @@ export class OrdersService {
 
   async cancelSellerOrder(customerId: string, orderId: string, sellerOrderId: string, reason: string) {
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "CustomerOrder" WHERE "id" = ${orderId}::uuid AND "customerId" = ${customerId}::uuid FOR UPDATE`;
-      const sellerOrder = await tx.sellerOrder.findFirst({
+      const initial = await tx.sellerOrder.findFirst({
         where: { id: sellerOrderId, orderId, order: { customerId } },
         select: { id: true, orderId: true, status: true },
       });
-      if (!sellerOrder) throw new NotFoundException('Order not found.');
-      if (sellerOrder.status === 'CANCELLED') return { sellerOrderId, cancelled: true, replayed: true, releasedReservations: 0 };
-      if (!['PLACED', 'ACCEPTED', 'PROCESSING'].includes(sellerOrder.status)) {
-        throw new ConflictException('This seller order can no longer be cancelled by the customer.');
-      }
+      if (!initial) throw new NotFoundException('Order not found.');
 
+      // Keep the lock order consistent with reservation expiry: reservations -> seller order -> parent order -> inventory.
+      const reservationRefs = await tx.inventoryReservation.findMany({
+        where: { orderItem: { sellerOrderId }, status: 'RESERVED' },
+        select: { id: true }, orderBy: { id: 'asc' },
+      });
+      if (reservationRefs.length) {
+        await tx.$queryRaw`SELECT "id" FROM "InventoryReservation" WHERE "id" IN (${Prisma.join(reservationRefs.map((row) => Prisma.sql`${row.id}::uuid`))}) ORDER BY "id" FOR UPDATE`;
+      }
       await tx.$queryRaw`SELECT "id" FROM "SellerOrder" WHERE "id" = ${sellerOrderId}::uuid FOR UPDATE`;
-      const lockedOrder = await tx.sellerOrder.findUnique({
-        where: { id: sellerOrderId }, select: { status: true },
+      await tx.$queryRaw`SELECT "id" FROM "CustomerOrder" WHERE "id" = ${orderId}::uuid AND "customerId" = ${customerId}::uuid FOR UPDATE`;
+
+      const lockedOrder = await tx.sellerOrder.findFirst({
+        where: { id: sellerOrderId, orderId, order: { customerId } },
+        select: { id: true, orderId: true, status: true },
       });
       if (!lockedOrder) throw new NotFoundException('Order not found.');
-      if (lockedOrder.status === 'CANCELLED') return { sellerOrderId, cancelled: true, replayed: true, releasedReservations: 0 };
+      if (lockedOrder.status === 'CANCELLED') {
+        return { sellerOrderId, cancelled: true, replayed: true, releasedReservations: 0 };
+      }
       if (!['PLACED', 'ACCEPTED', 'PROCESSING'].includes(lockedOrder.status)) {
         throw new ConflictException('This seller order can no longer be cancelled by the customer.');
       }
+
       const activeReservations = await tx.inventoryReservation.findMany({
         where: { orderItem: { sellerOrderId }, status: 'RESERVED' },
-        select: { id: true },
-        orderBy: { id: 'asc' },
+        select: { id: true }, orderBy: { id: 'asc' },
       });
       for (const reservation of activeReservations) {
         await this.reservations.releaseInTransaction(tx, customerId, reservation.id);
