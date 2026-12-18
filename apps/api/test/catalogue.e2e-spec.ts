@@ -64,6 +64,15 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
       },
     });
     const login = await http().post('/api/v1/auth/login').send({ identifier: email, password }).expect(200);
+    if (role === 'ADMIN') {
+      await prisma.adminMfa.create({
+        data: { userId: created.id, secretCiphertext: 'test-only-encrypted-secret', enabledAt: new Date() },
+      });
+      await prisma.userSession.updateMany({
+        where: { userId: created.id, revokedAt: null },
+        data: { adminMfaVerifiedAt: new Date() },
+      });
+    }
     return { id: created.id, auth: `Bearer ${login.body.accessToken}` };
   }
 
