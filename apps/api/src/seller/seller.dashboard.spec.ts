@@ -1,19 +1,20 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { SellerService } from './seller.service.js';
 
 describe('SellerService.getDashboard', () => {
   const prisma = {
-    sellerProfile: { findUnique: jest.fn() },
-    shop: { count: jest.fn() },
-    shopBranch: { count: jest.fn() },
-    listing: { groupBy: jest.fn() },
-    inventory: { aggregate: jest.fn() },
-    $queryRaw: jest.fn(),
-    offlineSale: { groupBy: jest.fn(), findMany: jest.fn() },
+    sellerProfile: { findUnique: vi.fn() },
+    shop: { count: vi.fn() },
+    shopBranch: { count: vi.fn() },
+    listing: { groupBy: vi.fn() },
+    inventory: { aggregate: vi.fn() },
+    $queryRaw: vi.fn(),
+    offlineSale: { groupBy: vi.fn(), findMany: vi.fn() },
   };
   const service = new SellerService(prisma as never);
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     prisma.sellerProfile.findUnique.mockResolvedValue({ businessName: 'Seller Shop', status: 'APPROVED', rejectionReason: null });
     prisma.shop.count.mockResolvedValue(2);
     prisma.shopBranch.count.mockResolvedValue(3);
