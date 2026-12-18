@@ -490,7 +490,6 @@ export class SellerService {
         draft: listingCount('DRAFT'),
         inactive: listingCount('INACTIVE'),
         archived: listingCount('ARCHIVED'),
-        pendingReview: listingCount('PENDING'),
       },
       inventory: {
         records: inventoryTotals._count._all,
