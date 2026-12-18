@@ -51,6 +51,7 @@ test.describe('Admin user management', () => {
       }),
     }));
     await page.goto(`/admin/users/${id}`);
+    await page.getByRole('button', { name: 'English' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Demo Customer' })).toBeVisible();
     await expect(page.getByText('d***@example.com')).toBeVisible();
     await expect(page.getByText('Verified')).toBeVisible();
