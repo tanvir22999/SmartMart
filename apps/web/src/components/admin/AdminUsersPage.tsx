@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { SiteHeader } from '../common/SiteHeader';
 import { useLocale } from '../i18n/LocaleProvider';
@@ -7,11 +7,11 @@ import { apiRequest } from '../../lib/api-client';
 type UserRow={id:string;name:string;email:string|null;phone:string|null;status:string;createdAt:string;roles:Array<{role:string}>;sellerProfile:{businessName:string;status:string}|null};
 type Result={items:UserRow[];total:number;page:number;pageSize:number;pageCount:number};
 export function AdminUsersPage({initialRole=''}:{initialRole?:string}){
- const {locale}=useLocale(),bn=locale==='bn',t=(e:string,b:string)=>bn?b:e;
+ const {locale}=useLocale(),bn=locale==='bn',t=useCallback((e:string,b:string)=>bn?b:e,[bn]);
  const [q,setQ]=useState(''),[role,setRole]=useState(initialRole),[status,setStatus]=useState(''),[page,setPage]=useState(1);
  const [data,setData]=useState<Result|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[refreshKey,setRefreshKey]=useState(0);
  const [target,setTarget]=useState<UserRow|null>(null),[nextStatus,setNextStatus]=useState<'ACTIVE'|'SUSPENDED'>('SUSPENDED'),[reason,setReason]=useState(''),[saving,setSaving]=useState(false);
- useEffect(()=>{let active=true;const run=async()=>{try{const p=new URLSearchParams({page:String(page),pageSize:'20'});if(q.trim())p.set('q',q.trim());if(role)p.set('role',role);if(status)p.set('status',status);const result=await apiRequest<Result>('/admin/users?'+p.toString());if(active)setData(result);}catch(e){if(active)setError(e instanceof Error?e.message:t('Could not load users.','ব্যবহারকারীদের তথ্য লোড করা যায়নি।'));}finally{if(active)setLoading(false);}};void run();return()=>{active=false;};},[q,role,status,page,bn,refreshKey]);
+ useEffect(()=>{let active=true;const run=async()=>{try{const p=new URLSearchParams({page:String(page),pageSize:'20'});if(q.trim())p.set('q',q.trim());if(role)p.set('role',role);if(status)p.set('status',status);const result=await apiRequest<Result>('/admin/users?'+p.toString());if(active)setData(result);}catch(e){if(active)setError(e instanceof Error?e.message:t('Could not load users.','ব্যবহারকারীদের তথ্য লোড করা যায়নি।'));}finally{if(active)setLoading(false);}};void run();return()=>{active=false;};},[q,role,status,page,bn,refreshKey,t]);
  const headerLabel=(key:string)=>{const labels:Record<string,string>={User:'ব্যবহারকারী',Roles:'ভূমিকা',Status:'অবস্থা',Joined:'যোগদান',Action:'কাজ'};return bn?(labels[key]??key):key;};
  const save=async()=>{if(!target||reason.trim().length<5)return;setSaving(true);try{await apiRequest('/admin/users/'+target.id+'/status',{method:'PATCH',body:{status:nextStatus,reason:reason.trim()}});setTarget(null);setReason('');setRefreshKey(k=>k+1);}catch(e){setError(e instanceof Error?e.message:'Update failed');}finally{setSaving(false);}};
  return <div className="min-h-screen bg-canvas"><SiteHeader variant="admin"/><main id="page-content" className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8"><p className="text-sm font-semibold uppercase tracking-wider text-brand-700">{t('Administrator console','অ্যাডমিন কনসোল')}</p><h1 className="mt-2 text-3xl font-bold">{t('User management','ব্যবহারকারী ব্যবস্থাপনা')}</h1><p className="mt-2 text-sm text-muted-foreground">{t('Search customers and sellers. Restrictions require a reason and are audited.','গ্রাহক ও বিক্রেতা খুঁজুন। সীমাবদ্ধতার জন্য কারণ আবশ্যক এবং অডিটে সংরক্ষিত হয়।')}</p>
