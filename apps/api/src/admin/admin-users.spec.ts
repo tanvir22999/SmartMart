@@ -39,7 +39,7 @@ describe('AdminService user management', () => {
     expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         actorId: 'admin-1', action: 'ADMIN_USER_SUSPEND', entityType: 'User',
-        entityId: 'customer-1', after: { status: 'SUSPENDED', reason: 'Fraud investigation' },
+        entityId: 'customer-1', after: expect.objectContaining({ status: 'SUSPENDED', reason: 'Fraud investigation', sellerStatus: null }), before: { status: 'ACTIVE', sellerStatus: null }, ipAddress: '127.0.0.1',
       }),
     }));
   });
