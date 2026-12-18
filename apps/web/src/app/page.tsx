@@ -3,17 +3,14 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { apiRequest } from '../lib/api-client';
 import { CategoryNode, ProductSummary, getCategories, searchProducts, toQuery } from '../lib/catalogue';
+import type { NearbyBranch } from '../components/catalogue/NearbyShopsMap';
+import { LocaleProvider, useLocale } from '../components/i18n/LocaleProvider';
 
-const shops = [
-  { name: 'Fresh Basket', bn: 'ফ্রেশ বাস্কেট', type: 'Fresh vegetables & fruits', area: 'Zindabazar, Sylhet', emoji: '🥬', color: 'bg-green-100' },
-  { name: 'Daily Needs', bn: 'ডেইলি নিডস', type: 'Daily grocery essentials', area: 'Ambarkhana, Sylhet', emoji: '🛒', color: 'bg-blue-100' },
-  { name: 'Dairy House', bn: 'ডেইরি হাউস', type: 'Milk, eggs & dairy', area: 'Subidbazar, Sylhet', emoji: '🥛', color: 'bg-sky-100' },
-];
-
-export default function Home() {
+function HomeContent() {
   const router = useRouter();
-  const [locale, setLocale] = useState<'bn' | 'en'>('bn');
+  const { locale, setLocale } = useLocale();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [coordinates, setCoordinates] = useState<{ lat: number; lng: number } | null>(null);
@@ -21,6 +18,8 @@ export default function Home() {
   const [locationError, setLocationError] = useState(false);
   const [categories, setCategories] = useState<CategoryNode[]>([]);
   const [loaded, setLoaded] = useState<{ key: string; items: ProductSummary[]; failed: boolean } | null>(null);
+  const [nearby, setNearby] = useState<NearbyBranch[] | null>(null);
+  const [nearbyFailed, setNearbyFailed] = useState(false);
 
   const useMyLocation = () => {
     setLocationError(false);
@@ -45,15 +44,25 @@ export default function Home() {
   const bn = locale === 'bn';
   const key = `${search.trim()}|${category}|${coordinates?.lat ?? ''}|${coordinates?.lng ?? ''}`;
 
-  useEffect(() => {
-    document.documentElement.lang = locale;
-  }, [locale]);
   const products = loaded?.key === key ? loaded.items : null;
   const loadError = loaded?.key === key && loaded.failed;
 
   useEffect(() => {
     getCategories(locale).then(setCategories).catch(() => setCategories([]));
   }, [locale]);
+
+  useEffect(() => {
+    if (!coordinates) { setNearby(null); setNearbyFailed(false); return; }
+    let cancelled = false;
+    apiRequest<{ items: NearbyBranch[]; suggestedRadiusKm: number | null }>(
+      `/shops/nearby?lat=${encodeURIComponent(coordinates.lat)}&lng=${encodeURIComponent(coordinates.lng)}&radiusKm=5`,
+    ).then((result) => {
+      if (!cancelled) { setNearby(Array.isArray(result.items) ? result.items.slice(0, 3) : []); setNearbyFailed(false); }
+    }).catch(() => {
+      if (!cancelled) { setNearby([]); setNearbyFailed(true); }
+    });
+    return () => { cancelled = true; };
+  }, [coordinates]);
 
   useEffect(() => {
     let cancelled = false;
@@ -93,7 +102,7 @@ export default function Home() {
           <div className="hidden flex-1 items-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 focus-within:border-blue-500 md:flex md:max-w-xl">
             <span className="mr-2 text-lg">⌕</span>
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={bn ? 'পণ্য বা দোকান খুঁজুন...' : 'Search products or shops...'} className="w-full bg-transparent text-sm outline-none" />
-            <button onClick={() => document.getElementById('products')?.scrollIntoView({ behavior: 'smooth' })} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">
+            <button onClick={() => router.push(`/search${toQuery({ q: search.trim() })}`)} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">
               {bn ? 'খুঁজুন' : 'Search'}
             </button>
           </div>
@@ -227,23 +236,54 @@ export default function Home() {
 
       <section id="shops" className="bg-white py-12">
         <div className="mx-auto max-w-7xl px-4 lg:px-8">
-          <div className="mb-6">
-            <p className="text-xs font-bold uppercase tracking-widest text-blue-600">{bn ? 'আপনার আশেপাশে' : 'AROUND YOU'}</p>
-            <h2 className="mt-1 text-2xl font-extrabold text-[#102b52]">{bn ? 'কাছের দোকানগুলো' : 'Nearby shops'}</h2>
-            <p className="mt-1 text-sm text-slate-500">{bn ? 'নমুনা দোকান — বাস্তব দোকানের তালিকা পরে যুক্ত হবে' : 'Sample shops — live shop listings will be connected later'}</p>
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-widest text-blue-600">{bn ? 'আপনার আশেপাশে' : 'AROUND YOU'}</p>
+              <h2 className="mt-1 text-2xl font-extrabold text-[#102b52]">{bn ? 'কাছের দোকানগুলো' : 'Nearby shops'}</h2>
+              <p className="mt-1 text-sm text-slate-500">{bn ? 'আপনার অবস্থানের ৫ কিমির মধ্যে বাস্তব দোকান' : 'Real shops within 5 km of your location'}</p>
+            </div>
+            <Link href="/shops/nearby" className="text-sm font-semibold text-blue-700">{bn ? 'সব কাছের দোকান দেখুন →' : 'Explore nearby shops →'}</Link>
           </div>
-          <div className="grid gap-4 md:grid-cols-3">
-            {shops.map((shop) => (
-              <article key={shop.name} className="flex items-center gap-4 rounded-2xl border border-slate-100 p-5 transition hover:border-blue-200 hover:shadow-md">
-                <div className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl text-3xl ${shop.color}`}>{shop.emoji}</div>
-                <div className="min-w-0">
-                  <h3 className="font-extrabold text-[#102b52]">{bn ? shop.bn : shop.name}</h3>
-                  <p className="mt-1 text-xs text-slate-500">{shop.type}</p>
-                  <p className="mt-2 text-xs font-semibold text-blue-700">📍 {shop.area}</p>
-                </div>
-              </article>
-            ))}
-          </div>
+          {!coordinates ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center">
+              <p className="font-semibold text-slate-800">{bn ? 'কাছের দোকান দেখতে আপনার অবস্থান নির্বাচন করুন।' : 'Choose your location to discover nearby shops.'}</p>
+              <button type="button" onClick={useMyLocation} disabled={locationLoading} className="mt-3 min-h-11 rounded-xl bg-blue-700 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                {locationLoading ? (bn ? 'অবস্থান নেওয়া হচ্ছে…' : 'Getting location…') : (bn ? 'আমার অবস্থান ব্যবহার করুন' : 'Use my location')}
+              </button>
+            </div>
+          ) : nearby === null ? (
+            <p role="status" className="rounded-2xl border border-dashed p-8 text-center text-sm text-slate-500">{bn ? 'কাছের দোকান লোড হচ্ছে…' : 'Loading nearby shops…'}</p>
+          ) : nearbyFailed ? (
+            <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
+              {bn ? 'কাছের দোকান লোড করা যায়নি। আবার চেষ্টা করুন অথবা কাছের দোকান পেজ খুলুন।' : 'Nearby shops could not be loaded. Try again or open nearby shops.'}
+              <button type="button" onClick={() => setCoordinates({ ...coordinates })} className="ml-2 font-bold underline">{bn ? 'আবার চেষ্টা করুন' : 'Retry'}</button>
+            </div>
+          ) : nearby.length === 0 ? (
+            <div className="rounded-2xl border border-dashed p-8 text-center">
+              <p className="font-semibold">{bn ? '৫ কিমির মধ্যে কোনো দোকান পাওয়া যায়নি।' : 'No shops found within 5 km.'}</p>
+              <Link href="/shops/nearby" className="mt-3 inline-block text-sm font-semibold text-blue-700 underline">{bn ? 'ব্যাসার্ধ বাড়িয়ে খুঁজুন' : 'Search with a larger radius'}</Link>
+            </div>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-3">
+              {nearby.map((shop) => (
+                <article key={shop.branchId} className="rounded-2xl border border-slate-100 p-5 transition hover:border-blue-200 hover:shadow-md">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="font-extrabold text-[#102b52]">{shop.shopName}</h3>
+                      <p className="mt-1 text-xs text-slate-500">{shop.businessName}</p>
+                    </div>
+                    <span className={`shrink-0 rounded-full px-2 py-1 text-xs font-semibold ${shop.isOpen ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{shop.isOpen ? (bn ? 'খোলা' : 'Open') : (bn ? 'বন্ধ' : 'Closed')}</span>
+                  </div>
+                  <p className="mt-3 text-sm text-slate-600">{shop.addressLine}, {shop.area}, {shop.district}</p>
+                  <p className="mt-2 text-xs font-semibold text-blue-700">{shop.distanceKm} km · {shop.deliveryAvailable ? (bn ? 'ডেলিভারি আছে' : 'Delivery available') : (bn ? 'পিকআপ / দোকান থেকে সংগ্রহ' : 'Pickup / in-store')}</p>
+                  <div className="mt-4 flex flex-wrap gap-3 text-sm font-semibold">
+                    <Link href={`/shops/${shop.slug}`} className="text-blue-700 underline">{bn ? 'দোকানের বিস্তারিত' : 'Shop details'}</Link>
+                    <a href={`https://www.google.com/maps/dir/?api=1&destination=${shop.latitude},${shop.longitude}`} target="_blank" rel="noreferrer" className="text-blue-700 underline">{bn ? 'দিকনির্দেশনা' : 'Directions'}</a>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
@@ -268,4 +308,9 @@ export default function Home() {
       </footer>
     </main>
   );
+}
+
+
+export default function Home() {
+  return <LocaleProvider><HomeContent /></LocaleProvider>;
 }
