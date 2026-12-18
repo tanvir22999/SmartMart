@@ -32,13 +32,23 @@ function formatCount(value: number, locale: 'bn' | 'en') {
 
 export function AdminDashboardPage() {
   const { locale, messages } = useLocale();
-  const [from, setFrom] = useState(() => new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10));
-  const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    // Defer clock reads until the browser so Next.js can safely prerender this page.
+    const today = new Date();
+    const todayValue = today.toISOString().slice(0, 10);
+    const start = new Date(today.getTime() - 30 * 86400000).toISOString().slice(0, 10);
+    setFrom(start);
+    setTo(todayValue);
+  }, []);
+
   const load = useCallback(async () => {
+    if (!from || !to) return;
     setLoading(true);
     setError('');
     try {
@@ -53,7 +63,7 @@ export function AdminDashboardPage() {
     }
   }, [from, to, messages.admin.signInRequired]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (from && to) void load(); }, [from, to, load]);
 
   const t = messages.admin;
   const cards: Array<{ key: string; value: number | null | undefined; description?: string }> = [
@@ -96,7 +106,7 @@ export function AdminDashboardPage() {
               <span>{t.to}</span>
               <Input type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} />
             </label>
-            <Button type="submit" disabled={loading}>{t.apply}</Button>
+            <Button type="submit" disabled={loading || !from || !to}>{t.apply}</Button>
           </form>
 
           {error && (
