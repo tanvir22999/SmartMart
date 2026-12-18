@@ -107,6 +107,37 @@ enum ReservationStatus {
   EXPIRED
 }
 
+enum CustomerOrderStatus {
+  PLACED
+  CONFIRMED
+  PROCESSING
+  READY_FOR_DELIVERY
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum SellerOrderStatus {
+  PLACED
+  ACCEPTED
+  REJECTED
+  PROCESSING
+  READY_FOR_DELIVERY
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum OrderPaymentMethod {
+  COD
+}
+
+enum OrderPaymentStatus {
+  UNPAID
+  PAID
+  REFUNDED
+}
+
 enum ListingMediaType {
   IMAGE
   VIDEO_LINK
@@ -155,6 +186,8 @@ model User {
   offlineSales      OfflineSale[]
   addresses         CustomerAddress[]
   cart              Cart?
+  customerOrders    CustomerOrder[] @relation("CustomerOrders")
+  sellerOrders      SellerOrder[]   @relation("SellerOrders")
 
   @@index([status])
   @@index([createdAt])
@@ -318,6 +351,7 @@ model Shop {
   seller   SellerProfile @relation(fields: [sellerId], references: [userId], onDelete: Cascade)
   branches ShopBranch[]
   listings Listing[]
+  sellerOrders SellerOrder[]
 
   @@index([sellerId])
 }
@@ -346,6 +380,7 @@ model ShopBranch {
   openingHours BranchOpeningHour[]
   closures     BranchClosure[]
   deliverySettings BranchDeliverySettings?
+  sellerOrders SellerOrder[]
 
   @@index([shopId])
 }
@@ -551,6 +586,7 @@ model Listing {
   inventories  Inventory[]
   priceHistory PriceHistory[]
   media        ListingMedia[]
+  orderItems   OrderItem[]
 
   @@unique([shopId, sku])
   @@index([variantId, status])
@@ -604,6 +640,7 @@ model Inventory {
   reservations InventoryReservation[]
   offlineSaleLines OfflineSaleLine[]
   cartItems CartItem[]
+  orderItems OrderItem[]
   deliveryException InventoryDeliveryException?
 
   @@unique([listingId, branchId])
@@ -655,6 +692,8 @@ model InventoryReservation {
 
   inventory Inventory @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
   customer  User      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  orderItem OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+  orderItemId String?  @unique @db.Uuid
 
   @@unique([customerId, reference])
   @@index([inventoryId, status, expiresAt])
@@ -727,6 +766,7 @@ model StockMovement {
 model BranchDeliverySettings {
   branchId                     String          @id @db.Uuid
   methods                      DeliveryMethod[] @default([])
+  cashOnDeliveryEnabled        Boolean         @default(false)
   defaultFreeDeliveryThreshold Decimal?        @db.Decimal(12, 2)
   estimatedMinMinutes          Int?
   estimatedMaxMinutes          Int?
@@ -763,4 +803,99 @@ model InventoryDeliveryException {
   updatedAt     DateTime        @updatedAt @db.Timestamptz(6)
 
   inventory Inventory @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+}
+
+
+/// Customer-facing parent order. One order can contain multiple branch-level seller orders.
+model CustomerOrder {
+  id             String                @id @default(uuid()) @db.Uuid
+  customerId     String                @db.Uuid
+  idempotencyKey String                @db.Uuid
+  status         CustomerOrderStatus   @default(PLACED)
+  paymentMethod  OrderPaymentMethod    @default(COD)
+  paymentStatus  OrderPaymentStatus    @default(UNPAID)
+  subtotal       Decimal               @db.Decimal(12, 2)
+  deliveryFee    Decimal               @db.Decimal(12, 2)
+  grandTotal     Decimal               @db.Decimal(12, 2)
+  addressSnapshot Json?
+  requestHash    String                @db.VarChar(64)
+  createdAt      DateTime              @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime              @updatedAt @db.Timestamptz(6)
+
+  customer     User          @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: Restrict)
+  sellerOrders SellerOrder[]
+
+  @@unique([customerId, idempotencyKey])
+  @@index([customerId, createdAt])
+  @@index([status, createdAt])
+}
+
+/// One seller order per shop; branch-specific delivery and fulfillment data is snapshotted in JSON.
+model SellerOrder {
+  id                  String             @id @default(uuid()) @db.Uuid
+  orderId             String             @db.Uuid
+  sellerId            String             @db.Uuid
+  shopId              String             @db.Uuid
+  branchId            String?            @db.Uuid
+  deliverySnapshot     Json
+  status              SellerOrderStatus  @default(PLACED)
+  deliveryMethod      DeliveryMethod
+  paymentStatus       OrderPaymentStatus @default(UNPAID)
+  codCollectedAt      DateTime?          @db.Timestamptz(6)
+  codCollectedById    String?            @db.Uuid
+  subtotal            Decimal            @db.Decimal(12, 2)
+  deliveryFee         Decimal            @db.Decimal(12, 2)
+  total               Decimal            @db.Decimal(12, 2)
+  recipientSnapshot   String?            @db.VarChar(120)
+  phoneSnapshot       String?            @db.VarChar(14)
+  districtSnapshot    String?            @db.VarChar(60)
+  areaSnapshot        String?            @db.VarChar(80)
+  addressLineSnapshot String?            @db.VarChar(250)
+  addressLatSnapshot  Decimal?           @db.Decimal(9, 6)
+  addressLngSnapshot  Decimal?           @db.Decimal(9, 6)
+  estimatedMinMinutes Int?
+  estimatedMaxMinutes Int?
+  cancelledAt         DateTime?          @db.Timestamptz(6)
+  cancelledById       String?            @db.Uuid
+  cancelReason        String?            @db.VarChar(500)
+  createdAt           DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime           @updatedAt @db.Timestamptz(6)
+
+  order  CustomerOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  seller User          @relation("SellerOrders", fields: [sellerId], references: [id], onDelete: Restrict)
+  shop   Shop          @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  branch ShopBranch?   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  items  OrderItem[]
+
+  @@unique([orderId, shopId])
+  @@index([sellerId, status, createdAt])
+  @@index([branchId, createdAt])
+}
+
+/// Immutable product/price/quantity snapshot; never render current listing data as order history.
+model OrderItem {
+  id                  String   @id @default(uuid()) @db.Uuid
+  sellerOrderId       String   @db.Uuid
+  inventoryId         String   @db.Uuid
+  listingIdSnapshot   String   @db.Uuid
+  productNameSnapshot String   @db.VarChar(240)
+  listingTitleSnapshot String  @db.VarChar(200)
+  skuSnapshot         String   @db.VarChar(40)
+  productNameBnSnapshot String? @db.VarChar(240)
+  variantSnapshot      Json
+  warrantySnapshot     String?  @db.VarChar(200)
+  returnDaysSnapshot   Int?
+  returnPolicySnapshot String?  @db.VarChar(500)
+  unitPrice           Decimal  @db.Decimal(12, 2)
+  quantity            Decimal  @db.Decimal(12, 3)
+  lineTotal           Decimal  @db.Decimal(12, 2)
+  createdAt           DateTime @default(now()) @db.Timestamptz(6)
+
+  sellerOrder SellerOrder @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  listing     Listing     @relation(fields: [listingIdSnapshot], references: [id], onDelete: Restrict)
+  inventory   Inventory   @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
+  reservation InventoryReservation?
+
+  @@index([sellerOrderId, createdAt])
+  @@index([inventoryId])
 }

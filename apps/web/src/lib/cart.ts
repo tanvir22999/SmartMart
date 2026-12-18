@@ -137,7 +137,7 @@ export interface CartItemView {
   title: string;
   productName: { nameEn: string; nameBn: string | null };
   shop: { id: string; name: string };
-  branch: { id: string; name: string; area: string; district: string; deliveryAvailable: boolean };
+  branch: { id: string; name: string; area: string; district: string; deliveryAvailable: boolean; deliveryMethods: Array<'HOME_DELIVERY' | 'PICKUP' | 'LOCAL_DELIVERY' | 'COURIER'> };
   image: { id: string; altText: string; url: string } | null;
 }
 
