@@ -293,17 +293,47 @@ model ShopBranch {
   area        String     @db.VarChar(80)
   latitude    Decimal    @db.Decimal(9, 6)
   longitude   Decimal    @db.Decimal(9, 6)
-  phone       String?    @db.VarChar(14)
-  isPrimary   Boolean    @default(false)
-  status      ShopStatus @default(DRAFT)
+  phone              String?    @db.VarChar(14)
+  isPrimary          Boolean    @default(false)
+  deliveryAvailable  Boolean    @default(false)
+  status             ShopStatus @default(DRAFT)
   createdAt   DateTime   @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime   @updatedAt @db.Timestamptz(6)
 
   shop        Shop        @relation(fields: [shopId], references: [id], onDelete: Cascade)
   inventories Inventory[]
   offlineSales OfflineSale[]
+  openingHours BranchOpeningHour[]
+  closures     BranchClosure[]
 
   @@index([shopId])
+}
+
+model BranchOpeningHour {
+  id         String  @id @default(uuid()) @db.Uuid
+  branchId   String  @db.Uuid
+  dayOfWeek  Int     @db.SmallInt
+  opensAt    String? @db.VarChar(5)
+  closesAt   String? @db.VarChar(5)
+  isClosed   Boolean @default(false)
+
+  branch ShopBranch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([branchId, dayOfWeek])
+  @@index([branchId])
+}
+
+model BranchClosure {
+  id        String   @id @default(uuid()) @db.Uuid
+  branchId  String   @db.Uuid
+  startsAt  DateTime @db.Timestamptz(6)
+  endsAt    DateTime @db.Timestamptz(6)
+  reason    String?  @db.VarChar(200)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  branch ShopBranch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@index([branchId, startsAt, endsAt])
 }
 
 model StoredFile {
