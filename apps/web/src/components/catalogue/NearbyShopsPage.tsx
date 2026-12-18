@@ -34,7 +34,7 @@ export function NearbyShopsPage() {
       );
       setItems(result.items); setSearched(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Nearby shops could not be loaded.');
+      setError(e instanceof Error ? e.message : tr('Nearby shops could not be loaded.', 'কাছের দোকানের তথ্য লোড করা যায়নি।'));
     } finally { setLoading(false); }
   }
 
@@ -56,12 +56,13 @@ export function NearbyShopsPage() {
   const mapQuery = encodeURIComponent(items.length ? `${items[0].latitude},${items[0].longitude}` : (lat && lng ? `${lat},${lng}` : 'Bangladesh'));
   return (
     <main className="mx-auto w-full max-w-6xl space-y-5 px-4 py-8">
-      <header>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
         <p className="text-xs font-bold uppercase tracking-widest text-teal-700">{tr('SmartMart · Local discovery', 'SmartMart · স্থানীয় দোকান খুঁজুন')}</p>
         <h1 className="mt-2 text-3xl font-bold text-slate-900">{tr('Nearby shops', 'কাছের দোকান')}</h1>
         <p className="mt-2 text-sm text-slate-600">{tr('Find verified shops by your current location or manually entered map coordinates.', 'আপনার বর্তমান অবস্থান অথবা মানচিত্রের স্থানাঙ্ক দিয়ে যাচাইকৃত দোকান খুঁজুন।')}</p>
-        <button type="button" onClick={toggleLocale} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold">{messages.common.switchLang}</button>
-      </div></header>
+        </div><button type="button" onClick={toggleLocale} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold">{messages.common.switchLang}</button>
+      </header>
       <section className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 md:grid-cols-4">
         <label className="text-sm font-medium text-slate-700">{tr('Latitude', 'অক্ষাংশ')}<input className="mt-1 w-full rounded-lg border p-2" value={lat} onChange={(e) => setLat(e.target.value)} inputMode="decimal" /></label>
         <label className="text-sm font-medium text-slate-700">{tr('Longitude', 'দ্রাঘিমাংশ')}<input className="mt-1 w-full rounded-lg border p-2" value={lng} onChange={(e) => setLng(e.target.value)} inputMode="decimal" /></label>
