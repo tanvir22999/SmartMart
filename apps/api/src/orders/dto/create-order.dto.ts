@@ -3,8 +3,14 @@ import { ArrayMaxSize, ArrayUnique, IsArray, IsEnum, IsOptional, IsString, IsUUI
 import { Type } from 'class-transformer';
 
 export class OrderDeliveryChoiceDto {
+  @IsOptional()
   @IsUUID()
-  shopId!: string;
+  shopId?: string;
+
+  /** Legacy compatibility; new clients should submit one choice per shop. */
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
 
   @IsEnum(DeliveryMethod)
   method!: DeliveryMethod;
@@ -22,7 +28,7 @@ export class CreateOrderDto {
 
   @IsArray()
   @ArrayMaxSize(50)
-  @ArrayUnique((item: OrderDeliveryChoiceDto) => item.shopId)
+  @ArrayUnique((item: OrderDeliveryChoiceDto) => item.shopId ?? item.branchId)
   @ValidateNested({ each: true })
   @Type(() => OrderDeliveryChoiceDto)
   deliveries!: OrderDeliveryChoiceDto[];
