@@ -32,10 +32,19 @@ export class AdminService {
   async getDashboard(period: { from?: string; to?: string }) {
     const now = new Date();
     const defaultFrom = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const from = period.from ? new Date(period.from) : defaultFrom;
-    const to = period.to ? new Date(period.to) : now;
-    if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || from > to) {
-      throw new BadRequestException('Choose a valid reporting period where the start is not after the end.');
+    const parseBound = (value: string | undefined, upper: boolean) => {
+      if (!value) return undefined;
+      const timestamp = value.length === 10
+        ? `${value}T${upper ? '23:59:59.999' : '00:00:00.000'}Z`
+        : value;
+      const date = new Date(timestamp);
+      if (!Number.isFinite(date.getTime())) throw new BadRequestException('Choose a valid reporting period.');
+      return date;
+    };
+    const from = parseBound(period.from, false) ?? defaultFrom;
+    const to = parseBound(period.to, true) ?? now;
+    if (from > to) {
+      throw new BadRequestException('The reporting start must not be after its end.');
     }
     const range = { gte: from, lte: to };
     const activeSince = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
@@ -46,7 +55,7 @@ export class AdminService {
       verifiedSellers,
       products,
       availableProducts,
-      recentBusinessSessions,
+      allApprovedSellers,
     ] = await Promise.all([
       this.prisma.user.count({
         where: { roles: { some: { role: 'CUSTOMER' } }, createdAt: range },
@@ -57,22 +66,40 @@ export class AdminService {
       this.prisma.listing.count({
         where: { createdAt: range, status: 'ACTIVE', deletedAt: null },
       }),
-      this.prisma.userSession.findMany({
-        where: {
-          createdAt: { gte: activeSince },
-          user: { roles: { some: { role: 'BUSINESS' } } },
-        },
+      this.prisma.sellerProfile.findMany({
+        where: { status: 'APPROVED' },
         select: { userId: true },
-        distinct: ['userId'],
       }),
     ]);
 
-    const activeSellers = await this.prisma.sellerProfile.count({
-      where: {
-        status: 'APPROVED',
-        userId: { in: recentBusinessSessions.map((session) => session.userId) },
-      },
-    });
+    const approvedIds = allApprovedSellers.map((seller) => seller.userId);
+    const [recentBusinessSessions, recentStockMovements] = approvedIds.length
+      ? await Promise.all([
+          this.prisma.userSession.findMany({
+            where: {
+              userId: { in: approvedIds },
+              createdAt: { gte: activeSince },
+            },
+            select: { userId: true },
+            distinct: ['userId'],
+          }),
+          this.prisma.stockMovement.findMany({
+            where: {
+              actorId: { in: approvedIds },
+              createdAt: { gte: activeSince },
+            },
+            select: { actorId: true },
+            distinct: ['actorId'],
+          }),
+        ])
+      : [[], []];
+
+    const activeIds = new Set([
+      ...recentBusinessSessions.map((session) => session.userId),
+      ...recentStockMovements.map((movement) => movement.actorId),
+    ]);
+    const activeSellers = activeIds.size;
+    const verifiedAllTime = allApprovedSellers.length;
 
     return {
       period: { from: from.toISOString(), to: to.toISOString() },
@@ -81,7 +108,7 @@ export class AdminService {
         total: sellers,
         verified: verifiedSellers,
         activeLast30Days: activeSellers,
-        inactive: Math.max(0, verifiedSellers - activeSellers),
+        inactive: Math.max(0, verifiedAllTime - activeSellers),
         premium: null,
       },
       products: { total: products, available: availableProducts },
@@ -103,5 +130,4 @@ export class AdminService {
       ],
     };
   }
-
 }
