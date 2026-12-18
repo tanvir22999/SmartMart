@@ -830,7 +830,7 @@ model CustomerOrder {
   @@index([status, createdAt])
 }
 
-/// Branch-level order with immutable delivery/contact and pricing snapshots.
+/// One seller order per shop; branch-specific delivery and fulfillment data is snapshotted in JSON.
 model SellerOrder {
   id                  String             @id @default(uuid()) @db.Uuid
   orderId             String             @db.Uuid
