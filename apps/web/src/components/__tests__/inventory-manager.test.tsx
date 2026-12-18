@@ -52,8 +52,8 @@ describe('seller inventory workspace', () => {
       if (path.includes('/seller/inventory/write-off')) {
         return response({ inventory: { ...item, onHand: 2, available: 1 }, movementId: 'movement-2', replayed: false });
       }
-      if (path.endsWith('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) {
-        return response([]);
+      if (path.includes('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) {
+        return response({ items: [], total: 0, page: 1, pageSize: 20, totals: { recordCount: 0, completedCount: 0, voidedCount: 0, completedAmount: 0, voidedAmount: 0 } });
       }
       if (path.includes('/seller/inventory')) {
         return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
@@ -112,7 +112,7 @@ describe('seller inventory workspace', () => {
           items: [{ inventoryId: 'inventory-1', onHandAfter: 2, reserved: 1, availableAfter: 1 }],
         }, 201);
       }
-      if (path.endsWith('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) return response([]);
+      if (path.includes('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) return response({ items: [], total: 0, page: 1, pageSize: 20, totals: { recordCount: 0, completedCount: 0, voidedCount: 0, completedAmount: 0, voidedAmount: 0 } });
       return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
     });
     render(<InventoryManager />);
@@ -151,7 +151,7 @@ describe('seller inventory workspace', () => {
           page: 1, pageSize: 50, total: 1,
         });
       }
-      if (path.endsWith('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) return response([]);
+      if (path.includes('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) return response({ items: [], total: 0, page: 1, pageSize: 20, totals: { recordCount: 0, completedCount: 0, voidedCount: 0, completedAmount: 0, voidedAmount: 0 } });
       return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
     });
     render(<InventoryManager />);
@@ -159,5 +159,31 @@ describe('seller inventory workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'স্টক ইতিহাস' }));
     expect(await screen.findByText('ADJUSTMENT')).toBeTruthy();
     expect(screen.getByText('৪ → ৭')).toBeTruthy();
+  });
+
+
+  it('filters sales history and renders reconciled status totals', async () => {
+    fetchMock.mockImplementation(async (url, init) => {
+      const path = String(url);
+      if (path.includes('/seller/inventory/offline-sales') && (!init?.method || init.method === 'GET')) {
+        return response({
+          items: [],
+          total: 3,
+          page: 1,
+          pageSize: 20,
+          totals: { recordCount: 3, completedCount: 2, voidedCount: 1, completedAmount: 650, voidedAmount: 150 },
+        });
+      }
+      return response({ items: [item], lowStockThreshold: 5, page: 1, pageSize: 20, total: 1 });
+    });
+    render(<InventoryManager />);
+    expect(await screen.findByText('বিক্রয়ের ইতিহাস')).toBeTruthy();
+    expect(await screen.findByText('৳৬৫০')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('পণ্যের নাম'), { target: { value: 'Rice' } });
+    fireEvent.click(screen.getByRole('button', { name: 'ফিল্টার দেখুন' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
+      String(url).includes('/seller/inventory/offline-sales?') && String(url).includes('product=Rice'),
+    )).toBe(true));
+    expect(screen.getByText(/৩ টি রেকর্ড/)).toBeTruthy();
   });
 });

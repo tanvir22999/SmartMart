@@ -514,4 +514,55 @@ describe.skipIf(!testDatabase)('Seller inventory and stock history (e2e)', () =>
       .send({ branchId: owner.branchId, reference: randomUUID(), items: [] })
       .expect(400);
   });
+
+
+  it('filters and paginates offline sales with totals that reconcile by status', async () => {
+    const s = await seller();
+    await activateSeller(s);
+    const item = await listing(s);
+    await http().post('/api/v1/seller/inventory/adjust').set('Authorization', s.auth).send({
+      listingId: item.id, branchId: s.branchId, movement: 'PURCHASE',
+      quantityDelta: 20, reason: 'Sales history fixture', operationId: randomUUID(),
+    }).expect(201);
+    const inventory = await prisma.inventory.findFirst({ where: { listingId: item.id } });
+    await http().post('/api/v1/seller/inventory/offline-sales')
+      .set('Authorization', s.auth)
+      .send({ branchId: s.branchId, reference: randomUUID(), items: [{ inventoryId: inventory.id, quantity: 2, unitPrice: 100 }] })
+      .expect(201);
+    const second = await http().post('/api/v1/seller/inventory/offline-sales')
+      .set('Authorization', s.auth)
+      .send({ branchId: s.branchId, reference: randomUUID(), items: [{ inventoryId: inventory.id, quantity: 3, unitPrice: 120 }] })
+      .expect(201);
+    await http().patch(`/api/v1/seller/inventory/offline-sales/${second.body.sale.id}/void`)
+      .set('Authorization', s.auth).send({ reason: 'History filter fixture' }).expect(200);
+
+    const from = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const to = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    const page = await http().get(`/api/v1/seller/inventory/offline-sales?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&product=Inventory&page=1&pageSize=1`)
+      .set('Authorization', s.auth).expect(200);
+    expect(page.body).toMatchObject({
+      total: 2,
+      page: 1,
+      pageSize: 1,
+      totals: { recordCount: 2, completedCount: 1, voidedCount: 1, completedAmount: 200, voidedAmount: 360 },
+    });
+    expect(page.body.items).toHaveLength(1);
+    expect(page.body.items[0].lines[0].productName).toContain('Inventory Test');
+
+    const secondPage = await http().get('/api/v1/seller/inventory/offline-sales?page=2&pageSize=1')
+      .set('Authorization', s.auth).expect(200);
+    expect(secondPage.body.items).toHaveLength(1);
+    expect(secondPage.body.items[0].id).not.toBe(page.body.items[0].id);
+
+    const other = await seller();
+    const isolated = await http().get('/api/v1/seller/inventory/offline-sales')
+      .set('Authorization', other.auth).expect(200);
+    expect(isolated.body.total).toBe(0);
+    expect(isolated.body.items).toHaveLength(0);
+
+    await http().get('/api/v1/seller/inventory/offline-sales?from=not-a-date')
+      .set('Authorization', s.auth).expect(400);
+    await http().get('/api/v1/seller/inventory/offline-sales?from=2026-12-20&to=2026-12-10')
+      .set('Authorization', s.auth).expect(400);
+  });
 });
