@@ -70,6 +70,15 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
       .post('/api/v1/auth/login')
       .send({ identifier: email, password })
       .expect(200);
+    if (role === 'ADMIN') {
+      await prisma.adminMfa.create({
+        data: { userId: user.id, secretCiphertext: 'test-only-encrypted-secret', enabledAt: new Date() },
+      });
+      await prisma.userSession.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { adminMfaVerifiedAt: new Date() },
+      });
+    }
     return { id: user.id, auth: `Bearer ${login.body.accessToken}` };
   }
 
