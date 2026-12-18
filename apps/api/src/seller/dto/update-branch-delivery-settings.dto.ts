@@ -1,4 +1,4 @@
-import { DeliveryMethod } from '@prisma/client';
+import { DeliveryMethod } from '../../generated/prisma/enums.js';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
