@@ -1,83 +1,94 @@
-# SRS implementation status — integration branch
+# SmartMart SRS implementation status
 
-**SRS:** SmartMart Software Requirements Specification v1.0  
-**Review date:** 2026-12-17  
-**Branch:** `integration/phase1-review-fixes`  
-**Purpose:** Evidence-based status for the requirements touched by this integration work. This is not a claim that all Phase 1 requirements or the full SRS are complete.
+**Source:** SmartMart Software Requirements Specification v1.0 (12 December 2026)  
+**Review date:** 18 December 2026  
+**Reviewed branch:** `main` at `eef2bc635e3492df582ae6a5cc78c62ab06a236b`  
+**Purpose:** Evidence-based implementation status. This document deliberately does not claim that the full SRS is complete.
 
-## Status rules
+The SRS lists 136 functional requirements across Customer, Seller, Administrator, AI and Additional modules. Priorities are 88 Must Have, 32 Should Have, 14 Could Have and 2 Won't. The roadmap has seven phases; Release 1 targets Must Have work across Phases 1–3 with COD, and later releases add AI, payment and wider admin/production capabilities.
 
-- **CODE PRESENT — VALIDATION PENDING:** implementation and regression tests are present, but the current branch has not yet passed the required CI verification.
-- **PARTIAL:** some acceptance criteria are implemented, while required fields, data sources, UI, infrastructure or acceptance evidence remain missing.
-- **NOT IMPLEMENTED:** no complete implementation is present in this branch.
-- **DEFERRED BY SRS PHASE:** the SRS assigns the requirement to a later phase.
+## Status definitions
 
-No requirement is marked **VERIFIED** until the relevant tests and acceptance checks pass on this branch.
+- **VERIFIED:** implementation is merged to `main`, and the associated CI checks/tests for the merged feature passed.
+- **PARTIAL:** useful implementation exists, but at least one required acceptance criterion, UI, data source or workflow remains incomplete.
+- **NOT IMPLEMENTED:** no usable end-to-end implementation is present.
+- **BLOCKED / EXTERNAL:** the code path exists or is planned, but provider credentials, merchant approval or production infrastructure is required.
+
+## Merged milestones and CI evidence
+
+| PR | Merged result | Verification |
+|---|---|---|
+| #22 — branch hours and nearby shop discovery | `357b0eaa8afef79c1ea5b2dd6dd5d853a996c078` | [CI run 50281849987](https://github.com/tanvir22999/SmartMart/actions/runs/50281849987) — schema/migrations, typechecks, lint, unit tests, API E2E, browser E2E and API/Web builds passed. |
+| #23 — responsive bilingual UI and admin product review | `9858b3bfb864dc09595c280904923425d2650af8` | [CI run 50284304037](https://github.com/tanvir22999/SmartMart/actions/runs/50284304037) — all required integration checks and both production builds passed. |
+| #24 — customer profile and verified contact changes | `eef2bc635e3492df582ae6a5cc78c62ab06a236b` | [CI run 50284993082](https://github.com/tanvir22999/SmartMart/actions/runs/50284993082) — full CI passed before merge. |
+
+PR #26 is a small follow-up to put the merged customer profile screen inside the shared responsive marketplace shell and remove a nested `main` landmark. Its CI is tracked separately; it is not part of the merged-feature claims above.
 
 ## Customer requirements
 
-| Requirement | Current status | Evidence and remaining gap |
+| Requirement | Status | Evidence and remaining work |
 |---|---|---|
-| FR-CUS-001 Registration and OTP | **PARTIAL** | Registration, hashed OTP storage, 60-second resend cooldown, five-per-hour resend cap, delivery-status reporting and no production OTP logging are implemented in `apps/api/src/auth/auth.service.ts`. Phone SMS delivery is not integrated; production explicitly reports `NOT_CONFIGURED`. Email provider/domain configuration is also a deployment prerequisite. The SRS requires phone verification before first order. |
-| FR-CUS-002 Sign-in, sign-out and sessions | **CODE PRESENT — VALIDATION PENDING** | 15-minute access tokens, 30-day rotating refresh tokens, HttpOnly cookie, token-reuse session revocation, session-aware `AuthGuard`, cross-tab refresh coordination and session cleanup are in `apps/api/src/auth/` and `apps/web/src/lib/api-client.ts`. Regression coverage: `refresh-cookie.e2e-spec.ts`, `session-cleanup.service.spec.ts`, `api-client.test.ts`. |
-| FR-CUS-003 Password change, recovery and sessions | **CODE PRESENT — VALIDATION PENDING** | `POST /auth/password/forgot|reset|change`, `GET/DELETE /auth/sessions` (`apps/api/src/auth/password.service.ts`); web `/forgot-password` and `/account/security`. 15-minute single-use hashed code, same answer for unknown/unverified/phone identifiers, 60 s cooldown and 5/hour cap, 5 guesses per code, change needs the current password (throttled, 400 not 401), all other sessions revoked, email security notice and audit entry after every change. Local evidence: `password-recovery.e2e-spec.ts` (10 tests), `password-recovery.test.tsx`, Playwright `password-recovery.spec.ts` (mocked API) and one real-browser run against the live API. **Gaps:** codes go by email only (SMS not configured); notices need `RESEND_API_KEY`; CI result pending. |
-| FR-CUS-004 Customer profile and picture | **NOT IMPLEMENTED** | Full profile editing, profile-picture upload and image metadata stripping are not complete. |
-| FR-CUS-008 Product search | **PARTIAL** | Public catalogue search, category/brand/model/name matching, active verified-shop filtering, pagination and trigram/synonym query handling are present. Spelling suggestions, notify-me and measured p95 acceptance are not complete. |
-| FR-CUS-009 Bangla and English search | **PARTIAL** | Unicode normalization, Bangla digit normalization and synonym expansion are present in `apps/api/src/catalogue/search-query.ts`. The SRS 100-pair bilingual accuracy test has not been run. |
-| FR-CUS-010 Filter and sort | **PARTIAL** | Price, category, brand, condition, distance and both in-stock/out-of-stock filtering are supported. Rating and delivery filters remain unavailable because rating/review and delivery data are not complete. |
-| FR-CUS-012 Product details | **PARTIAL** | Product detail and offer pages exist. Product image/video gallery, complete specifications, warranty and delivery details are not complete. |
-| FR-CUS-013 Compare same product across shops | **PARTIAL** | Comparison uses product identity rather than variant identity and flags different products. Missing delivery, rating or other seller data must display as not stated; full media/specification coverage remains incomplete. |
-| FR-CUS-014 Best-option highlights | **PARTIAL** | Cheapest and nearest labels are emitted only when the source data supports them. Lowest-total is withheld while delivery charges are unknown; best-rated is withheld until review data meets the SRS minimum. Delivery-based labels are Phase 3 in the SRS. |
-| FR-CUS-015 Current or manual location | **PARTIAL** | Browser geolocation is used in catalogue search. Full district/area/map-point manual selection and device persistence are not complete. |
-| FR-CUS-016 Nearby shops on map and list | **NOT IMPLEMENTED** | No complete nearby-shop map/list experience or radius workflow is present. |
-| FR-CUS-017 Public shop page, hours and directions | **NOT IMPLEMENTED** | Public shop profile, weekly hours, special closures, open/closed boundary logic and directions are not complete. |
-| FR-CUS-018 Nearest affordable shop | **PARTIAL** | Distance-aware offers and active-branch/in-stock filtering are present. The SRS price-plus-distance weighted ranking and explanation are not implemented. |
+| FR-CUS-001 — registration and OTP | **PARTIAL** | Registration, hashed OTP storage, expiry, verification, resend cooldown/rate limits and email delivery status exist. Production SMS is still `NOT_CONFIGURED`; email provider/domain secrets must be configured in the deployment environment. |
+| FR-CUS-002 — sign-in, sign-out and sessions | **VERIFIED** | Access/refresh token flow, HttpOnly refresh cookie, rotating refresh token, session-backed guard, revocation and security tests are present. |
+| FR-CUS-003 — password recovery and account security | **PARTIAL** | Password change, reset, session list/revocation and email OTP flow exist. SMS recovery and live provider delivery still depend on external configuration. |
+| FR-CUS-004 — customer profile and picture | **VERIFIED** | `GET/PATCH /customer/profile`, name/language update, private JPEG/PNG/WebP avatar upload (5 MB), server-side metadata stripping, owner checks, short-lived signed avatar URL, audit log, verified email/phone change requests and OTP confirmation are merged. Current contact remains active until the new value is verified. Phone change cannot complete in production until SMS is configured. |
+| FR-CUS-005 — delivery addresses | **NOT IMPLEMENTED** | Address book/default-address and order-address snapshot behavior remain to be built. |
+| FR-CUS-006 — order and purchase history | **NOT IMPLEMENTED** | Customer order history and pagination remain to be built. |
+| FR-CUS-008 — product search | **PARTIAL** | Search, bilingual normalization/synonyms, category/brand filtering and pagination exist. A complete spelling-suggestion/notify-me experience and the SRS bilingual accuracy benchmark remain. |
+| FR-CUS-009 — Bangla and English search | **PARTIAL** | Bangla/English normalization and synonym handling exist; the SRS 100-pair accuracy acceptance set has not been measured. |
+| FR-CUS-010 — filtering and sorting | **PARTIAL** | Price/category/brand/condition/stock and distance-based filters exist. Rating/review and delivery filters await their underlying data/workflows. |
+| FR-CUS-012 — product details | **PARTIAL** | Product and offer details exist. Full image/video gallery, specifications, warranty and delivery information remain incomplete. |
+| FR-CUS-013 — product comparison | **PARTIAL** | Comparison and product-identity validation exist. Complete side-by-side media/specification coverage and all missing-data states remain. |
+| FR-CUS-014 — best-option highlights | **PARTIAL** | Cheapest/nearest and weighted offer ranking are available where data supports them. Delivery-inclusive lowest-total and best-rated labels remain unavailable until real delivery charges and review data exist. |
+| FR-CUS-015 — current or manual location | **PARTIAL** | Browser geolocation and manual latitude/longitude are supported. District/area selector, map-point picking and saved-location preferences remain. |
+| FR-CUS-016 — nearby shops on map and list | **PARTIAL** | Radius-based nearby-shop API, list results, current-location/manual-coordinate search, list/map toggle and directions links exist. **The map is currently a centre-point preview, not a true multi-pin map showing every matching shop.** |
+| FR-CUS-017 — public shop page, hours and directions | **VERIFIED** | Public shop page, weekly schedule, temporary closure windows, Bangladesh-time open/closed logic (including overnight hours), delivery availability and directions are implemented and covered by CI. |
+| FR-CUS-018 — nearest affordable shop | **PARTIAL** | API supports distance-aware offer ranking, a configurable distance weight (default ৳10/km), maximum-price and maximum-distance limits, and preorder fallback. A complete customer map/pin explanation and all acceptance UX remain. |
+| FR-CUS-019 onwards — favorites, reviews, messages, cart, checkout, orders, COD, returns and notifications | **NOT IMPLEMENTED / PARTIAL** | These Phase 3 customer journeys are not yet end-to-end complete. Do not treat product discovery as equivalent to ordering or payment. |
 
 ## Seller requirements
 
-| Requirement | Current status | Evidence and remaining gap |
+| Requirement | Status | Evidence and remaining work |
 |---|---|---|
-| FR-SEL-001 Business registration | **CODE PRESENT — VALIDATION PENDING** | Seller registration and business/shop creation routes are present. Independent current-branch E2E verification is pending. |
-| FR-SEL-002 Business verification | **PARTIAL** | Required document types, private upload, content-based MIME checks, 5 MB limit, admin review, MORE_INFO/resubmission, audit and short-lived document links are implemented. Local files now use AES-256-GCM at rest and unattached uploads expire after 24 hours. Production managed object storage, key provisioning/rotation and current-branch E2E pass are still pending. |
-| FR-SEL-003 Business profile and media | **PARTIAL** | Business profile and verification foundation exist. Complete profile/media management and all acceptance criteria are not complete. |
-| FR-SEL-004 Branch hours and closures | **NOT IMPLEMENTED** | Full opening hours, special closures and delivery configuration are not complete. |
-| FR-SEL-006 Product listing creation | **PARTIAL** | Seller can create listings with category, brand selection, condition, price, stock and category-defined product/variant attributes. Complete description, product media, warranty, return and delivery fields/UI remain incomplete. |
-| FR-SEL-007 Listing editing and lifecycle | **PARTIAL** | Listing update, activation/deactivation and soft archive are present. Full edit coverage and all acceptance criteria remain pending. |
-| FR-SEL-008 Product images and videos | **NOT IMPLEMENTED** | Seller product-media upload, ordering, cover selection, alt text and video handling are not complete. Verification-document uploads do not satisfy this requirement. |
-| FR-SEL-009 Category attributes and brand | **PARTIAL** | Dynamic category-defined product/variant attributes and active-brand selection are present. Seller brand suggestions, admin merge/approval workflow and complete management UI are not complete. |
+| FR-SEL-001 — business registration | **VERIFIED** | Seller business/shop/primary-branch registration, validation and PostgreSQL E2E coverage exist. |
+| FR-SEL-002 — business verification | **PARTIAL** | Private document upload, content-based MIME validation, review, resubmission and audit flows exist. Production managed object storage, key management/rotation and provider configuration remain deployment work. |
+| FR-SEL-003 — business profile and media | **PARTIAL** | Seller/business profile foundation exists; complete public media management and all profile acceptance criteria remain. |
+| FR-SEL-004 — branch hours and closures | **VERIFIED** | Seven-day opening schedule, temporary closure periods, delivery availability and seller management UI are implemented. Bangladesh timezone conversion/display and API tests are included. |
+| FR-SEL-006/007 — product listing creation and lifecycle | **PARTIAL** | Seller listing creation/edit/activation/deactivation/archive and category-defined attributes exist. Product media, full warranty/return/delivery entry and remaining acceptance states are incomplete. |
+| FR-SEL-008 — product images and videos | **NOT IMPLEMENTED** | Verification/avatar upload is not equivalent to public product-media management, thumbnail/cover ordering or video support. |
+| FR-SEL-009 — category attributes and brand | **PARTIAL** | Category-defined product/variant attributes and brand selection exist; seller brand suggestions and full admin merge/approval workflow remain. |
+| FR-SEL-010–013 — stock changes, write-offs, low-stock alerts and movement history | **VERIFIED** | Inventory adjustments, write-offs, thresholds/alerts and append-only stock movement history have API/UI and database integrity coverage. |
+| FR-SEL-014 — reservation and oversell prevention | **PARTIAL** | Reservation and stock-integrity foundations exist; SRS-scale 100-way concurrency/expiry acceptance evidence remains. |
+| FR-SEL-015 — offline sale | **VERIFIED** | Seller can record offline sales with stable idempotency reference and stock movement. |
+| FR-SEL-016 — sales records and history | **VERIFIED** | Seller screen shows paginated offline-sales history, product/date filters, completed/voided counts and server-reconciled amounts. |
+| FR-SEL-017 — void/correct offline sale | **VERIFIED** | Reasoned void flow, time-window guard, audit/history behavior and regression tests are included. |
+| FR-SEL-018 — unified online/offline synchronization | **PARTIAL** | Offline inventory and sales are implemented; the full online order lifecycle and mixed concurrent online/offline reconciliation still need acceptance tests. |
+| FR-SEL-020 onwards — import, promotions, profit/expense and advanced reports | **PARTIAL / NOT IMPLEMENTED** | Initial sales history and stock views exist; full import preview, expense/profit reporting and promotion workflows remain. |
 
-## Administrator requirements
+## Administrator and shared UI
 
-| Requirement | Current status | Evidence and remaining gap |
+| Area | Status | Evidence and remaining work |
 |---|---|---|
-| FR-ADM-001 Secure admin sign-in with MFA | **NOT IMPLEMENTED** | Role-protected admin routes exist, but the required MFA flow is not complete. |
-| FR-ADM-002 Admin dashboard | **NOT IMPLEMENTED** | Full dashboard metrics and operational views are not complete. |
-| FR-ADM-006 Seller management | **PARTIAL** | Admin verification queue and seller verification details exist. Complete seller management/search and suspension workflows remain incomplete. |
-| FR-ADM-007 Approve/reject business verification | **CODE PRESENT — VALIDATION PENDING** | Conditional transactional decision, APPROVE/REJECT/MORE_INFO, resubmission lifecycle, document-view audit and shop activation are present. Regression tests cover concurrent decisions and MORE_INFO; CI execution is pending. |
-| FR-ADM-008 Suspend/reactivate accounts | **NOT IMPLEMENTED** | Reasoned suspension/reactivation and immediate session revocation workflow are not complete. |
-| FR-ADM-010 Category management | **PARTIAL** | Category hierarchy and API operations exist. Complete admin management UI and acceptance evidence are pending. |
-| FR-ADM-011 Brand and attribute management | **PARTIAL** | Brand/category-attribute APIs and before/after audit snapshots exist. Complete admin UI, seller suggestions and merge workflows are pending. |
+| Admin business-verification queue | **VERIFIED** | Review, decisions, reasons/MORE_INFO, protected document access and audit trail exist. |
+| Admin product proposal review queue | **VERIFIED** | Shared admin UI and approve/reject queue are merged with role-protected endpoints and CI coverage. |
+| Admin MFA and complete dashboard | **NOT IMPLEMENTED** | MFA and full operational analytics remain. |
+| Account suspension/reactivation | **NOT IMPLEMENTED** | Reasoned suspension/reactivation and session revocation workflow remain. |
+| Responsive bilingual UI foundation | **PARTIAL** | Shared responsive header, search/navigation variants, primitives, accessible focus/skip links and Bangla/English labels are merged. Remaining screens still need full SRS review for mobile bottom navigation, every-state coverage and consistent shared component usage. |
+| Nearby-shop multi-pin map | **NOT IMPLEMENTED** | A true multi-pin map with list/map selection and a location-provider decision remains a known UI gap. |
 
-## Security, storage and data-integrity requirements
+## Security, storage and production readiness
 
-| Area | Current status | Evidence and remaining gap |
+| Area | Status | Remaining work |
 |---|---|---|
-| Refresh-token security | **CODE PRESENT — VALIDATION PENDING** | Rotation, reuse revocation, 15-minute/30-day defaults, session-aware guard and retention cleanup have regression coverage. CI pending. |
-| OTP abuse protection | **CODE PRESENT — VALIDATION PENDING** | 60-second resend cooldown, five-per-hour per-user resend cap and production-safe logging are implemented. SMS delivery remains unconfigured. |
-| Private verification storage | **PARTIAL** | AES-256-GCM local-disk encryption, restrictive file permissions, private access links and 24-hour unattached-upload cleanup are implemented. A managed production object-storage provider, key rotation and backup/recovery procedure remain deployment work. |
-| Stock history integrity | **CODE PRESENT — VALIDATION PENDING** | Append-only stock-movement trigger and inventory-delete restriction are present in the catalogue migration. E2E regression coverage is added; CI pending. |
-| Catalogue/admin concurrency | **CODE PRESENT — VALIDATION PENDING** | Conditional transactional product and verification decisions, plus before/after category-attribute audit, have regression tests. CI pending. |
-| Database migration status | **VALIDATION IN PROGRESS** | Disposable PostgreSQL CI applies migrations and runs `prisma migrate status`. Schema-diff command has been updated for Prisma 7 and must produce a reviewed report before drift can be marked verified. |
-| Performance and availability | **NOT VERIFIED** | No current-branch load test, p95 benchmark, production uptime or recovery evidence is available. |
-| Production deployment configuration | **BLOCKED** | Vercel project currently has no environment variables and no production deployment. `NEXT_PUBLIC_API_URL` therefore falls back to localhost; a real deployed API URL and production secrets must be configured before preview/production API flows can be verified. |
+| Private avatar/verification uploads | **PARTIAL** | Ownership checks, private signed links, `Cache-Control: private, no-store`, content-based MIME validation, metadata removal and expiry cleanup exist. Production object storage/provider and backup/recovery configuration remain. |
+| Image metadata stripping | **VERIFIED** | JPEG EXIF/IPTC/comments, PNG EXIF/text/time chunks and WebP EXIF/XMP metadata are removed server-side; WebP RIFF/feature flags are validated and tested. |
+| Email/SMS delivery | **BLOCKED / EXTERNAL** | Configure email provider/domain secrets and a production SMS provider; verify actual delivery and failure/retry behavior. |
+| Online payment and subscription | **NOT IMPLEMENTED / EXTERNAL** | Merchant approval, gateway credentials, webhook signature/idempotency and reconciliation are required. |
+| AI assistant, voice sales and AI inventory | **NOT IMPLEMENTED / EXTERNAL** | AI modules and provider credentials are not integrated. |
+| Production operations | **NOT VERIFIED** | Managed storage, key rotation, production secrets/API URL, backup/restore drills, load/p95 tests, uptime monitoring and recovery acceptance remain. |
 
-## Current verification evidence
+## Overall completion statement
 
-- Vercel preview production build: **READY** at commit `7418f1a10cd1a0a252e71bccae7c9750029334a0`. This verifies the web build only, not API runtime behavior.
-- Disposable PostgreSQL migration application and `prisma migrate status`: passed in an earlier CI run with seven migrations. The latest branch still requires a green full CI run.
-- API/web type checks, lint, unit tests, API E2E, browser E2E and both production builds: **not yet all verified on the current branch**.
-- Schema drift: pending successful Prisma 7 diff output and review of any SQL-only objects.
+**The full SRS is not complete.** Several Phase 1 customer discovery and seller modules are merged and tested, but the nearby-shop multi-pin map, product media, full rating/review data, customer delivery addresses/wishlist, cart/checkout/orders/COD, returns, messaging, AI, online payments, admin MFA/dashboard and production operations remain. Release 1 is therefore not complete until all Must Have acceptance criteria for Phases 1–3 are implemented and verified.
 
-## Phase 1 completion statement
-
-**Phase 1 is not complete.** Several Must Have requirements remain unimplemented or partial, especially customer password recovery/profile, complete product media and seller listing fields, location/map/shop discovery, admin MFA/dashboard/suspension, rating/delivery data, and production storage/API deployment. Do not mark the project or these requirements complete until their acceptance criteria have evidence.
+Do not count a feature as complete solely because a route or component exists. The acceptance criteria and test/production evidence must also pass.
