@@ -140,6 +140,10 @@ export class OrdersService {
         }
       }
 
+      const cartHeader = await tx.cart.findUnique({ where: { customerId }, select: { id: true } });
+      if (!cartHeader) throw new BadRequestException('Your cart is empty.');
+      // Lock cart lines as well: the legacy remove endpoint deletes a line without locking the User row.
+      await tx.$queryRaw`SELECT "id" FROM "CartItem" WHERE "cartId" = ${cartHeader.id}::uuid ORDER BY "id" FOR UPDATE`;
       const cart = await tx.cart.findUnique({ where: { customerId }, include: checkoutCartInclude });
       if (!cart?.items.length) throw new BadRequestException('Your cart is empty.');
       const items = cart.items as CartRow[];
