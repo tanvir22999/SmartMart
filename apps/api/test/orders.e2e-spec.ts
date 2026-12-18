@@ -127,8 +127,8 @@ describe.skipIf(!testDatabase)('Multi-shop checkout integrity (PostgreSQL e2e)',
     if (!('quote' in preview)) throw new Error('Expected checkout preview quote.');
     return orders.checkout(customerId, {
       idempotencyKey: key, deliveries,
-      confirmGrandTotal: preview.quote.grandTotal,
-      quoteFingerprint: preview.quote.quoteFingerprint,
+      confirmGrandTotal: preview.quote!.grandTotal,
+      quoteFingerprint: preview.quote!.quoteFingerprint,
     });
   }
 
@@ -138,12 +138,12 @@ describe.skipIf(!testDatabase)('Multi-shop checkout integrity (PostgreSQL e2e)',
     for (const shop of shops) await addToCart(buyer.id, shop.inventory.id);
     const placed = await quoteAndPlace(buyer.id, shops.map((shop) => shop.shop.id));
     expect(placed.replayed).toBe(false);
-    expect(placed.order.sellerOrders).toHaveLength(3);
+    expect(placed.order!.sellerOrders).toHaveLength(3);
     expect(await prisma.customerOrder.count({ where: { customerId: buyer.id } })).toBe(1);
     for (const shop of shops) {
       const stock = await prisma.inventory.findUnique({ where: { id: shop.inventory.id } });
-      expect(Number(stock.onHand)).toBe(5);
-      expect(Number(stock.reserved)).toBe(1);
+      expect(Number(stock!.onHand)).toBe(5);
+      expect(Number(stock!.reserved)).toBe(1);
       expect(await prisma.stockMovement.count({ where: { inventoryId: shop.inventory.id, type: 'RESERVE' } })).toBe(1);
       expect(await prisma.inventoryReservation.count({ where: { inventoryId: shop.inventory.id, status: 'RESERVED' } })).toBe(1);
     }
@@ -177,8 +177,8 @@ describe.skipIf(!testDatabase)('Multi-shop checkout integrity (PostgreSQL e2e)',
       if (!('quote' in preview)) throw new Error('Expected quote for buyer.');
       return {
         buyerId: buyer.id, idempotencyKey, deliveries,
-        confirmGrandTotal: preview.quote.grandTotal,
-        quoteFingerprint: preview.quote.quoteFingerprint,
+        confirmGrandTotal: preview.quote!.grandTotal,
+        quoteFingerprint: preview.quote!.quoteFingerprint,
       };
     }));
 
@@ -190,8 +190,8 @@ describe.skipIf(!testDatabase)('Multi-shop checkout integrity (PostgreSQL e2e)',
     expect(successes).toHaveLength(1);
     expect(failures).toHaveLength(49);
     const finalStock = await prisma.inventory.findUnique({ where: { id: stockOwner.inventory.id } });
-    expect(Number(finalStock.onHand)).toBe(1);
-    expect(Number(finalStock.reserved)).toBe(1);
+    expect(Number(finalStock!.onHand)).toBe(1);
+    expect(Number(finalStock!.reserved)).toBe(1);
     expect(await prisma.customerOrder.count({ where: { sellerOrders: { some: { shopId: stockOwner.shop.id } } } })).toBe(1);
     expect(await prisma.stockMovement.count({ where: { inventoryId: stockOwner.inventory.id, type: 'RESERVE' } })).toBe(1);
   });
@@ -207,16 +207,16 @@ describe.skipIf(!testDatabase)('Multi-shop checkout integrity (PostgreSQL e2e)',
       if (!('quote' in preview)) throw new Error('Expected quote.');
       return {
         buyerId: buyer.id, idempotencyKey, deliveries,
-        confirmGrandTotal: preview.quote.grandTotal,
-        quoteFingerprint: preview.quote.quoteFingerprint,
+        confirmGrandTotal: preview.quote!.grandTotal,
+        quoteFingerprint: preview.quote!.quoteFingerprint,
       };
     }));
     const outcomes = await Promise.allSettled(requests.map((request) => orders.checkout(request.buyerId, request)));
     expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(10);
     expect(outcomes.filter((outcome) => outcome.status === 'rejected')).toHaveLength(90);
     const stock = await prisma.inventory.findUnique({ where: { id: stockOwner.inventory.id } });
-    expect(Number(stock.onHand)).toBe(10);
-    expect(Number(stock.reserved)).toBe(10);
+    expect(Number(stock!.onHand)).toBe(10);
+    expect(Number(stock!.reserved)).toBe(10);
     expect(await prisma.stockMovement.count({ where: { inventoryId: stockOwner.inventory.id, type: 'RESERVE' } })).toBe(10);
   });
 
@@ -230,8 +230,8 @@ describe.skipIf(!testDatabase)('Multi-shop checkout integrity (PostgreSQL e2e)',
     if (!('quote' in preview)) throw new Error('Expected quote.');
     const placed = await http().post('/api/v1/me/orders').set('Authorization', buyer.auth).send({
       idempotencyKey: key, deliveries,
-      confirmGrandTotal: preview.quote.grandTotal,
-      quoteFingerprint: preview.quote.quoteFingerprint,
+      confirmGrandTotal: preview.quote!.grandTotal,
+      quoteFingerprint: preview.quote!.quoteFingerprint,
     }).expect(201);
     const sellerOrderId = placed.body.order.sellerOrders[0].id;
     const path = `/api/v1/me/orders/${placed.body.order.id}/seller-orders/${sellerOrderId}/cancel`;
@@ -239,8 +239,8 @@ describe.skipIf(!testDatabase)('Multi-shop checkout integrity (PostgreSQL e2e)',
     await http().post(path).set('Authorization', buyer.auth).send({ reason: 'Customer changed their mind' })
       .expect(201).expect(({ body }) => expect(body.replayed).toBe(true));
     const stock = await prisma.inventory.findUnique({ where: { id: stockOwner.inventory.id } });
-    expect(Number(stock.onHand)).toBe(5);
-    expect(Number(stock.reserved)).toBe(0);
+    expect(Number(stock!.onHand)).toBe(5);
+    expect(Number(stock!.reserved)).toBe(0);
     expect(await prisma.inventoryReservation.count({ where: { customerId: buyer.user.id, status: 'RELEASED' } })).toBe(1);
     expect(await prisma.stockMovement.count({ where: { inventoryId: stockOwner.inventory.id, type: 'RELEASE' } })).toBe(1);
     expect((await prisma.customerOrder.findUnique({ where: { id: placed.body.order.id } })).status).toBe('CANCELLED');
@@ -251,15 +251,15 @@ describe.skipIf(!testDatabase)('Multi-shop checkout integrity (PostgreSQL e2e)',
     const stockOwner = await shopWithInventory();
     await addToCart(buyer.id, stockOwner.inventory.id);
     const placed = await quoteAndPlace(buyer.id, [stockOwner.shop.id]);
-    const sellerOrder = await prisma.sellerOrder.findFirst({ where: { orderId: placed.order.id } });
-    await expect(orders.collectCod(randomUUID(), sellerOrder.id)).rejects.toBeInstanceOf(NotFoundException);
-    await expect(orders.collectCod(stockOwner.seller.id, sellerOrder.id)).rejects.toBeInstanceOf(ConflictException);
-    await prisma.sellerOrder.update({ where: { id: sellerOrder.id }, data: { status: 'DELIVERED' } });
-    const collected = await orders.collectCod(stockOwner.seller.id, sellerOrder.id);
+    const sellerOrder = await prisma.sellerOrder.findFirst({ where: { orderId: placed.order!.id } });
+    await expect(orders.collectCod(randomUUID(), sellerOrder!.id)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(orders.collectCod(stockOwner.seller.id, sellerOrder!.id)).rejects.toBeInstanceOf(ConflictException);
+    await prisma.sellerOrder.update({ where: { id: sellerOrder!.id }, data: { status: 'DELIVERED' } });
+    const collected = await orders.collectCod(stockOwner.seller.id, sellerOrder!.id);
     expect(collected).toMatchObject({ paymentStatus: 'PAID', replayed: false, parentPaid: true });
-    const replay = await orders.collectCod(stockOwner.seller.id, sellerOrder.id);
+    const replay = await orders.collectCod(stockOwner.seller.id, sellerOrder!.id);
     expect(replay).toMatchObject({ paymentStatus: 'PAID', replayed: true });
-    const parent = await prisma.customerOrder.findUnique({ where: { id: placed.order.id } });
+    const parent = await prisma.customerOrder.findUnique({ where: { id: placed.order!.id } });
     expect(parent.paymentStatus).toBe('PAID');
     expect(await orders.getCodSummary(stockOwner.seller.id)).toEqual({
       collected: { orderCount: 1, amount: '100.00' },
@@ -276,16 +276,16 @@ describe.skipIf(!testDatabase)('Multi-shop checkout integrity (PostgreSQL e2e)',
       where: { customerId: buyer.id, status: 'RESERVED' },
     });
     await prisma.inventoryReservation.update({
-      where: { id: reservation.id }, data: { expiresAt: new Date(Date.now() - 1_000) },
+      where: { id: reservation!.id }, data: { expiresAt: new Date(Date.now() - 1_000) },
     });
     await reservations.expireDueReservations();
     const stock = await prisma.inventory.findUnique({ where: { id: stockOwner.inventory.id } });
-    const parent = await prisma.customerOrder.findUnique({ where: { id: placed.order.id } });
-    const child = await prisma.sellerOrder.findFirst({ where: { orderId: parent.id } });
-    expect(Number(stock.reserved)).toBe(0);
-    expect((await prisma.inventoryReservation.findUnique({ where: { id: reservation.id } })).status).toBe('EXPIRED');
-    expect(child.status).toBe('CANCELLED');
-    expect(parent.status).toBe('CANCELLED');
+    const parent = await prisma.customerOrder.findUnique({ where: { id: placed.order!.id } });
+    const child = await prisma.sellerOrder.findFirst({ where: { orderId: parent!.id } });
+    expect(Number(stock!.reserved)).toBe(0);
+    expect((await prisma.inventoryReservation.findUnique({ where: { id: reservation!.id } }))!.status).toBe('EXPIRED');
+    expect(child!.status).toBe('CANCELLED');
+    expect(parent!.status).toBe('CANCELLED');
   });
 
   async function apiUser(role: 'CUSTOMER' | 'BUSINESS', phoneVerified = true) {
