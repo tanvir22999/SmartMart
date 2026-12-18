@@ -16,6 +16,7 @@ import { SessionCleanupService } from './session-cleanup.service.js';
     AuthService,
     PasswordService,
     AuthGuard,
+    AuthService,
     RolesGuard,
     LoginAttemptService,
     EmailOtpService,
