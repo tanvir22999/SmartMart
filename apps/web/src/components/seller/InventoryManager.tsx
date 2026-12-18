@@ -204,7 +204,7 @@ function InventoryContent() {
       setPendingSaleReference(null);
       setSaleQuantity('1');
       setSaleUnitPrice('');
-      await Promise.all([load(), refreshSales()]);
+      await Promise.all([load(), loadSales({ from: salesFrom || undefined, to: salesTo || undefined, product: salesProduct.trim() || undefined, page: 1 })]);
     } catch (e) {
       setNotice(messageFor(e));
     } finally {
