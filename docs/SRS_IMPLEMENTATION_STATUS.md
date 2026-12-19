@@ -91,6 +91,7 @@ PR #26 integrates the already-merged customer profile screen into the shared res
 | Account suspension/reactivation | **NOT IMPLEMENTED** | Reasoned suspension/reactivation and session revocation workflow remain. |
 | Responsive bilingual UI foundation | **PARTIAL** | Shared responsive header, search/navigation variants, primitives, accessible focus/skip links and Bangla/English labels are merged. Remaining screens still need full SRS review for mobile bottom navigation, every-state coverage and consistent shared component usage. |
 | Nearby-shop multi-pin map | **PARTIAL — implementation in this branch** | Leaflet renders all nearby branches as numbered pins; selecting a pin exposes the shop details, and a failed map falls back to the list. A production tile provider and attribution still need environment configuration and staging verification. |
+| FR-ADM-010 Category management | **PARTIAL** | Category hierarchy API (max depth 3, hard delete refused when in use, audit) plus `GET /admin/categories` and the admin UI at `/admin/categories` (add, edit, order, deactivate, delete unused) are present with unit, e2e and mocked/live browser evidence. Gaps: reparenting/move, drag reorder, CI result pending. |
 
 ## Security, storage and production readiness
 

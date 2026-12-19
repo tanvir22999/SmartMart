@@ -37,3 +37,44 @@ export const adminCatalogueApi = {
       body: { decision: 'REJECT', reason },
     }),
 };
+
+/** Row of GET /admin/categories (flat list; the tree is built on the client). */
+export interface AdminCategory {
+  id: string;
+  parentId: string | null;
+  nameEn: string;
+  nameBn: string;
+  slug: string;
+  isActive: boolean;
+  isRestricted: boolean;
+  isPerishable: boolean;
+  sortOrder: number;
+  productCount: number;
+  childCount: number;
+  sellerCount: number;
+  deletable: boolean;
+}
+
+export interface CategoryInput {
+  nameEn: string;
+  nameBn: string;
+  slug: string;
+  parentId?: string;
+  isPerishable: boolean;
+  isRestricted: boolean;
+  sortOrder: number;
+}
+
+export type CategoryUpdate = Partial<
+  Pick<CategoryInput, 'nameEn' | 'nameBn' | 'isPerishable' | 'isRestricted' | 'sortOrder'> & { isActive: boolean }
+>;
+
+export const adminCategoriesApi = {
+  list: () => apiRequest<AdminCategory[]>('/admin/categories'),
+  create: (input: CategoryInput) =>
+    apiRequest<{ id: string }>('/admin/categories', { method: 'POST', body: input }),
+  update: (id: string, patch: CategoryUpdate) =>
+    apiRequest<{ id: string }>(`/admin/categories/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }),
+  remove: (id: string) =>
+    apiRequest<void>(`/admin/categories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+};

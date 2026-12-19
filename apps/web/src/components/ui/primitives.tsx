@@ -2,6 +2,7 @@ import type {
   ButtonHTMLAttributes,
   HTMLAttributes,
   InputHTMLAttributes,
+  ReactNode,
   SelectHTMLAttributes,
 } from 'react';
 
@@ -123,5 +124,48 @@ export function PageContainer({
       className={`mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 ${className ?? ''}`}
       {...props}
     />
+  );
+}
+
+/** Label + control (+ optional hint) with the label programmatically tied to the control. */
+export function Field({
+  label,
+  hint,
+  htmlFor,
+  children,
+  className,
+}: {
+  label: string;
+  hint?: string;
+  htmlFor: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={`space-y-1.5 ${className ?? ''}`}>
+      <label htmlFor={htmlFor} className="block text-sm font-medium">
+        {label}
+      </label>
+      {children}
+      {hint && <p className="text-xs text-muted">{hint}</p>}
+    </div>
+  );
+}
+
+/** Checkbox row with a 44px-tall touch target. */
+export function CheckboxField({
+  label,
+  className,
+  ...props
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & { label: string }) {
+  return (
+    <label className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-xl text-sm ${className ?? ''}`}>
+      <input
+        type="checkbox"
+        className="h-5 w-5 shrink-0 rounded border-border accent-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2"
+        {...props}
+      />
+      <span>{label}</span>
+    </label>
   );
 }

@@ -43,6 +43,26 @@ export class AdminCatalogueService {
     }
   }
 
+  /** Every category, including inactive and restricted ones, with usage counts for the admin tree. */
+  async listCategories() {
+    const rows = await this.prisma.category.findMany({
+      orderBy: [{ sortOrder: 'asc' }, { nameEn: 'asc' }],
+      select: {
+        id: true, parentId: true, nameEn: true, nameBn: true, slug: true,
+        isActive: true, isRestricted: true, isPerishable: true, sortOrder: true,
+        _count: { select: { products: true, children: true, sellers: true } },
+      },
+    });
+    return rows.map(({ _count, ...row }) => ({
+      ...row,
+      productCount: _count.products,
+      childCount: _count.children,
+      sellerCount: _count.sellers,
+      // Mirrors removeCategory(): only an unused leaf can be deleted.
+      deletable: _count.products + _count.children + _count.sellers === 0,
+    }));
+  }
+
   async createCategory(adminId: string, dto: CreateCategoryDto, ip?: string) {
     try {
       return await this.prisma.$transaction(async (tx) => {

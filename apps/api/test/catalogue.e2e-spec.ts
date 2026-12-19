@@ -655,4 +655,30 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     expect(response.body.items).toHaveLength(1);
   });
 
+
+  it('lists every category for admins, including inactive ones, with usage and deletable flags', async () => {
+    const admin = await user('ADMIN');
+    const shopper = await user();
+    const slug = `${tag}-adm-list`;
+    await http().get('/api/v1/admin/categories').expect(401);
+    await http().get('/api/v1/admin/categories').set('Authorization', shopper.auth).expect(403);
+
+    const parent = (await http().post('/api/v1/admin/categories').set('Authorization', admin.auth)
+      .send({ nameEn: 'Parent', nameBn: 'অভিভাবক', slug }).expect(201)).body;
+    const child = (await http().post('/api/v1/admin/categories').set('Authorization', admin.auth)
+      .send({ nameEn: 'Child', nameBn: 'শিশু', slug: `${slug}-c`, parentId: parent.id }).expect(201)).body;
+    await http().patch(`/api/v1/admin/categories/${child.id}`).set('Authorization', admin.auth).send({ isActive: false }).expect(200);
+
+    const list = (await http().get('/api/v1/admin/categories').set('Authorization', admin.auth).expect(200)).body as Array<Record<string, unknown>>;
+    const p = list.find((c) => c.id === parent.id)!;
+    const c = list.find((x) => x.id === child.id)!;
+    expect(c).toMatchObject({ isActive: false, parentId: parent.id, deletable: true, productCount: 0 });
+    expect(p).toMatchObject({ childCount: 1, deletable: false });
+    // The public tree still hides the inactive child.
+    const pub = (await http().get('/api/v1/categories').expect(200)).body;
+    expect(JSON.stringify(pub)).not.toContain(`${slug}-c`);
+    // The flag matches what delete actually does.
+    await http().delete(`/api/v1/admin/categories/${parent.id}`).set('Authorization', admin.auth).expect(409);
+    await http().delete(`/api/v1/admin/categories/${child.id}`).set('Authorization', admin.auth).expect(204);
+  });
 });
