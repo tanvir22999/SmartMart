@@ -22,6 +22,7 @@ import { SessionCleanupService } from './session-cleanup.service.js';
     SessionCleanupService,
   ],
   exports: [
+    AuthService,
     AuthGuard,
     RolesGuard,
     JwtModule,

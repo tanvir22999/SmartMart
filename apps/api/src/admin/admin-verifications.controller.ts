@@ -15,6 +15,7 @@ import type { Request } from 'express';
 import { AuthGuard } from '../auth/auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
+import { AdminMfaGuard } from './admin-mfa.guard.js';
 import { AdminVerificationsService } from './admin-verifications.service.js';
 import { VerificationDecisionDto } from './dto/verification-decision.dto.js';
 import { VerificationQueueDto } from './dto/verification-queue.dto.js';
@@ -22,7 +23,7 @@ import { VerificationQueueDto } from './dto/verification-queue.dto.js';
 type SignedInRequest = Request & { user: { id: string } };
 
 @Controller('admin/verifications')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, AdminMfaGuard)
 @Roles('ADMIN')
 export class AdminVerificationsController {
   constructor(private readonly verifications: AdminVerificationsService) {}
