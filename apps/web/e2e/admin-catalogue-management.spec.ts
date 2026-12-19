@@ -25,7 +25,7 @@ async function mockApi(page: Page) {
 
 test.describe('Admin catalogue management', () => {
   test('categories: reorders, moves a category and moves products', async ({ page }) => {
-    let list = [cat('a', null, { productCount: 2, deletable: false }), cat('t', null), cat('d', null)];
+    const list = [cat('a', null, { productCount: 2, deletable: false }), cat('t', null), cat('d', null)];
     const calls: Array<{ method: string; url: string; body: unknown }> = [];
     await page.route(/\/api\/v1\/admin\/categories(\/.*)?$/, async (route) => {
       const req = route.request();
