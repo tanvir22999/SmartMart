@@ -804,6 +804,7 @@ Each record gives the SRS wording (faithful extract), acceptance criteria and th
 
 #### FR-CUS-034 — Multi-shop checkout and place order
 - **Priority / phase:** Must Have · Phase 3
+- **Decision record (19 Dec 2026, owner):** PR #35 is the canonical checkout. Seller orders are created **per shop branch** (SRS §7.1 and §7.4: `orders.branch_id NOT NULL`). The FR-CUS-034 description says "a separate seller order per shop"; this is an **SRS inconsistency**, resolved in favour of §7.1/§7.4 and recorded here. For a shop with one branch the two readings coincide (the "3 shops → 3 seller orders" acceptance criterion holds). The parent record uses a 3-state checkout status (PLACED, CANCELLED, COMPLETED); `SellerOrder` uses the exact 12-state SRS state machine (§6.10) with enforced transitions (FR-CUS-035: illegal transition → 409). PR #36 is superseded and will not be merged.
 - **SRS description:** Choose address and delivery method per shop and place one checkout that creates a separate seller order per shop.
 - **Acceptance criteria:** A cart from 3 shops creates 1 checkout and 3 seller orders; 50 concurrent buyers of 1 unit produce exactly 1 success.
 - **Status on main:** **NOT_STARTED** · **Open PRs/branch:** NEEDS_OWNER_DECISION — #35: IMPLEMENTED_NOT_VERIFIED (CI failing); #36: schema only, duplicate candidate

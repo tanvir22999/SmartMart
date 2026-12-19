@@ -20,7 +20,7 @@ Counts below come from the same data as the status document: 136 FR, 56 NFR, 83 
 **Nowhere (46):** `shop_media`, `offers`, `offer_listings`, `stock_batches`, `expenses`, `order_status_history`, `delivery_information`, `pre_orders`, `payments`, `payment_events`, `transactions`, `refunds`, `return_requests`, `disputes`, `commission_rules`, `commissions`, `seller_payouts`, `subscription_plans`, `subscriptions`, `entitlement_overrides`, `favorite_lists`, `favorites`, `price_alerts`, `reviews`, `review_images`, `conversations`, `messages`, `user_blocks`, `notifications`, `notification_deliveries`, `push_subscriptions`, `complaints`, `complaint_evidence`, `moderation_actions`, `login_events`, `advertisements`, `coupons`, `coupon_redemptions`, `loyalty_entries`, `referrals`, `content_blocks`, `platform_settings`, `ai_pending_actions`, `ai_usage_logs`, `report_summaries`, `api_keys`.
 
 Other schema findings:
-1. **Duplicate order aggregate.** SRS §7.1 principle 4 says "checkouts groups orders, one per shop branch" (`checkouts` → `orders` → `order_items`). PR #35 models `CustomerOrder`/`SellerOrder`/`OrderItem`; PR #36 models `Checkout`/`SellerOrder`/`OrderItem`. Both claim migration timestamp `20261218210000` with different directory names, and both define `SellerOrder`, `OrderItem` and `SellerOrderStatus`; merging both fails. #36's naming matches the SRS more closely; #35 has the executable backend and tests. **NEEDS_OWNER_DECISION:** keep #35 and either rename its models to the SRS names (`checkouts`, `orders`) or record the divergence in the SRS.
+1. **Duplicate order aggregate.** SRS §7.1 principle 4 says "checkouts groups orders, one per shop branch" (`checkouts` → `orders` → `order_items`). PR #35 models `CustomerOrder`/`SellerOrder`/`OrderItem`; PR #36 models `Checkout`/`SellerOrder`/`OrderItem`. Both claim migration timestamp `20261218210000` with different directory names, and both define `SellerOrder`, `OrderItem` and `SellerOrderStatus`; merging both fails. #36's naming matches the SRS more closely; #35 has the executable backend and tests. **RESOLVED (owner, 19 Dec 2026):** #35 is canonical; seller orders are per shop branch; parent status is 3-state; `SellerOrder` uses the exact 12-state SRS machine; #36 is superseded. Original note: keep #35 and either rename its models to the SRS names (`checkouts`, `orders`) or record the divergence in the SRS.
 2. **Migration ordering.** PR #31's `20261218183000_admin_mfa_session_gate` sorts before main's already-merged `…190000`, `…200000`, `…203000`. Fresh databases apply it correctly (it only touches `User`/`UserSession`); databases that already applied later migrations see an out-of-order migration. Rename to a timestamp after `…203000` and before `…210000`.
 3. **Supabase divergence.** Per the owner, the Supabase project has no `_prisma_migrations` table and five Supabase-style migration records. Production reconciliation is a documented owner action; nothing in this stage touched any database.
 4. **Missing constraints/tables:** `order_status_history` appears in no PR; `login_events` is not modelled (`LoginAttempt` stores lockout counters only); `shop_media` has no model (listing media only); `stock_batches` (expiry) absent.
@@ -95,3 +95,21 @@ FR-ADM-001 (MFA) ──► every other FR-ADM-* route
 - GraphQL access is blocked, so review threads were not enumerated (review-comment counts were zero).
 - Diagrams were counted by caption only.
 - Endpoint equivalence mapping (EQUIVALENT_*) is a reviewer judgement and is listed explicitly in the status document.
+
+## 8. Owner decisions recorded 19 December 2026
+
+1. **Order granularity:** per shop branch (SRS §7.1 and §7.4, `orders.branch_id NOT NULL`). FR-CUS-034 text says "per shop"; the inconsistency is documented in the FR-CUS-034 record and resolved in favour of §7.1/§7.4.
+2. **Parent status:** 3-state checkout status; `SellerOrder` keeps the exact 12 SRS states with enforced transitions.
+3. **PR #31 migration:** not renamed. Evidence of where it has been applied is below; approval is required before any rename.
+4. **Commit `56b0217`:** no PR; the optional email OTP test is deferred.
+5. **Ownership:** Agent 1 owns backend order code (`apps/api/src/orders/**`, `reservation.service.ts`, order schema and migration, `orders.e2e-spec.ts`). A separate frontend owner owns `CheckoutPage.tsx` and `CustomerOrders.tsx`. No overlapping edits.
+
+### Evidence: has #31's migration (`20261218183000_admin_mfa_session_gate`) been applied anywhere?
+
+| Place | Evidence | Applied? |
+|---|---|---|
+| Shared Supabase project `SmartMart` (only project in the account) | 5 migration records, 11 public tables, no `AdminMfa` table | **No** |
+| Sandbox PostgreSQL (5 disposable databases) | no `AdminMfa` table, no `_prisma_migrations` table | **No** |
+| GitHub Actions | `migrate deploy` runs only on ephemeral CI databases | not persistent |
+| Hosted API/staging | no deployment config in the repo; earlier Vercel audit found `API_INTERNAL_URL` empty in Production and unset in Preview | none found |
+| Developers' own machines | cannot be inspected from here | **unknown, owner/agents must confirm** |

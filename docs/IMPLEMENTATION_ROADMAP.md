@@ -63,6 +63,10 @@ Rules for every workstream: one PR per workstream, no merge without owner author
 | P3-6 | Admin charts, content, settings, groups, multi-branch, ads, loyalty, coupons, referrals | FR-ADM-003/009/021/022/026, ADD-005..009, SEL-037 | acceptance per FR |
 | P3-7 | POS API, courier API (Won't Have v1) | FR-SEL-019, ADD-011/012 | deferred |
 
+## Owner decisions recorded 19 December 2026
+
+Resolved: #35 canonical (per-branch seller orders, 3-state checkout status, 12-state SRS seller-order machine); #36 superseded; no PR for `56b0217`; ownership split (Agent 1 backend orders, separate owner for `CheckoutPage.tsx`). Open: rename of #31 migration awaits approval after confirmation that no developer database applied it.
+
 ## Owner decisions and external blockers (do not proceed without)
 
 1. Canonical checkout aggregate and naming vs SRS (§7.1); close #36.
