@@ -177,3 +177,15 @@ D17 is conditionally granted, but its exact condition wording was not recovered.
 ## 11. Documentation maintenance
 
 Every report update must include: date (Asia/Dhaka), baseline/head SHA, source type, exact paths, PR/commit links, test run ID + status, known overlap, unresolved dependencies and next task. Mark superseded reports as historical; never delete or silently rewrite an approved original. This index is maintained in a dedicated documentation-only PR and must not be merged with implementation changes.
+
+
+## 12. SRS and cross-agent report alignment (20 Dec 2026)
+
+The consolidated SRS-to-Agent 1/2/3/4 alignment, source authority rules, Owner decision precedence, stale PR #39 corrections, cross-agent dependencies and evidence gates are recorded in [SMARTMART_SRS_CROSS_REPORT_ALIGNMENT_2026-12-20.md](./SMARTMART_SRS_CROSS_REPORT_ALIGNMENT_2026-12-20.md).
+
+**All agents must read this report before checkout, payment, reservation, Seller/Admin UI or customer-order work.** In particular:
+- PR #39 remains open Draft/unmerged; its older #35-canonical / #36-superseded and Agent 1 backend ownership statements conflict with later Owner-approved D4/D5 and must not be followed.
+- D2 branch-level Order grouping, O-01/B-01 Checkout-scoped Payment, R-05 PaymentEvent COD evidence, R-01/R-03 reservation separation, D18 redelivery policy and conditional D17 authorization govern over older SRS wording/proposals.
+- Exact Physical Schema V2 and complete Payment & Reservation Contract v1 remain NOT RECOVERED. The SRS and decision summaries do not replace them.
+- Detailed per-requirement SRS tracking remains in PR #39 until separately reviewed/merged; its status is not mainline while the PR remains open.
+- This index/report does not authorize implementation beyond D17's conditions, schema/migration execution, shared DB operations, PR merges or deployment.
