@@ -10,7 +10,7 @@
 
 **Schema compatibility: BLOCKED for Checkout/Order/Payment acceptance.** The exact approved Physical Schema Specification V2 and complete Payment & Reservation Technical Contract v1 were not recovered from the inspected repository/project sources. Do not reconstruct them or substitute the SRS, predecessor proposals, PR schema drafts or V5 summary.
 
-**D17:** The latest Owner instruction in the 20 Dec 2026 coordination task states conditional implementation authorization is **GRANTED**. This supersedes the earlier V5 status prospectively. It does not authorize shared database migration execution, shared database data changes, implementation PR merges or deployment. Each remains separately gated.
+**D17:** Conditional implementation authorization is **GRANTED** by the Owner correction recorded 20 Dec 2026 (conversation-derived), superseding the earlier V5 status prospectively. The exact D17 condition wording/source attachment was not recovered and must not be reconstructed. Earlier Owner context identified prerequisite decision gates to verify before dependent implementation: (1) physical schema approval; (2) D9 reservation lifecycle resolution; (3) defined/approved D13 quote-fingerprint and idempotency contract; (4) approved COD representation/API; and (5) D18 settlement-policy confirmation. The list is the previously identified gate set, not a substitute for the missing exact D17 wording. Exact specification verification remains BLOCKED and technical readiness is NOT ESTABLISHED. D17 does not itself approve schema, migrations, shared DB execution/data changes, PR merges or deployment; each remains separately gated.
 
 Evidence labels:
 - **VERIFIED_FROM_BASELINE_SOURCE:** exact repository file/tree at `6b2a89336dd7c3a8b0057329bb446dab5df03cc2`.
@@ -55,7 +55,7 @@ The repository baseline includes 21 migration directories through `2026121820300
 | D2 | Unique Order per `(checkoutId, shopId, branchId)`, mandatory branch, DB shop/branch consistency. Not implemented on baseline; exact composite unique/FK must be inspected in V2. |
 | D3 | Atomic all-or-nothing placement including grouped Orders, items, reservations, Inventory and StockMovement. No canonical placement transaction on baseline. |
 | D4 | PR #36 logical starting point only, not approved unchanged; PR #35 excluded from same migration lineage under the earlier approved direction. Both currently open Draft PRs. PR #35 latest body claims consolidation; this is a proposal requiring Owner/Agent2/Agent3 reconciliation, not a policy change. |
-| D5 | Agent 2 owns schema/migrations/DB enforcement; Agent 3 owns NestJS transaction/business rules. |
+| D5 | Agent 1 owns customer frontend; Agent 2 owns Prisma schema/config, migrations, DB constraints/indexes, RLS and grants; Agent 3 owns NestJS backend/API/DTO/guards/services and transaction orchestration; Agent 4 owns Seller/Admin frontend; Owner owns policy decisions and approval gates. |
 | D6 | COD-first; no simulated online payment. |
 | D7 | No quote-time reservation; reserve only during successful placement after revalidation. |
 | D8 | Checkout-scoped Payment starts PENDING; PaymentEvent COD collection is auditable/idempotent; PAID only after approved delivery/collection completion condition. Models absent on baseline. |
@@ -67,7 +67,7 @@ The repository baseline includes 21 migration directories through `2026121820300
 | D14 | Agent 3 owns reservation backend business rules; Agent 2 owns physical constraints. |
 | D15 | Agent 3 owns seller backend rules; Agent 2 owns DB constraints. |
 | D16 | Server-side Admin authorization, tenant isolation, sensitive-action audit and ordinary-user audit immutability. Verify MFA and audit retention details against exact approved source. |
-| D17 | **CONDITIONALLY GRANTED** by latest Owner instruction. Does not grant DB execution, merge or deploy permission. |
+| D17 | **CONDITIONALLY GRANTED**; exact condition wording unavailable. Previously identified prerequisite decision gates: physical schema approval, D9 resolution, D13 quote/idempotency contract, COD representation/API approval and D18 settlement-policy confirmation. Technical readiness not established. Separate schema/migration/DB/merge/deploy gates remain. |
 | D18 | Refund only on customer request; otherwise redelivery without second collection; seller selects date; product must be available. No invented restock or refund rules. |
 
 ## 5. R-01–R-05 compatibility
@@ -120,7 +120,7 @@ V5 supplied report and prior Agent 3 ownership manifest establish these baseline
 
 ## 10. Approval boundaries
 
-D17 is conditionally granted. This report and the documentation PR do not authorize:
+D17 is conditionally granted, but exact condition wording was not recovered. The prerequisite decision gates above remain to be verified; no missing wording is inferred. Technical readiness is not established. This report and the documentation PR do not authorize:
 - applying any migration to shared/production Supabase or PostgreSQL;
 - writing or modifying shared database data;
 - merging any implementation PR;

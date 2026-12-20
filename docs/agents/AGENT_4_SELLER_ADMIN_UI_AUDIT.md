@@ -37,6 +37,10 @@ Agent 4 owns Seller and Admin frontend implementation and UI acceptance. Agent 3
 
 The exact **Agent 4 Seller & Admin UI Acceptance Audit** source document was not found in the inspected repository or project files. **NOT RECOVERED — VERIFICATION BLOCKED.** The current PR descriptions above are not a substitute for its full acceptance matrix, visual evidence or test mapping.
 
+## D17 and implementation-readiness boundary
+
+D17 conditional implementation authorization is recorded as GRANTED by the Owner correction on 20 Dec 2026. The exact condition wording was not recovered. Previously identified prerequisite decision gates for dependent checkout/order UI work—physical schema approval, D9 resolution, D13 quote/idempotency contract, COD representation/API approval and D18 settlement-policy confirmation—remain to be verified. Technical readiness is not established. This does not approve schema/migration/database operations, PR merge or deployment.
+
 ## Acceptance gaps / next work
 
 1. Recover the exact Agent 4 acceptance audit and preserve its original contents/version.

@@ -23,6 +23,10 @@ Agent 1 owns customer frontend implementation and acceptance: customer cart/quot
 ### Prior report evidence
 A Library copy named `AGENT1_CUSTOMER_API_CONTRACT_REVIEW.md` was found in project material. It records read-only checks against baseline `6b2a89336dd7c3a8b0057329bb446dab5df03cc2`, PR #35 and #36 heads, and an explicit inability to download one raw CI failure log (HTTP 403). It is not a canonical repository file and is not the requested complete Final Customer API Reconciliation / Frontend-Backend Gap Matrix. That exact final report is **NOT RECOVERED — VERIFICATION BLOCKED**.
 
+## D17 and implementation-readiness boundary
+
+D17 conditional implementation authorization is recorded as GRANTED by the Owner correction on 20 Dec 2026. Its exact condition wording was not recovered. Previously identified prerequisite decision gates—physical schema approval, D9 resolution, D13 quote/idempotency contract, COD representation/API approval and D18 settlement-policy confirmation—remain to be verified before dependent checkout work. Technical readiness is not established. Schema/migration/database-operation, PR merge and deployment approvals remain separate.
+
 ## Remaining work
 
 1. Inspect current #35/#36 heads and their live diffs before integrating; do not treat the PR body as proof.

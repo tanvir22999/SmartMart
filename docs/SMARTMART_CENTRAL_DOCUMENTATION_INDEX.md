@@ -44,9 +44,9 @@ Before starting or continuing work, every agent must:
 | Existing development and integration handoffs | Historical snapshots; verify dates/SHAs before relying on them. | `docs/DEVELOPMENT_HANDOFF.md`, `docs/IMPLEMENTATION_CONTINUATION.md`, `docs/INTEGRATION_HANDOFF.md`, `docs/IMPLEMENTATION_STATUS.md`. |
 | UI foundation mapping | Existing main document; limited UI foundation scope, not complete acceptance. | `docs/UI_UX_SRS_MAPPING.md`. |
 
-### 3.1 Approved D1–D18 direction (policy register)
+### 3.1 Owner D1–D18 decision register — approved direction and unresolved elements
 
-The entries below preserve the latest available Owner-decision context. Where exact clause text is missing, do not expand it beyond the stated direction.
+The entries below summarize the latest available Owner-decision context; they are not substitutes for the unrecovered original specifications. Items explicitly marked unresolved remain unresolved. Do not expand any entry beyond its stated direction.
 
 | ID | Current direction / status |
 |---|---|
@@ -66,10 +66,10 @@ The entries below preserve the latest available Owner-decision context. Where ex
 | D14 | Agent 3 owns reservation backend business rules; Agent 2 owns physical constraints. |
 | D15 | Agent 3 owns seller backend business rules; server-side tenant/shop/branch authorization and Agent 2 database integrity are both required. |
 | D16 | Privileged Admin actions require server authorization, tenant isolation, sensitive-action audit and ordinary-user audit immutability. MFA/retention details must be verified against approved source. |
-| D17 | **CONDITIONAL IMPLEMENTATION AUTHORIZATION GRANTED** by the latest Owner instruction in the 20 Dec 2026 task. This does not authorize shared database migration execution/data writes, implementation PR merge, deployment, or bypassing separate gates. Preserve the earlier V5 `NOT GRANTED` wording as historical evidence; this index records the later status. |
+| D17 | **CONDITIONAL IMPLEMENTATION AUTHORIZATION GRANTED** by the Owner correction recorded 20 Dec 2026 (conversation-derived). The exact D17 condition wording/source attachment was not recovered; do not invent it. Earlier Owner context identified prerequisite decision gates that must be verified before dependent implementation: physical schema approval; resolution of D9; a defined/approved D13 quote-fingerprint and idempotency contract; approved COD representation/API; and D18 settlement-policy confirmation. Technical readiness and exact specification verification remain NOT ESTABLISHED/BLOCKED. This grant does not itself approve a schema, migration, shared DB operation/data write, PR merge or deployment. Preserve the earlier V5 `NOT GRANTED` wording as historical evidence. |
 | D18 | On failed delivery, refund only if the customer requests it; otherwise preserve the original payment and arrange redelivery without collecting the already-paid amount again. Seller determines date; product must be available. Do not invent restocking duties, refund formulas or extra policy. |
 
-### 3.2 Approved R-01–R-05 direction
+### 3.2 Owner R-01–R-05 decision register
 
 | ID | Binding direction |
 |---|---|
@@ -157,7 +157,7 @@ Merged PR #34 added Seller branch delivery settings (delivery methods/zones/exce
 | PR merge approval | Specific PR/head/base after review and checks. | Production deployment. |
 | Deployment approval | Specific artifact/environment and release/rollback plan. | Any unapproved database operation. |
 
-D17 is conditionally granted per the latest task instruction, but all separate gates above remain. No shared DB migration, shared-data mutation, merge or deployment is authorized by this documentation PR.
+D17 is conditionally granted, but its exact condition wording was not recovered. The previously identified prerequisite decision gates listed in D17 remain to be verified; this index does not assert that the list is exhaustive or quote the missing condition text. Technical readiness remains unestablished. All separate schema, migration, database-operation, merge and deployment gates above remain. No shared DB migration, shared-data mutation, merge or deployment is authorized by this documentation PR.
 
 ## 10. Outstanding blockers and dependencies
 

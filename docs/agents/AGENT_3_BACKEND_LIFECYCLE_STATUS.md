@@ -34,6 +34,10 @@ Existing temporary reservation service is not the approved OrderReservation life
 - Exact standalone **Agent 3 Backend Lifecycle & Transaction Reconciliation Report J-01–J-14** is **NOT RECOVERED — VERIFICATION BLOCKED**. The V5 report is not represented as that report.
 - Prior Agent 3 ownership manifest and backend readiness/API contract material were found in Library sources. Their test inventory and source observations are historical reports, not fresh test execution in this PR.
 
+## D17 and implementation-readiness boundary
+
+D17 conditional implementation authorization is recorded as GRANTED by the Owner correction on 20 Dec 2026. The exact condition wording/source attachment was not recovered. Previously identified prerequisite decision gates are physical schema approval, D9 resolution, D13 quote-fingerprint/idempotency contract, COD representation/API approval and D18 settlement-policy confirmation; verify these before dependent lifecycle implementation. This does not establish technical readiness or approve schema, migration execution, shared database writes, PR merge or deployment. Those gates remain separate.
+
 ## Work remaining
 
 1. Recover and publish the exact J-01–J-14 report; preserve original version/contents.
