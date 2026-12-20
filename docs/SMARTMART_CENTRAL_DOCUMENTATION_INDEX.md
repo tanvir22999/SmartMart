@@ -189,3 +189,10 @@ The consolidated SRS-to-Agent 1/2/3/4 alignment, source authority rules, Owner d
 - Exact Physical Schema V2 and complete Payment & Reservation Contract v1 remain NOT RECOVERED. The SRS and decision summaries do not replace them.
 - Detailed per-requirement SRS tracking remains in PR #39 until separately reviewed/merged; its status is not mainline while the PR remains open.
 - This index/report does not authorize implementation beyond D17's conditions, schema/migration execution, shared DB operations, PR merges or deployment.
+
+
+## 13. Agent 2 consolidated schema/database compatibility audit (20 Dec 2026)
+
+The complete read-only inventory, SRS entity mapping, D1–D18/R-01–R-05 compatibility matrix, PR #35/#36 lineage conflict, constraint/index/security gap register, missing-specification dependencies, safe preparation backlog, Agent 1/3/4 integration requirements, and migration acceptance/rollback checklist are recorded in [AGENT_2_CONSOLIDATED_SCHEMA_DATABASE_COMPATIBILITY_AUDIT_2026-12-20.md](./agents/AGENT_2_CONSOLIDATED_SCHEMA_DATABASE_COMPATIBILITY_AUDIT_2026-12-20.md).
+
+**Status:** schema/migration readiness NOT ESTABLISHED. The audit is read-only; exact Physical Schema V2 and complete approved Payment & Reservation Contract v1 remain NOT RECOVERED. This report does not approve schema changes, migration execution, shared DB writes, PR merges or deployment. All evidence limitations and separate Owner approval gates remain binding.
