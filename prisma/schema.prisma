@@ -764,3 +764,88 @@ model InventoryDeliveryException {
 
   inventory Inventory @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
 }
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  COD
+  ONLINE
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+model Order {
+  id                  String      @id @default(uuid()) @db.Uuid
+  customerId          String      @db.Uuid
+  idempotencyKey      String      @db.VarChar(128)
+  status              OrderStatus @default(PENDING)
+  paymentMethod       PaymentMethod @default(COD)
+  paymentStatus       PaymentStatus @default(PENDING)
+  subtotal            Decimal     @db.Decimal(12, 2)
+  deliveryCharge      Decimal     @db.Decimal(12, 2)
+  total               Decimal     @db.Decimal(12, 2)
+  addressId           String?     @db.Uuid
+  recipientName       String      @db.VarChar(120)
+  recipientPhone      String      @db.VarChar(14)
+  deliveryDistrict    String      @db.VarChar(60)
+  deliveryArea        String      @db.VarChar(80)
+  deliveryLine        String      @db.VarChar(250)
+  createdAt           DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime    @updatedAt @db.Timestamptz(6)
+
+  subOrders           SubOrder[]
+
+  @@unique([customerId, idempotencyKey])
+  @@index([customerId, createdAt])
+}
+
+model SubOrder {
+  id                  String         @id @default(uuid()) @db.Uuid
+  orderId             String         @db.Uuid
+  shopId              String         @db.Uuid
+  branchId            String         @db.Uuid
+  status              OrderStatus    @default(PENDING)
+  deliveryMethod      DeliveryMethod
+  subtotal            Decimal        @db.Decimal(12, 2)
+  deliveryCharge      Decimal        @db.Decimal(12, 2)
+  total               Decimal        @db.Decimal(12, 2)
+  estimatedMinMinutes Int?
+  estimatedMaxMinutes Int?
+  createdAt           DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime       @updatedAt @db.Timestamptz(6)
+
+  order               Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  items               OrderItem[]
+
+  @@index([orderId])
+  @@index([shopId, branchId])
+}
+
+model OrderItem {
+  id              String   @id @default(uuid()) @db.Uuid
+  subOrderId      String   @db.Uuid
+  inventoryId     String   @db.Uuid
+  listingId       String   @db.Uuid
+  title           String   @db.VarChar(200)
+  unitPrice       Decimal  @db.Decimal(12, 2)
+  quantity        Decimal  @db.Decimal(12, 3)
+  lineSubtotal    Decimal  @db.Decimal(12, 2)
+  createdAt       DateTime @default(now()) @db.Timestamptz(6)
+
+  subOrder        SubOrder @relation(fields: [subOrderId], references: [id], onDelete: Cascade)
+
+  @@index([subOrderId])
+  @@index([inventoryId])
+}
