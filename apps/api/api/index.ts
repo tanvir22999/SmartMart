@@ -1,7 +1,7 @@
-import { NestFactory } from '@nestjs/core';
+﻿import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import express, { Request, Response } from 'express';
-import { AppModule } from '../src/app.module';
+import { AppModule } from '../src/app.module.js';
 
 const server = express();
 let isInitialized = false;
