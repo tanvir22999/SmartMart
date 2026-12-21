@@ -70,8 +70,19 @@ export class AdminMfaService {
     const secret = existing ? decryptTotpSecret(existing.secretCiphertext) : newTotpSecret();
     const secretCiphertext = existing?.secretCiphertext ?? encryptTotpSecret(secret);
     if (!existing) {
-      await this.prisma.adminMfa.create({
-        data: { userId, secretCiphertext },
+      await this.prisma.$transaction(async (tx) => {
+        await tx.adminMfa.create({
+          data: { userId, secretCiphertext },
+        });
+        await tx.auditLog.create({
+          data: {
+            actorId: userId,
+            action: 'ADMIN_MFA_SETUP',
+            entityType: 'AdminMfa',
+            entityId: userId,
+            after: { setupStarted: true },
+          },
+        });
       });
     }
 
