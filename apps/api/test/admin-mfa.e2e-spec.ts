@@ -188,5 +188,38 @@ describe.skipIf(!testDatabase)('Administrator MFA and access gate (e2e)', () => 
       .set('Authorization', auth)
       .send({ code: recovery })
       .expect(401);
+
+    // A second login creates a distinct, unverified server-side session.
+    const secondLogin = await http().post('/api/v1/admin/auth/login')
+      .send({ identifier: email, password }).expect(200);
+    const secondAuth = `Bearer ${secondLogin.body.accessToken}`;
+    const secondSessionId = JSON.parse(
+      Buffer.from(secondLogin.body.accessToken.split('.')[1], 'base64url').toString('utf8'),
+    ).sid as string;
+    await http().get('/api/v1/admin/users').set('Authorization', secondAuth).expect(401);
+    await http().post('/api/v1/admin/auth/mfa/verify')
+      .set('Authorization', secondAuth)
+      .send({ code: enabled.body.backupCodes[1] })
+      .expect(200);
+    await http().get('/api/v1/admin/users').set('Authorization', secondAuth).expect(200);
+
+    // AuthGuard must reject both expired and explicitly revoked sessions.
+    await prisma.userSession.update({
+      where: { id: secondSessionId },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+    await http().get('/api/v1/admin/users').set('Authorization', secondAuth).expect(401);
+
+    const thirdLogin = await http().post('/api/v1/admin/auth/login')
+      .send({ identifier: email, password }).expect(200);
+    const thirdAuth = `Bearer ${thirdLogin.body.accessToken}`;
+    const thirdSessionId = JSON.parse(
+      Buffer.from(thirdLogin.body.accessToken.split('.')[1], 'base64url').toString('utf8'),
+    ).sid as string;
+    await prisma.userSession.update({
+      where: { id: thirdSessionId },
+      data: { revokedAt: new Date() },
+    });
+    await http().get('/api/v1/admin/users').set('Authorization', thirdAuth).expect(401);
   });
 });
