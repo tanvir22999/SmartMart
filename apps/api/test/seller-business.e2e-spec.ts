@@ -353,8 +353,9 @@ describe.skipIf(!testDatabase)('Seller business registration (e2e)', () => {
       .delete(`/api/v1/seller/listings/${listing.id}/media/${mediaId}`)
       .set('Authorization', other.auth)
       .expect(404);
+    // Seller-private listing detail (including its media metadata) is tenant-scoped.
     await request(app.getHttpServer())
-      .get(`/api/v1/files/listing-media/${mediaId}`)
+      .get(`/api/v1/seller/listings/${listing.id}`)
       .set('Authorization', other.auth)
       .expect(404);
     const afterMedia = await prisma.listingMedia.findUnique({
