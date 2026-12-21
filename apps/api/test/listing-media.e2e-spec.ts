@@ -298,7 +298,7 @@ describe.skipIf(!testDatabase)('Listing media upload and management (e2e)', () =
     const two = await newListing(s);
     const fileId = await uploadPng(s.auth);
     const results = await Promise.all([attach(s, one, fileId), attach(s, two, fileId)]);
-    const codes = results.map((r) => r.status).sort();
+    const codes = results.map((r) => r.status).sort((x, y) => x - y);
     expect(codes.filter((c) => c === 201)).toHaveLength(1);
     expect(await prisma.listingMedia.count({ where: { fileId } })).toBe(1);
   });
