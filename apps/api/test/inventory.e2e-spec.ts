@@ -565,4 +565,64 @@ describe.skipIf(!testDatabase)('Seller inventory and stock history (e2e)', () =>
     await http().get('/api/v1/seller/inventory/offline-sales?from=2026-12-20&to=2026-12-10')
       .set('Authorization', s.auth).expect(400);
   });
+
+  it('archives a listing after a completed offline sale while preserving its historical sale and stock ledger', async () => {
+    const s = await seller();
+    await activateSeller(s);
+    const item = await listing(s);
+    const inventory = await prisma.inventory.findFirst({ where: { listingId: item.id } });
+    const reference = randomUUID();
+
+    const recorded = await http().post('/api/v1/seller/inventory/offline-sales')
+      .set('Authorization', s.auth)
+      .send({ branchId: s.branchId, reference, items: [{ inventoryId: inventory.id, quantity: 2, unitPrice: 150 }] })
+      .expect(201);
+    const saleId = recorded.body.sale.id;
+
+    await http().delete(`/api/v1/seller/listings/${item.id}`)
+      .set('Authorization', s.auth)
+      .expect(204);
+
+    const archived = await prisma.listing.findUnique({
+      where: { id: item.id },
+      select: { status: true, deletedAt: true },
+    });
+    expect(archived.status).toBe('ARCHIVED');
+    expect(archived.deletedAt).toBeInstanceOf(Date);
+
+    const historicalSale = await prisma.offlineSale.findUnique({
+      where: { id: saleId },
+      include: { lines: true },
+    });
+    expect(historicalSale).toBeDefined();
+    expect(historicalSale.status).toBe('COMPLETED');
+    expect(Number(historicalSale.totalAmount)).toBe(300);
+    expect(historicalSale.lines).toHaveLength(1);
+    expect(historicalSale.lines[0].inventoryId).toBe(inventory.id);
+    expect(historicalSale.lines[0].sku).toBe(item.sku);
+    expect(historicalSale.lines[0].productName).toBe(item.title);
+    expect(Number(historicalSale.lines[0].quantity)).toBe(2);
+    expect(Number(historicalSale.lines[0].unitPrice)).toBe(150);
+    expect(Number(historicalSale.lines[0].lineTotal)).toBe(300);
+
+    const saleHistory = await http().get('/api/v1/seller/inventory/offline-sales')
+      .set('Authorization', s.auth)
+      .expect(200);
+    expect(saleHistory.body.items.map((sale: { id: string }) => sale.id)).toContain(saleId);
+
+    const movement = await prisma.stockMovement.findFirst({
+      where: { inventoryId: inventory.id, type: 'SALE_OFFLINE' },
+    });
+    expect(movement).toBeDefined();
+    expect(Number(movement.onHandDelta)).toBe(-2);
+
+    // An archived listing cannot be sold again; the rejected request writes nothing.
+    await http().post('/api/v1/seller/inventory/offline-sales')
+      .set('Authorization', s.auth)
+      .send({ branchId: s.branchId, reference: randomUUID(), items: [{ inventoryId: inventory.id, quantity: 1 }] })
+      .expect(404);
+    expect(await prisma.offlineSale.count({ where: { sellerId: s.id } })).toBe(1);
+    expect(await prisma.stockMovement.count({ where: { inventoryId: inventory.id, type: 'SALE_OFFLINE' } })).toBe(1);
+  });
+
 });
