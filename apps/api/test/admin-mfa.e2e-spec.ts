@@ -221,5 +221,19 @@ describe.skipIf(!testDatabase)('Administrator MFA and access gate (e2e)', () => 
       data: { revokedAt: new Date() },
     });
     await http().get('/api/v1/admin/users').set('Authorization', thirdAuth).expect(401);
+
+    const throttledLogin = await http().post('/api/v1/admin/auth/login')
+      .send({ identifier: email, password }).expect(200);
+    const throttledAuth = `Bearer ${throttledLogin.body.accessToken}`;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await http().post('/api/v1/admin/auth/mfa/verify')
+        .set('Authorization', throttledAuth)
+        .send({ code: '000000' })
+        .expect(401);
+    }
+    await http().post('/api/v1/admin/auth/mfa/verify')
+      .set('Authorization', throttledAuth)
+      .send({ code: '000000' })
+      .expect(429);
   });
 });
