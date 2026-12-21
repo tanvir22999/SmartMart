@@ -224,6 +224,7 @@ jobs:
           before_checksums="$RUNNER_TEMP/admin-mfa-before-checksums.txt"
           after_checksums="$RUNNER_TEMP/admin-mfa-after-checksums.txt"
           redeploy_log="$RUNNER_TEMP/admin-mfa-ledger-gap-deploy.log"
+          pending_status_log="$RUNNER_TEMP/admin-mfa-pending-status.log"
 
           cleanup() {
             if [[ -d "$saved_dir" && ! -d "$migration_dir" ]]; then
@@ -269,7 +270,16 @@ jobs:
 
           # Introduce the previously pending MFA migration after later main migrations.
           mv "$saved_dir" "$migration_dir"
-          DATABASE_URL="$late_url" npx prisma migrate status --schema prisma/schema.prisma
+          if DATABASE_URL="$late_url" npx prisma migrate status --schema prisma/schema.prisma > "$pending_status_log" 2>&1; then
+            status_code=0
+          else
+            status_code=$?
+          fi
+          if ! grep -Fq "$admin_mfa" "$pending_status_log"; then
+            cat "$pending_status_log"
+            echo "Prisma migrate status did not identify the pending Admin MFA migration (exit $status_code)."
+            exit 1
+          fi
           DATABASE_URL="$late_url" npx prisma migrate deploy --schema prisma/schema.prisma
           psql "$late_url" -At -F '|' -v ON_ERROR_STOP=1 -c "SELECT migration_name, checksum FROM \"_prisma_migrations\" WHERE migration_name <> '$admin_mfa' ORDER BY migration_name;" > "$after_checksums"
           diff -u "$before_checksums" "$after_checksums"
