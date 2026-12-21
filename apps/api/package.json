@@ -7,7 +7,7 @@
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {
-    "build": "npx prisma7 generate --schema=../../prisma/schema.prisma && npx nest build",
+    "build": "npx prisma7 generate --schema=prisma/schema.prisma && npx nest build",
     "deploy": "nest deploy",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start --env-file .env",
