@@ -130,7 +130,7 @@ Vercel preview failures on all PRs are quota errors (`api-deployments-free-per-d
 | FR-CUS-031 | Presence, unread and message alerts | S | 3 | NOT_STARTED | – |
 | FR-CUS-032 | Block and report in chat | M | 3 | NOT_STARTED | – |
 | FR-CUS-033 | Shopping cart | M | 3 | PARTIALLY_VERIFIED | – |
-| FR-CUS-034 | Multi-shop checkout and place order | M | 3 | NOT_STARTED | NEEDS_OWNER_DECISION — #35: IMPLEMENTED_NOT_VERIFIED (CI failing); #36: schema only, duplicate candidate |
+| FR-CUS-034 | Multi-shop checkout and place order | M | 3 | NOT_STARTED | BLOCKED — canonical schema not approved (D1/D4). #35 (non-canonical `CustomerOrder`/`SellerOrder`, CI failing) and #36 (schema only, `SellerOrder`) are evidence, not the approved design |
 | FR-CUS-035 | Order tracking | M | 3 | NOT_STARTED | #35: partial (status on order detail) |
 | FR-CUS-036 | Cancel an order [Added] | M | 3 | NOT_STARTED | #35: IMPLEMENTED_NOT_VERIFIED (customer cancel + reservation release) |
 | FR-CUS-037 | Cash on Delivery | M | 3 | NOT_STARTED | #35: IMPLEMENTED_NOT_VERIFIED (COD opt-in, collection, summary) |
@@ -324,7 +324,7 @@ Each record gives the SRS wording (faithful extract), acceptance criteria and th
 - **CI evidence:** PR #30 run 50296674824
 - **Missing implementation:** Historical order snapshots need checkout (PR #35 snapshots addresses); no API e2e file for addresses.
 - **Dependencies:** FR-CUS-034
-- **Next action:** Verify snapshot immutability once #35 lands.
+- **Next action:** Verify snapshot immutability once the canonical checkout stores address snapshots.
 
 #### FR-CUS-006 — Order and purchase history
 - **Priority / phase:** Must Have · Phase 3
@@ -341,7 +341,7 @@ Each record gives the SRS wording (faithful extract), acceptance criteria and th
 - **CI evidence:** #35 head f659306: FAIL (TS2531)
 - **Missing implementation:** Not on main. Reorder and pagination acceptance unverified.
 - **Dependencies:** FR-CUS-034
-- **Next action:** Fix #35 CI, then audit history UI against SRS.
+- **Next action:** Build order history on the canonical `Order` API (Agent 1/Agent 3), then audit the UI against the SRS.
 
 #### FR-CUS-007 — Account deletion and data export [Added]
 - **Priority / phase:** Should Have · Phase 5
@@ -804,10 +804,10 @@ Each record gives the SRS wording (faithful extract), acceptance criteria and th
 
 #### FR-CUS-034 — Multi-shop checkout and place order
 - **Priority / phase:** Must Have · Phase 3
-- **Decision record (19 Dec 2026, owner):** PR #35 is the canonical checkout. Seller orders are created **per shop branch** (SRS §7.1 and §7.4: `orders.branch_id NOT NULL`). The FR-CUS-034 description says "a separate seller order per shop"; this is an **SRS inconsistency**, resolved in favour of §7.1/§7.4 and recorded here. For a shop with one branch the two readings coincide (the "3 shops → 3 seller orders" acceptance criterion holds). The parent record uses a 3-state checkout status (PLACED, CANCELLED, COMPLETED); `SellerOrder` uses the exact 12-state SRS state machine (§6.10) with enforced transitions (FR-CUS-035: illegal transition → 409). PR #36 is superseded and will not be merged.
+- **Decision record (Owner register, supersedes the 19 Dec 2026 note that named #35 canonical):** D1 — `Checkout` → `Order` (table `orders`) → `OrderItem` (table `order_items`); no `CustomerOrder` or `SellerOrder` model. D2 / Order grouping — one `Order` per distinct `(checkoutId, shopId, branchId)`, `branchId` mandatory, one Checkout may span several branches of the same shop (SRS §7.1/§7.4: `orders.branch_id NOT NULL`; the FR-CUS-034 wording "per shop" is an SRS inconsistency resolved in favour of §7.1/§7.4). D4 — PR #36 is the sole logical migration starting point but is **not approved unchanged**; PR #35's migration must not be applied in the same lineage. O-01/B-01 — exactly one `Payment` per Checkout, created `PENDING` in the placement transaction. The 3-state checkout status (PLACED, CANCELLED, COMPLETED) and the 12-state SRS order machine (§6.10) are earlier Owner decisions not restated in the D1–D18 register; they are carried forward **pending Owner confirmation**.
 - **SRS description:** Choose address and delivery method per shop and place one checkout that creates a separate seller order per shop.
 - **Acceptance criteria:** A cart from 3 shops creates 1 checkout and 3 seller orders; 50 concurrent buyers of 1 unit produce exactly 1 success.
-- **Status on main:** **NOT_STARTED** · **Open PRs/branch:** NEEDS_OWNER_DECISION — #35: IMPLEMENTED_NOT_VERIFIED (CI failing); #36: schema only, duplicate candidate
+- **Status on main:** **NOT_STARTED** · **Open PRs/branch:** BLOCKED — canonical schema not approved (D1/D4); #35: non-canonical implementation, CI failing; #36: schema only (logical start)
 - **Frontend:** #35: CheckoutPage.tsx (158 lines)
 - **Backend:** #35: orders/orders.service.ts (603 lines), reservation.service.ts rewrite
 - **API:** #35: POST /me/orders (quote when confirmGrandTotal absent). SRS: POST /checkouts/quote, POST /checkouts
@@ -816,9 +816,9 @@ Each record gives the SRS wording (faithful extract), acceptance criteria and th
 - **Unit tests:** #35: orders.service.spec.ts
 - **Integration/E2E tests:** #35: orders.e2e-spec.ts (3-shop checkout, rollback, 50/100 concurrent buyers) — typecheck failure
 - **CI evidence:** #35: FAIL (TS2531); #36: success (schema only)
-- **Missing implementation:** Canonical aggregate undecided; contract diverges from SRS endpoint names; payment method selection (online) absent; UI thin.
+- **Missing implementation:** Canonical schema and migration not yet approved (exact physical specification and Payment & Reservation contract not recovered); `Payment`, `PaymentEvent`, `OrderReservation` and durable idempotency do not exist; #35 contract diverges from SRS endpoint names (`POST /checkouts/quote`, `POST /checkouts`); online payment is out of Release 1 (COD only, D6); UI thin.
 - **Dependencies:** FR-CUS-033, FR-CUS-005, FR-SEL-028, FR-SEL-014
-- **Next action:** Owner decision: #35 canonical, close #36.
+- **Next action:** Agent 2 reconciles #36 into the canonical schema (D4); Agent 3 freezes the quote/placement contract (D13). Both need Owner approval before implementation; no PR is to be closed or merged without Owner authorization.
 
 #### FR-CUS-035 — Order tracking
 - **Priority / phase:** Must Have · Phase 3
@@ -835,7 +835,7 @@ Each record gives the SRS wording (faithful extract), acceptance criteria and th
 - **CI evidence:** –
 - **Missing implementation:** No status-history table in any PR; no seller status updates.
 - **Dependencies:** FR-CUS-034, FR-SEL-026
-- **Next action:** After #35.
+- **Next action:** After the canonical checkout (D1/D4) is implemented.
 
 #### FR-CUS-036 — Cancel an order [Added]
 - **Priority / phase:** Must Have · Phase 3
@@ -852,7 +852,7 @@ Each record gives the SRS wording (faithful extract), acceptance criteria and th
 - **CI evidence:** #35: FAIL
 - **Missing implementation:** Seller-side cancel/reject absent; endpoint path differs from SRS.
 - **Dependencies:** FR-CUS-034
-- **Next action:** After #35.
+- **Next action:** After the canonical checkout (D1/D4) is implemented.
 
 #### FR-CUS-037 — Cash on Delivery
 - **Priority / phase:** Must Have · Phase 3
@@ -869,7 +869,7 @@ Each record gives the SRS wording (faithful extract), acceptance criteria and th
 - **CI evidence:** #35: FAIL
 - **Missing implementation:** Commission/ledger postings absent.
 - **Dependencies:** FR-CUS-034, FR-ADM-018
-- **Next action:** After #35.
+- **Next action:** After the canonical checkout (D1/D4) is implemented.
 
 #### FR-CUS-038 — Online payment
 - **Priority / phase:** Must Have · Phase 5
@@ -1195,7 +1195,7 @@ Each record gives the SRS wording (faithful extract), acceptance criteria and th
 - **CI evidence:** merged via the PR #3/#5/#6/#7/#8 integration; CI run id not recorded in the pre-Stage-2 document
 - **Missing implementation:** Reservation is not yet tied to checkout on main; expiry runs from an in-process setInterval (not multi-instance safe, NFR-REL-03/05). The earlier status document said the 100-way test was missing; the test exists.
 - **Dependencies:** FR-CUS-034
-- **Next action:** Re-run after #35 merge.
+- **Next action:** Re-run reservation regression tests after the canonical checkout transaction is implemented (Agent 3).
 
 #### FR-SEL-015 — Record offline sale manually
 - **Priority / phase:** Must Have · Phase 2
@@ -1263,7 +1263,7 @@ Each record gives the SRS wording (faithful extract), acceptance criteria and th
 - **CI evidence:** merged via the PR #3/#5/#6/#7/#8 integration; CI run id not recorded in the pre-Stage-2 document
 - **Missing implementation:** No mixed online/offline concurrency test; online orders not on main.
 - **Dependencies:** FR-CUS-034
-- **Next action:** After #35.
+- **Next action:** After the canonical checkout (D1/D4) is implemented.
 
 #### FR-SEL-019 — POS integration API
 - **Priority / phase:** Could Have · Phase 7
@@ -1382,7 +1382,7 @@ Each record gives the SRS wording (faithful extract), acceptance criteria and th
 - **CI evidence:** –
 - **Missing implementation:** No seller order list or accept/reject on main or in any PR.
 - **Dependencies:** FR-CUS-034
-- **Next action:** After #35.
+- **Next action:** After the canonical checkout (D1/D4) is implemented.
 
 #### FR-SEL-026 — Prepare orders, update status and cancel
 - **Priority / phase:** Must Have · Phase 3
@@ -2668,9 +2668,9 @@ Each record gives the SRS wording (faithful extract), acceptance criteria and th
 | expenses | Sales | – | – | NOT_STARTED |
 | carts | Orders | Cart | – |  |
 | cart_items | Orders | CartItem | – |  |
-| checkouts | Orders | – | #35 CustomerOrder; #36 Checkout | duplicate candidates |
-| orders | Orders | – | #35 SellerOrder; #36 SellerOrder | duplicate candidates |
-| order_items | Orders | – | #35 OrderItem; #36 OrderItem | duplicate candidates |
+| checkouts | Orders | – | #35 CustomerOrder; #36 Checkout | non-canonical candidates; canonical design pending (D1/D4) |
+| orders | Orders | – | #35 SellerOrder; #36 SellerOrder | non-canonical (`SellerOrder` violates D1); canonical `Order` → `orders` pending |
+| order_items | Orders | – | #35 OrderItem; #36 OrderItem | candidates; canonical `OrderItem` → `order_items` with branch consistency pending (D2) |
 | order_status_history | Orders | – | – | not in any PR |
 | delivery_information | Orders | – | – | NOT_STARTED |
 | delivery_zones | Orders | DeliveryZone | – |  |

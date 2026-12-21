@@ -8,7 +8,7 @@ Rules for every workstream: one PR per workstream, no merge without owner author
 
 1. #38 (green, independent) and #37 (after CI rerun).
 2. #31 after migration-timestamp fix and rebase on #38.
-3. #35 after the test typing fix and ownership confirmation; close #36 (owner).
+3. Checkout: schema reconciliation from #36 under D1/D4 (Agent 2), then the backend contract (Agent 3); #35 is evidence only and is not merged as the canonical design. No PR is closed or merged without Owner authorization.
 4. Then P1 customer/seller/admin work below.
 
 ## P0 — security, data integrity, architecture, blocking defects
@@ -16,7 +16,7 @@ Rules for every workstream: one PR per workstream, no merge without owner author
 | # | Workstream | SRS IDs | Existing | Missing | Depends on | PR / branch | Likely files | Required tests | Acceptance |
 |---|---|---|---|---|---|---|---|---|---|
 | P0-1 | Admin MFA gate on all admin routes; remove `/auth/admin-test`; paginate admin user list | FR-ADM-001, NFR-SEC-03, NFR-PERF-05 | `AdminMfaGuard` etc. in PR #31 | Merge/rebase; super-admin recovery; unpaginated `GET /admin/users` on main | owner decision on migration timestamp | #31 | `admin/*`, `auth.controller.ts`, migration dir | #31 e2e + route-guard matrix test | Without MFA no `/admin/*` route returns data |
-| P0-2 | Choose canonical checkout aggregate; fix #35 CI; coordinate file ownership | FR-CUS-034, NFR-DB-02 | #35 backend; #36 schema | Naming decision vs SRS; TS2531 at `orders.e2e-spec.ts:246`; reservation regression run | owner | #35 (close #36) | `orders/*`, `reservation.service.ts`, schema | existing inventory e2e + #35 e2e | One aggregate in schema; all CI green |
+| P0-2 | Canonical checkout schema and backend contract (D1/D2/D4, O-01/B-01) | FR-CUS-034, NFR-DB-02 | #36 schema (logical start), #35 backend (evidence) | Exact physical specification and Payment & Reservation contract not recovered; `Order` rename; `Payment`/`PaymentEvent`/`OrderReservation`/idempotency; reservation regression run | Owner approval | new branches per agent (D5) | `prisma/**` (Agent 2); `apps/api/src/orders/*`, `reservation.service.ts` (Agent 3) | existing inventory e2e + new checkout e2e | One canonical aggregate in schema; migration replay and CI green |
 | P0-3 | Migration safety and Supabase reconciliation plan (documentation only) | NFR-DB-05 | CI runs deploy/status/drift on disposable DB | `_prisma_migrations` baseline plan, ordering rule | owner access | docs branch | `docs/*` | none (plan) | Written baseline procedure reviewed by owner |
 | P0-4 | Global rate limiting, request IDs/error format, structured logs, HSTS | NFR-SEC-01/04, NFR-ERR-01, NFR-LOG-01 | per-feature limits | global throttler, error envelope, logger | – | new | `configure-app.ts`, filters | API tests per limit | SRS §12.10 limits enforced and tested |
 | P0-5 | Replace in-process reservation timer with a durable job | NFR-REL-03/05, FR-SEL-014 | `setInterval` | job runner with retry | P0-2 | new | `reservation.service.ts` | job tests | Expiry within 2 min, once, multi-instance safe |
@@ -65,12 +65,12 @@ Rules for every workstream: one PR per workstream, no merge without owner author
 
 ## Owner decisions recorded 19 December 2026
 
-Resolved: #35 canonical (per-branch seller orders, 3-state checkout status, 12-state SRS seller-order machine); #36 superseded; no PR for `56b0217`; ownership split (Agent 1 backend orders, separate owner for `CheckoutPage.tsx`). Open: rename of #31 migration awaits approval after confirmation that no developer database applied it.
+Resolved (Owner register, supersedes the 19 Dec note that named #35 canonical): `Checkout` → `Order` → `OrderItem` (D1), one order per `(checkoutId, shopId, branchId)` (D2), #36 is the sole logical migration start but not approved unchanged (D4), one Checkout-scoped Payment (O-01/B-01), four-agent ownership (D5). The 3-state checkout status and 12-state order machine are carried forward pending Owner confirmation. No PR for `56b0217`. Open: rename of #31 migration awaits approval after confirmation that no developer database applied it.
 
 ## Owner decisions and external blockers (do not proceed without)
 
-1. Canonical checkout aggregate and naming vs SRS (§7.1); close #36.
+1. Exact physical schema specification and Payment & Reservation contract (not recovered); PaymentEvent taxonomy, OrderReservation active-state rule and idempotency scope remain open.
 2. Migration timestamp for PR #31 and the Supabase `_prisma_migrations` baseline procedure.
 3. SSLCommerz merchant sandbox, SMS provider, AI provider key, map tile provider, production storage.
-4. Ownership confirmation for `orders.e2e-spec.ts` and `CheckoutPage.tsx` (comment on #35 is unanswered).
+4. Confirmation of the 3-state checkout and 12-state order status sets (not restated in the D1–D18 register).
 5. Whether to PR commit `56b0217` (password-recovery claim guard + email newline test) from a fresh branch.
