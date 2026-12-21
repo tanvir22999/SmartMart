@@ -369,7 +369,7 @@ describe.skipIf(!testDatabase)('Seller business registration (e2e)', () => {
       .query({ branchId })
       .set('Authorization', other.auth)
       .expect(200);
-    expect(foreignSales.total ?? foreignSales.body.total).toBe(0);
+    expect(foreignSales.body.total).toBe(0);
 
     // Failed cross-tenant writes must leave Seller A's persisted records unchanged.
     const [persistedBranch, persistedSettings, persistedInventoryException] = await Promise.all([
