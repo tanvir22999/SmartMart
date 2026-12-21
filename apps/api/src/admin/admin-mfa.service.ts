@@ -64,7 +64,7 @@ export class AdminMfaService {
 
     const existing = await this.prisma.adminMfa.findUnique({ where: { userId } });
     if (existing?.enabledAt) {
-      throw new ConflictException('Authenticator MFA is already enabled. Contact a Super Admin to reset it.');
+      throw new ConflictException('Authenticator MFA is already enabled. This endpoint cannot reset administrator MFA.');
     }
 
     const secret = existing ? decryptTotpSecret(existing.secretCiphertext) : newTotpSecret();
