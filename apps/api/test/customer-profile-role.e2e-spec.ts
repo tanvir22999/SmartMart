@@ -96,7 +96,7 @@ describe.skipIf(!testDatabase)('Customer profile role access (FR-CUS-004, e2e)',
     const changed = await update(customer.auth).expect(200);
     expect(changed.body.name).toBe('Updated Customer Name');
 
-    await contactChange(customer.auth).expect(200);
+    await contactChange(customer.auth).expect(201);
     const saved = await prisma.user.findUnique({
       where: { id: customer.id },
       select: { email: true, pendingEmail: true },
