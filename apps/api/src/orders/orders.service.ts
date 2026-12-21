@@ -11,6 +11,35 @@ export class OrdersService {
     private readonly cart: CartService,
   ) {}
 
+  async listOrders(customerId: string) {
+    return this.prisma.order.findMany({
+      where: { customerId },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        subOrders: {
+          orderBy: { createdAt: 'asc' },
+          include: { items: true },
+        },
+      },
+    });
+  }
+
+  async getOrder(customerId: string, orderId: string) {
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, customerId },
+      include: {
+        subOrders: {
+          orderBy: { createdAt: 'asc' },
+          include: { items: true },
+        },
+      },
+    });
+    if (!order) {
+      throw new NotFoundException('Order not found.');
+    }
+    return order;
+  }
+
   async checkout(customerId: string, dto: CheckoutDto) {
     const existing = await this.prisma.order.findUnique({
       where: {
