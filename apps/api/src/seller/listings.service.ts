@@ -223,7 +223,7 @@ export class ListingsService {
       throw new BadRequestException('Alternative text must be between 3 and 200 characters.');
     }
     try {
-      await this.prisma.$transaction(async (tx) => {
+      await this.retrySerializable(() => this.prisma.$transaction(async (tx) => {
         const locked = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT l."id"
           FROM "Listing" l
@@ -302,10 +302,11 @@ export class ListingsService {
             after: { listingId, fileId: file.id, type: 'IMAGE', sortOrder: images.length, isCover },
           },
         });
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
     } catch (error: unknown) {
       const known = error as { code?: string };
       if (known?.code === 'P2002') throw new ConflictException('This image is already attached to a listing.');
+      if (known?.code === 'P2034') throw new ConflictException('The listing changed concurrently. Please retry.');
       throw error;
     }
     return this.view(userId, listingId);
@@ -717,6 +718,25 @@ export class ListingsService {
           continue;
         }
         return this.mapWriteError(error);
+      }
+    }
+  }
+
+  /**
+   * Retries only a Serializable abort (SQLSTATE 40001 / Prisma P2034) a bounded number
+   * of times; every other error, and the last abort, is rethrown for the caller to map.
+   */
+  private async retrySerializable<T>(work: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await work();
+      } catch (error: unknown) {
+        const code = (error as { code?: string } | null)?.code;
+        if (code === 'P2034' && attempt < SERIALIZATION_ATTEMPTS) {
+          await new Promise((resolve) => setTimeout(resolve, attempt * 15 + Math.floor(Math.random() * 25)));
+          continue;
+        }
+        throw error;
       }
     }
   }
