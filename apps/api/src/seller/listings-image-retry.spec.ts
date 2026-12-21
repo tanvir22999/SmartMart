@@ -60,4 +60,12 @@ describe('ListingsService.addImage serialization retry', () => {
     await expect(service.addImage('seller-1', 'listing-1', dto)).rejects.toBe(notFound);
     expect(tx).toHaveBeenCalledTimes(1);
   });
+
+  it('never retries or rewrites an unexpected non-Prisma error', async () => {
+    const unexpected = new Error('unexpected database adapter failure');
+    const tx = vi.fn().mockRejectedValue(unexpected);
+    const { service } = build(tx);
+    await expect(service.addImage('seller-1', 'listing-1', dto)).rejects.toBe(unexpected);
+    expect(tx).toHaveBeenCalledTimes(1);
+  });
 });
