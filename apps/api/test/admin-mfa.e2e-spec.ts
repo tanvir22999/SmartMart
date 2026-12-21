@@ -67,16 +67,32 @@ describe.skipIf(!testDatabase)('Administrator MFA and access gate (e2e)', () => 
     const auth = `Bearer ${login.body.accessToken}`;
     const http = () => request(app.getHttpServer());
 
+    // Every registered admin API controller is gated; MFA bootstrap endpoints remain available.
     await http().get('/api/v1/admin/users').set('Authorization', auth).expect(401);
+    await http().get('/api/v1/admin/dashboard').set('Authorization', auth).expect(401);
+    await http().get('/api/v1/admin/audit-logs').set('Authorization', auth).expect(401);
+    await http().get('/api/v1/admin/verifications').set('Authorization', auth).expect(401);
+    await http().get('/api/v1/admin/products').set('Authorization', auth).expect(401);
     const initial = await http().get('/api/v1/admin/auth/mfa/status')
       .set('Authorization', auth).expect(200);
     expect(initial.body.enabled).toBe(false);
+
+    await http().post('/api/v1/admin/auth/mfa/setup')
+      .set('Authorization', auth)
+      .send({ password: 'incorrect-current-password' })
+      .expect(401);
+    expect(await prisma.adminMfa.findUnique({ where: { userId: user.id } })).toBeNull();
 
     const setup = await http().post('/api/v1/admin/auth/mfa/setup')
       .set('Authorization', auth)
       .send({ password })
       .expect(201);
     expect(setup.body.secret).toMatch(/^[A-Z2-7]{32}$/u);
+    const setupAudit = await prisma.auditLog.findFirst({
+      where: { actorId: user.id, action: 'ADMIN_MFA_SETUP', entityType: 'AdminMfa', entityId: user.id },
+    });
+    expect(setupAudit?.after).toMatchObject({ setupStarted: true });
+    expect(JSON.stringify(setupAudit)).not.toMatch(/secret|ciphertext|otpauth/i);
 
     await http().post('/api/v1/admin/auth/mfa/enable')
       .set('Authorization', auth)
@@ -91,7 +107,14 @@ describe.skipIf(!testDatabase)('Administrator MFA and access gate (e2e)', () => 
       .expect(200);
     expect(enabled.body.enabled).toBe(true);
     expect(enabled.body.backupCodes).toHaveLength(10);
+    // The exact TOTP step accepted during enrollment cannot authenticate again.
+    await http().post('/api/v1/admin/auth/mfa/verify')
+      .set('Authorization', auth)
+      .send({ code })
+      .expect(401);
     await http().get('/api/v1/admin/users').set('Authorization', auth).expect(200);
+    await http().get('/api/v1/admin/verifications').set('Authorization', auth).expect(200);
+    await http().get('/api/v1/admin/products').set('Authorization', auth).expect(200);
     const dashboard = await http().get('/api/v1/admin/dashboard')
       .set('Authorization', auth).expect(200);
     expect(dashboard.body.customers.total).toBeTypeOf('number');
