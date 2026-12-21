@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+﻿import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import { CartService } from './cart.service.js';
@@ -30,7 +30,7 @@ function inventory(over: Record<string, unknown> = {}) {
       saleStarts: null,
       saleEnds: null,
       shop: { id: 'shop-1', name: 'Daily Needs', status: 'ACTIVE', seller: { status: 'APPROVED' } },
-      variant: { product: { nameEn: 'Rice', nameBn: 'চাল', status: 'ACTIVE', category: { isActive: true, isRestricted: false } } },
+      variant: { product: { nameEn: 'Rice', nameBn: 'à¦šà¦¾à¦²', status: 'ACTIVE', category: { isActive: true, isRestricted: false } } },
     },
     ...over,
   };
@@ -127,8 +127,8 @@ describe('CartService (FR-CUS-033)', () => {
       unitPrice: 90,
       lineSubtotal: 180,
     });
-    expect(cart.deliveryCharge).toBeNull();
-    expect(cart.total).toBeNull();
+    expect(cart.deliveryCharge).toBe(0);
+    expect(cart.total).toBe(180);
   });
 
   it('acknowledges the latest server price and available stock when the customer confirms', async () => {
@@ -159,4 +159,134 @@ describe('CartService (FR-CUS-033)', () => {
     await expect(service.removeItem('customer-1', 'foreign-item')).rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.cartItem.delete).not.toHaveBeenCalled();
   });
+
+  it('falls back to PICKUP when no active DeliveryZone matches the customer address', async () => {
+    prisma.customerAddress = { findFirst: vi.fn().mockResolvedValue({ id: 'addr-1', district: 'Sylhet', area: 'UnknownArea' }) };
+    prisma.branchDeliverySettings = {
+      findMany: vi.fn().mockResolvedValue([{
+        branchId: 'branch-1',
+        methods: ['HOME_DELIVERY', 'PICKUP'],
+        defaultFreeDeliveryThreshold: new Prisma.Decimal('500.00'),
+        estimatedMinMinutes: 30,
+        estimatedMaxMinutes: 60,
+      }]),
+    };
+    prisma.deliveryZone = { findMany: vi.fn().mockResolvedValue([]) };
+    prisma.inventoryDeliveryException = { findMany: vi.fn().mockResolvedValue([]) };
+    prisma.cart.findUnique.mockResolvedValue({
+      items: [{
+        id: 'cart-item-1',
+        quantity: new Prisma.Decimal(2),
+        acceptedUnitPrice: new Prisma.Decimal(90),
+        acceptedAvailable: new Prisma.Decimal(10),
+        inventory: inventory(),
+      }],
+    });
+
+    const cart = await service.getCart('customer-1', { addressId: 'addr-1' });
+
+    expect(cart.groups[0].deliveryQuote.zoneMatched).toBe(false);
+    expect(cart.groups[0].deliveryQuote.selectedMethod).toBe('PICKUP');
+    expect(cart.groups[0].deliveryQuote.availableMethods).toEqual(['PICKUP']);
+    expect(cart.deliveryCharge).toBe(0);
+    expect(cart.total).toBe(180);
+  });
+
+  it('applies free delivery at the exact threshold boundary and excludes blocked inventory methods', async () => {
+    prisma.customerAddress = { findFirst: vi.fn().mockResolvedValue({ id: 'addr-1', district: 'Sylhet', area: 'Zindabazar' }) };
+    prisma.branchDeliverySettings = {
+      findMany: vi.fn().mockResolvedValue([{
+        branchId: 'branch-1',
+        methods: ['HOME_DELIVERY', 'PICKUP'],
+        defaultFreeDeliveryThreshold: new Prisma.Decimal('180.00'),
+        estimatedMinMinutes: 20,
+        estimatedMaxMinutes: 40,
+      }]),
+    };
+    prisma.deliveryZone = {
+      findMany: vi.fn().mockResolvedValue([{
+        branchId: 'branch-1',
+        method: 'HOME_DELIVERY',
+        district: 'Sylhet',
+        area: 'Zindabazar',
+        deliveryFee: new Prisma.Decimal('60.00'),
+        freeDeliveryThreshold: new Prisma.Decimal('180.00'),
+        estimatedMinMinutes: 25,
+        estimatedMaxMinutes: 45,
+        isActive: true,
+      }]),
+    };
+    prisma.inventoryDeliveryException = {
+      findMany: vi.fn().mockResolvedValue([{ inventoryId: 'inventory-1', blockedMethods: ['COURIER'] }]),
+    };
+    prisma.cart.findUnique.mockResolvedValue({
+      items: [{
+        id: 'cart-item-1',
+        quantity: new Prisma.Decimal(2),
+        acceptedUnitPrice: new Prisma.Decimal(90),
+        acceptedAvailable: new Prisma.Decimal(10),
+        inventory: inventory(),
+      }],
+    });
+
+    const cart = await service.getCart('customer-1', { addressId: 'addr-1' });
+
+    expect(cart.groups[0].deliveryQuote.selectedMethod).toBe('HOME_DELIVERY');
+    expect(cart.deliveryCharge).toBe(0);
+    expect(cart.total).toBe(180);
+  });
+
+  it('aggregates delivery charges across multiple shop/branch groups on the server', async () => {
+    prisma.customerAddress = { findFirst: vi.fn().mockResolvedValue({ id: 'addr-1', district: 'Sylhet', area: 'Zindabazar' }) };
+    prisma.branchDeliverySettings = {
+      findMany: vi.fn().mockResolvedValue([
+        { branchId: 'branch-1', methods: ['HOME_DELIVERY'], defaultFreeDeliveryThreshold: null, estimatedMinMinutes: 20, estimatedMaxMinutes: 40 },
+        { branchId: 'branch-2', methods: ['LOCAL_DELIVERY'], defaultFreeDeliveryThreshold: null, estimatedMinMinutes: 30, estimatedMaxMinutes: 50 },
+      ]),
+    };
+    prisma.deliveryZone = {
+      findMany: vi.fn().mockResolvedValue([
+        { branchId: 'branch-1', method: 'HOME_DELIVERY', district: 'Sylhet', area: 'Zindabazar', deliveryFee: new Prisma.Decimal('50.00'), freeDeliveryThreshold: null, estimatedMinMinutes: 20, estimatedMaxMinutes: 40, isActive: true },
+        { branchId: 'branch-2', method: 'LOCAL_DELIVERY', district: 'Sylhet', area: 'Zindabazar', deliveryFee: new Prisma.Decimal('70.00'), freeDeliveryThreshold: null, estimatedMinMinutes: 30, estimatedMaxMinutes: 50, isActive: true },
+      ]),
+    };
+    prisma.inventoryDeliveryException = { findMany: vi.fn().mockResolvedValue([]) };
+    prisma.cart.findUnique.mockResolvedValue({
+      items: [
+        {
+          id: 'cart-item-1',
+          quantity: new Prisma.Decimal(1),
+          acceptedUnitPrice: new Prisma.Decimal(90),
+          acceptedAvailable: new Prisma.Decimal(10),
+          inventory: inventory(),
+        },
+        {
+          id: 'cart-item-2',
+          quantity: new Prisma.Decimal(1),
+          acceptedUnitPrice: new Prisma.Decimal(120),
+          acceptedAvailable: new Prisma.Decimal(10),
+          inventory: inventory({
+            id: 'inventory-2',
+            branch: { id: 'branch-2', shopId: 'shop-2', name: 'Sub', area: 'Zindabazar', district: 'Sylhet', status: 'ACTIVE', deliveryAvailable: true },
+            listing: {
+              ...inventory().listing,
+              id: 'listing-2',
+              shopId: 'shop-2',
+              regularPrice: new Prisma.Decimal('120.00'),
+              salePrice: null,
+              shop: { id: 'shop-2', name: 'Fresh Mart', status: 'ACTIVE', seller: { status: 'APPROVED' } },
+            },
+          }),
+        },
+      ],
+    });
+
+    const cart = await service.getCart('customer-1', { addressId: 'addr-1' });
+
+    expect(cart.groups).toHaveLength(2);
+    expect(cart.subtotal).toBe(210);
+    expect(cart.deliveryCharge).toBe(120);
+    expect(cart.total).toBe(330);
+  });
 });
+
