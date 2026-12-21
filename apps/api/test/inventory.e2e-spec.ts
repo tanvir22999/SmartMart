@@ -565,4 +565,48 @@ describe.skipIf(!testDatabase)('Seller inventory and stock history (e2e)', () =>
     await http().get('/api/v1/seller/inventory/offline-sales?from=2026-12-20&to=2026-12-10')
       .set('Authorization', s.auth).expect(400);
   });
+
+  it('keeps decimal stock quantities reconciled to the append-only movement ledger', async () => {
+    const s = await seller();
+    const item = await listing(s);
+    const inventory = await prisma.inventory.findFirst({ where: { listingId: item.id, branchId: s.branchId } });
+
+    const purchase = await http().post('/api/v1/seller/inventory/adjust')
+      .set('Authorization', s.auth)
+      .send({ listingId: item.id, branchId: s.branchId, movement: 'PURCHASE', quantityDelta: 1.125, reason: 'Fractional supplier delivery', operationId: randomUUID() })
+      .expect(201);
+    expect(purchase.body.inventory.onHand).toBe(6.125);
+
+    const correction = await http().post('/api/v1/seller/inventory/adjust')
+      .set('Authorization', s.auth)
+      .send({ listingId: item.id, branchId: s.branchId, movement: 'COUNT_CORRECTION', quantityDelta: -0.375, reason: 'Fractional count correction', operationId: randomUUID() })
+      .expect(201);
+    expect(correction.body.inventory.onHand).toBe(5.75);
+
+    const movements = await prisma.stockMovement.findMany({ where: { inventoryId: inventory.id } });
+    const movementTotal = movements.reduce((sum: number, row: { onHandDelta: { toString(): string } }) => sum + Number(row.onHandDelta), 0);
+    const current = await prisma.inventory.findUnique({ where: { id: inventory.id } });
+    expect(movements.map((row: { type: string }) => row.type)).toEqual(expect.arrayContaining(['OPENING', 'ADJUSTMENT']));
+    expect(movementTotal).toBeCloseTo(Number(current.onHand), 8);
+
+    // DTO precision validation rejects unsupported scale without changing stock or ledger.
+    await http().post('/api/v1/seller/inventory/adjust')
+      .set('Authorization', s.auth)
+      .send({ listingId: item.id, branchId: s.branchId, movement: 'PURCHASE', quantityDelta: 0.0001, reason: 'Unsupported precision', operationId: randomUUID() })
+      .expect(400);
+    const afterRejected = await prisma.inventory.findUnique({ where: { id: inventory.id } });
+    expect(Number(afterRejected.onHand)).toBe(5.75);
+    expect(await prisma.stockMovement.count({ where: { inventoryId: inventory.id } })).toBe(movements.length);
+
+    // A different seller cannot mutate this listing's inventory.
+    const other = await seller();
+    await http().post('/api/v1/seller/inventory/adjust')
+      .set('Authorization', other.auth)
+      .send({ listingId: item.id, branchId: s.branchId, movement: 'PURCHASE', quantityDelta: 1, reason: 'Foreign tenant attempt', operationId: randomUUID() })
+      .expect(404);
+    const afterForeign = await prisma.inventory.findUnique({ where: { id: inventory.id } });
+    expect(Number(afterForeign.onHand)).toBe(5.75);
+    expect(await prisma.stockMovement.count({ where: { inventoryId: inventory.id } })).toBe(movements.length);
+  });
+
 });
