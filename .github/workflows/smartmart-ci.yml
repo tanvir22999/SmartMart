@@ -211,6 +211,154 @@ jobs:
             exit 1
           fi
 
+      - name: Verify Admin MFA late-order, checksum and missing-ledger recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          admin_mfa='20261218183000_admin_mfa_session_gate'
+          migration_dir="prisma/migrations/$admin_mfa"
+          saved_dir="$RUNNER_TEMP/$admin_mfa"
+          postgres_url='postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/postgres'
+          late_url='postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_mfa_late'
+          gap_url='postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_mfa_ledger_gap'
+          before_checksums="$RUNNER_TEMP/admin-mfa-before-checksums.txt"
+          after_checksums="$RUNNER_TEMP/admin-mfa-after-checksums.txt"
+          redeploy_log="$RUNNER_TEMP/admin-mfa-ledger-gap-deploy.log"
+
+          cleanup() {
+            if [[ -d "$saved_dir" && ! -d "$migration_dir" ]]; then
+              mv "$saved_dir" "$migration_dir"
+            fi
+            psql "$postgres_url" -v ON_ERROR_STOP=1 -c 'DROP DATABASE IF EXISTS smartmart_mfa_ledger_gap WITH (FORCE);' >/dev/null || true
+            psql "$postgres_url" -v ON_ERROR_STOP=1 -c 'DROP DATABASE IF EXISTS smartmart_mfa_late WITH (FORCE);' >/dev/null || true
+            psql "$postgres_url" -v ON_ERROR_STOP=1 -c 'DROP ROLE IF EXISTS anon;' >/dev/null || true
+            psql "$postgres_url" -v ON_ERROR_STOP=1 -c 'DROP ROLE IF EXISTS authenticated;' >/dev/null || true
+            psql "$postgres_url" -v ON_ERROR_STOP=1 -c 'DROP ROLE IF EXISTS service_role;' >/dev/null || true
+          }
+          cleanup
+          trap cleanup EXIT
+
+          # Model the Supabase client roles in this isolated PostgreSQL cluster.
+          psql "$postgres_url" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE anon NOLOGIN;
+          CREATE ROLE authenticated NOLOGIN;
+          CREATE ROLE service_role NOLOGIN BYPASSRLS;
+          SQL
+
+          # Reproduce the current-main state: all 21 main migrations are applied,
+          # including CustomerAddress, Cart and SellerDeliverySettings, but MFA is absent.
+          psql "$postgres_url" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE smartmart_mfa_late;'
+          if [[ ! -d "$migration_dir" || -e "$saved_dir" ]]; then
+            echo "Unexpected Admin MFA migration directory state."
+            exit 1
+          fi
+          mv "$migration_dir" "$saved_dir"
+          DATABASE_URL="$late_url" npx prisma migrate deploy --schema prisma/schema.prisma
+
+          later_count=$(psql "$late_url" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM \"_prisma_migrations\" WHERE \"migration_name\" IN ('20261218190000_add_customer_addresses','20261218200000_add_customer_cart','20261218203000_add_seller_delivery_settings') AND \"finished_at\" IS NOT NULL AND \"rolled_back_at\" IS NULL;")
+          if [[ "$later_count" != "3" ]]; then
+            echo "Expected all three later main migrations applied before Admin MFA; got $later_count."
+            exit 1
+          fi
+          mfa_before=$(psql "$late_url" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM \"_prisma_migrations\" WHERE \"migration_name\" = '$admin_mfa';")
+          if [[ "$mfa_before" != "0" ]]; then
+            echo "Admin MFA unexpectedly appears in the main-only migration ledger."
+            exit 1
+          fi
+          psql "$late_url" -At -F '|' -v ON_ERROR_STOP=1 -c 'SELECT migration_name, checksum FROM "_prisma_migrations" ORDER BY migration_name;' > "$before_checksums"
+
+          # Introduce the previously pending MFA migration after later main migrations.
+          mv "$saved_dir" "$migration_dir"
+          DATABASE_URL="$late_url" npx prisma migrate status --schema prisma/schema.prisma
+          DATABASE_URL="$late_url" npx prisma migrate deploy --schema prisma/schema.prisma
+          psql "$late_url" -At -F '|' -v ON_ERROR_STOP=1 -c "SELECT migration_name, checksum FROM \"_prisma_migrations\" WHERE migration_name <> '$admin_mfa' ORDER BY migration_name;" > "$after_checksums"
+          diff -u "$before_checksums" "$after_checksums"
+
+          mfa_success=$(psql "$late_url" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM \"_prisma_migrations\" WHERE \"migration_name\" = '$admin_mfa' AND \"finished_at\" IS NOT NULL AND \"rolled_back_at\" IS NULL;")
+          if [[ "$mfa_success" != "1" ]]; then
+            echo "Admin MFA migration did not finish exactly once."
+            exit 1
+          fi
+
+          # Verify the MFA table, session column, RLS and effective client-role grants.
+          psql "$late_url" -v ON_ERROR_STOP=1 <<'SQL'
+          DO $verify$
+          DECLARE
+            table_oid oid;
+            rls_enabled boolean;
+            policy_count integer;
+            public_grants integer;
+          BEGIN
+            IF to_regclass('public."AdminMfa"') IS NULL THEN
+              RAISE EXCEPTION 'AdminMfa table is missing';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'UserSession'
+                AND column_name = 'adminMfaVerifiedAt'
+            ) THEN
+              RAISE EXCEPTION 'UserSession.adminMfaVerifiedAt is missing';
+            END IF;
+            SELECT c.oid, c.relrowsecurity INTO table_oid, rls_enabled
+            FROM pg_class c WHERE c.oid = 'public."AdminMfa"'::regclass;
+            IF NOT rls_enabled THEN
+              RAISE EXCEPTION 'AdminMfa RLS is not enabled';
+            END IF;
+            SELECT count(*) INTO policy_count FROM pg_policies
+            WHERE schemaname = 'public' AND tablename = 'AdminMfa';
+            IF policy_count <> 0 THEN
+              RAISE EXCEPTION 'Expected no direct client policies on private AdminMfa table; found %', policy_count;
+            END IF;
+            IF has_table_privilege('anon', table_oid, 'SELECT,INSERT,UPDATE,DELETE')
+              OR has_table_privilege('authenticated', table_oid, 'SELECT,INSERT,UPDATE,DELETE')
+              OR has_table_privilege('service_role', table_oid, 'SELECT,INSERT,UPDATE,DELETE') THEN
+              RAISE EXCEPTION 'Unexpected client/service_role table privilege on AdminMfa';
+            END IF;
+            SELECT count(*) INTO public_grants
+            FROM aclexplode(COALESCE((SELECT relacl FROM pg_class WHERE oid = table_oid),
+                                     (SELECT acldefault('r', relowner) FROM pg_class WHERE oid = table_oid)))
+            WHERE grantee = 0 AND privilege_type IN ('SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER');
+            IF public_grants <> 0 THEN
+              RAISE EXCEPTION 'PUBLIC has unexpected AdminMfa table privileges';
+            END IF;
+            IF NOT (SELECT rolbypassrls FROM pg_roles WHERE rolname = 'service_role') THEN
+              RAISE EXCEPTION 'Disposable service_role fixture must model BYPASSRLS';
+            END IF;
+            IF EXISTS (
+              SELECT 1 FROM pg_auth_members m
+              JOIN pg_roles member_role ON member_role.oid = m.member
+              WHERE member_role.rolname = 'service_role'
+            ) THEN
+              RAISE EXCEPTION 'Disposable service_role fixture unexpectedly inherits another role';
+            END IF;
+          END
+          $verify$;
+          SQL
+
+          # Reproduce a complete MFA schema whose _prisma_migrations record is missing.
+          # migrate deploy must not silently accept the already-existing objects.
+          psql "$postgres_url" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE smartmart_mfa_ledger_gap TEMPLATE smartmart_mfa_late;'
+          psql "$gap_url" -v ON_ERROR_STOP=1 -c "DELETE FROM \"_prisma_migrations\" WHERE \"migration_name\" = '$admin_mfa';"
+          if DATABASE_URL="$gap_url" npx prisma migrate deploy --schema prisma/schema.prisma > "$redeploy_log" 2>&1; then
+            echo "migrate deploy unexpectedly succeeded with MFA objects present but ledger row missing."
+            exit 1
+          fi
+          if ! grep -Eiq 'already exists|duplicate column|column .* exists' "$redeploy_log"; then
+            cat "$redeploy_log"
+            echo "Expected duplicate-object failure was not observed."
+            exit 1
+          fi
+
+          # Forward-only recovery is allowed only after verifying the complete expected
+          # schema above: record the already-present migration as applied, then re-check.
+          DATABASE_URL="$gap_url" npx prisma migrate resolve --applied "$admin_mfa" --schema prisma/schema.prisma
+          DATABASE_URL="$gap_url" npx prisma migrate status --schema prisma/schema.prisma
+          recovered=$(psql "$gap_url" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM \"_prisma_migrations\" WHERE \"migration_name\" = '$admin_mfa' AND \"finished_at\" IS NOT NULL AND \"rolled_back_at\" IS NULL;")
+          if [[ "$recovered" != "1" ]]; then
+            echo "Forward-only ledger recovery did not produce one successful MFA migration record."
+            exit 1
+          fi
+
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 
