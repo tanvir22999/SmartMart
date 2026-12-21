@@ -787,7 +787,7 @@ enum PaymentStatus {
 }
 
 model Order {
-  id                  String      @id @default(uuid()) @db.Uuid
+  id                  String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   customerId          String      @db.Uuid
   idempotencyKey      String      @db.VarChar(128)
   status              OrderStatus @default(PENDING)
@@ -812,7 +812,7 @@ model Order {
 }
 
 model SubOrder {
-  id                  String         @id @default(uuid()) @db.Uuid
+  id                  String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orderId             String         @db.Uuid
   shopId              String         @db.Uuid
   branchId            String         @db.Uuid
@@ -834,7 +834,7 @@ model SubOrder {
 }
 
 model OrderItem {
-  id              String   @id @default(uuid()) @db.Uuid
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   subOrderId      String   @db.Uuid
   inventoryId     String   @db.Uuid
   listingId       String   @db.Uuid
@@ -849,3 +849,4 @@ model OrderItem {
   @@index([subOrderId])
   @@index([inventoryId])
 }
+
