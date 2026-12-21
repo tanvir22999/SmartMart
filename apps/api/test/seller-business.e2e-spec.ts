@@ -344,6 +344,33 @@ describe.skipIf(!testDatabase)('Seller business registration (e2e)', () => {
       .send(payload)
       .expect(404);
 
+    // Direct listing and inventory identifiers cannot be used to read or mutate Seller A's records.
+    const foreignInventory = await request(app.getHttpServer())
+      .get('/api/v1/seller/inventory')
+      .query({ branchId })
+      .set('Authorization', other.auth)
+      .expect(200);
+    expect(foreignInventory.body.total).toBe(0);
+    await request(app.getHttpServer())
+      .get(`/api/v1/seller/inventory/${inventory.id}/movements`)
+      .set('Authorization', other.auth)
+      .expect(404);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/seller/inventory/${inventory.id}/threshold`)
+      .set('Authorization', other.auth)
+      .send({ threshold: 99 })
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/seller/listings/${listing.id}`)
+      .set('Authorization', other.auth)
+      .expect(404);
+    const foreignSales = await request(app.getHttpServer())
+      .get('/api/v1/seller/inventory/offline-sales')
+      .query({ branchId })
+      .set('Authorization', other.auth)
+      .expect(200);
+    expect(foreignSales.total ?? foreignSales.body.total).toBe(0);
+
     // Failed cross-tenant writes must leave Seller A's persisted records unchanged.
     const [persistedBranch, persistedSettings, persistedInventoryException] = await Promise.all([
       prisma.shopBranch.findUnique({
