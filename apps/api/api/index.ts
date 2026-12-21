@@ -9,7 +9,10 @@ let isInitialized = false;
 async function bootstrap() {
   if (!isInitialized) {
     const app = await NestFactory.create(AppModule, new ExpressAdapter(server));
-    app.enableCors();
+    app.enableCors({
+      origin: true,
+      credentials: true,
+    });
     await app.init();
     isInitialized = true;
   }
