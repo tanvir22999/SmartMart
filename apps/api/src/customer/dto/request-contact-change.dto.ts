@@ -1,4 +1,5 @@
 import { IsEmail, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { BD_MOBILE_PATTERN } from '../../common/phone.js';
 
 export class RequestContactChangeDto {
   @IsOptional()
@@ -8,7 +9,7 @@ export class RequestContactChangeDto {
 
   @IsOptional()
   @IsString()
-  @Matches(/^(?:\\+8801[3-9]\\d{8}|01[3-9]\\d{8})$/, {
+  @Matches(BD_MOBILE_PATTERN, {
     message: 'Enter a valid Bangladesh mobile number',
   })
   phone?: string;
