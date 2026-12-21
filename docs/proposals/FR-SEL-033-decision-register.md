@@ -16,7 +16,7 @@
 | D-05 | Historical cost backfill | Current `Listing.purchaseCost` is not a historical sale-time snapshot. Existing `OfflineSaleLine` rows lack cost. | **PROVISIONAL:** do not backfill; retain NULL and report missing-cost counts. | Confirm whether NULL historical costs are accepted, or provide an explicitly labelled historical reconstruction policy. |
 | D-06 | Physical table mapping | Existing proposal uses Prisma model `SellerExpense`; SRS names physical table `expenses`. Existing project conventions do not establish the intended mapping for this feature. | **UNRESOLVED:** keep `SellerExpense` model proposal; do not add `@@map` yet. | Confirm the accepted physical naming convention / whether mapping to `expenses` is required. |
 | D-07 | Plan gating | FR-SEL-032 references advanced analytics by plan, but no authoritative subscription entitlement model/contract is available for this decision. | **PROVISIONAL:** no plan gate in this proposal; entitlement integration is a later dependency. | Supply the authoritative entitlement model/contract and decide which report capabilities are gated. |
-| D-08 | Migration timestamp / lineage | Main's previously inspected latest migration is `20261218203000_add_seller_delivery_settings`. PR #31's MFA migration is timestamped `20261218183000`; Checkout proposal lineage #35/#36 is unresolved and competing timestamps collide. | **DEFERRED:** do not select a timestamp. Any eventual migration timestamp must be unique and after the final main migration head. | Resolve #31 ordering and Checkout migration lineage first; then approve a unique forward timestamp with the migration. |
+| D-08 | Migration timestamp / lineage | Main's latest migration is `20261218203000_add_seller_delivery_settings`. PR #31's MFA migration is timestamped `20261218183000`; PR #35 and PR #36 both propose `20261218210000` under different migration directory names and incompatible schemas. Owner direction D4 makes PR #36 only a logical starting point, not an approved schema or implementation authority. | **DEFERRED:** do not select a timestamp. Any eventual migration timestamp must be unique and after the final main migration head. | Resolve #31 ordering and Checkout migration lineage first; then approve a unique forward timestamp with the migration. |
 
 ## Evidence and limitations
 
@@ -25,7 +25,8 @@
 3. No new PostgreSQL test was run as part of this decision-register update.
 4. No live/shared database, production database, or Supabase project was accessed or modified for this update.
 5. The four SRS report figures cannot be represented as fully implemented while refund/payment source models remain absent or blocked.
-6. The migration timestamp decision is coupled to PR #31 and the unresolved Checkout migration lineage; a clean standalone proposal SQL test cannot settle that ordering question.
+6. The migration timestamp decision is coupled to PR #31 and the unresolved Checkout migration lineage; a clean standalone proposal SQL test cannot settle that ordering question. PR #36 remains a logical starting point only under D4, not approval to implement its schema.
+7. A recursive repository-tree filename check did not locate either exact D17 original on `main`, `feature/fr-cus-034-checkout-orders`, `feature/fr-cus-034-checkout-order-foundation`, or `docs/central-agent-coordination`. This repository search does not establish that no external Owner-held copy exists; both originals must still be supplied and verified.
 
 ## Dependencies and ownership
 
