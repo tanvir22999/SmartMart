@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { effectiveUnitPrice } from '../common/pricing.js';
 import { AddCartItemDto, UpdateCartItemDto } from './dto/cart.dto.js';
 
 const cartInclude = {
@@ -28,8 +29,6 @@ const cartInclude = {
   },
 } satisfies Prisma.CartInclude;
 
-type CartItemRow = Prisma.CartGetPayload<{ include: typeof cartInclude }>['items'][number];
-
 type ListingPriceFields = {
   regularPrice: Prisma.Decimal;
   salePrice: Prisma.Decimal | null;
@@ -49,12 +48,8 @@ type InventoryVisibilityRow = {
   branch: { id: string; shopId: string; name: string; area: string; district: string; status: string; deliveryAvailable: boolean };
 };
 
-function currentPrice(listing: ListingPriceFields): Prisma.Decimal {
-  const now = new Date();
-  const saleIsLive = listing.salePrice !== null &&
-    (listing.saleStarts === null || listing.saleStarts <= now) &&
-    (listing.saleEnds === null || listing.saleEnds > now);
-  return saleIsLive ? listing.salePrice! : listing.regularPrice;
+function currentPrice(listing: ListingPriceFields, priceOverride?: Prisma.Decimal | null): Prisma.Decimal {
+  return effectiveUnitPrice(listing, priceOverride);
 }
 
 function isPublic(row: InventoryVisibilityRow): boolean {
@@ -105,7 +100,7 @@ export class CartService {
       const available = visible
         ? availableQuantity(inventory)
         : new Prisma.Decimal(0);
-      const price = visible ? currentPrice(listing) : null;
+      const price = visible ? currentPrice(listing, inventory.priceOverride) : null;
       const priceChanged = price !== null && !price.equals(item.acceptedUnitPrice);
       const stockChanged = !available.equals(item.acceptedAvailable);
       const quantityExceedsStock = item.quantity.greaterThan(available);
@@ -213,7 +208,7 @@ export class CartService {
         create: { customerId },
         update: {},
       });
-      const price = currentPrice(inventory.listing);
+      const price = currentPrice(inventory.listing, inventory.priceOverride);
       const existing = await tx.cartItem.findUnique({
         where: { cartId_inventoryId: { cartId: cart.id, inventoryId: inventory.id } },
       });
@@ -271,7 +266,7 @@ export class CartService {
       if (available.lte(0) || quantity.greaterThan(available)) {
         throw new ConflictException(`Reduce the quantity to ${available.toString()} or remove this item.`);
       }
-      const price = currentPrice(item.inventory.listing);
+      const price = currentPrice(item.inventory.listing, item.inventory.priceOverride);
       await tx.cartItem.update({
         where: { id: item.id },
         data: {

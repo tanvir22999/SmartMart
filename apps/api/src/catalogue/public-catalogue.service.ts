@@ -8,6 +8,7 @@ import { SearchProductsDto } from './dto/search-products.dto.js';
 import { NearbyShopsDto } from './dto/nearby-shops.dto.js';
 import { branchIsOpen } from './branch-hours.js';
 import { escapeLike, expandTokens, normalizeQuery, tokenize } from './search-query.js';
+import { effectiveUnitPrice } from '../common/pricing.js';
 
 /** What makes a listing visible to customers (FR-CUS-008). */
 const publicListing = {
@@ -37,6 +38,7 @@ const offerInclude = {
     select: {
       onHand: true,
       reserved: true,
+      priceOverride: true,
       branch: {
         select: {
           id: true, name: true, area: true, district: true, addressLine: true,
@@ -49,16 +51,13 @@ const offerInclude = {
 
 type OfferRow = Prisma.ListingGetPayload<{ include: typeof offerInclude }>;
 
-/** The price a customer pays now: the sale price while a sale is running. */
+/** The price a customer pays now: branch override, then live sale price, then regular price. */
 export function effectivePrice(
   listing: { regularPrice: Prisma.Decimal; salePrice: Prisma.Decimal | null; saleStarts: Date | null; saleEnds: Date | null },
   now = new Date(),
+  priceOverride?: Prisma.Decimal | null,
 ): number {
-  const live =
-    listing.salePrice !== null &&
-    (!listing.saleStarts || listing.saleStarts <= now) &&
-    (!listing.saleEnds || listing.saleEnds > now);
-  return Number(live ? listing.salePrice : listing.regularPrice);
+  return Number(effectiveUnitPrice(listing, priceOverride, now));
 }
 
 @Injectable()
@@ -146,7 +145,7 @@ export class PublicCatalogueService {
             variant: { select: { product: { select: { id: true, nameEn: true, nameBn: true, model: true } } } },
             inventories: {
               where: { branch: { status: 'ACTIVE' } },
-              select: { onHand: true, reserved: true, branchId: true },
+              select: { onHand: true, reserved: true, branchId: true, priceOverride: true },
             },
           },
           orderBy: { createdAt: 'desc' },
@@ -169,19 +168,30 @@ export class PublicCatalogueService {
         closures: branch.closures,
         isOpen: branchIsOpen(branch.openingHours, branch.closures, now),
       })),
-      products: shop.listings.map((listing) => ({
-        listingId: listing.id,
-        product: listing.variant.product,
-        title: listing.title,
-        condition: listing.condition,
-        price: effectivePrice(listing),
-        inStock: listing.inventories.some((inventory) => Number(inventory.onHand) > Number(inventory.reserved)),
-        isPreorder: listing.isPreorder,
-        media: listing.media.map((item) => ({
-          ...item,
-          url: item.type === 'IMAGE' ? `/api/v1/files/listing-media/${item.id}` : null,
-        })),
-      })),
+      products: shop.listings.map((listing) => {
+        const availableInventories = listing.inventories.filter(
+          (inventory) => Number(inventory.onHand) > Number(inventory.reserved),
+        );
+        const pricedInventories = availableInventories.length
+          ? availableInventories
+          : listing.inventories;
+        const price = pricedInventories.length
+          ? Math.min(...pricedInventories.map((inventory) => effectivePrice(listing, now, inventory.priceOverride)))
+          : effectivePrice(listing, now);
+        return {
+          listingId: listing.id,
+          product: listing.variant.product,
+          title: listing.title,
+          condition: listing.condition,
+          price,
+          inStock: availableInventories.length > 0,
+          isPreorder: listing.isPreorder,
+          media: listing.media.map((item) => ({
+            ...item,
+            url: item.type === 'IMAGE' ? `/api/v1/files/listing-media/${item.id}` : null,
+          })),
+        };
+      }),
     };
   }
 
@@ -246,8 +256,8 @@ export class PublicCatalogueService {
 
     const lat = dto.lat ?? 0;
     const lng = dto.lng ?? 0;
-    const distance = hasLocation
-      ? Prisma.sql`(SELECT MIN(6371 * 2 * asin(sqrt(least(1, power(sin(radians(b."latitude"::float8 - ${lat}::float8) / 2), 2) + cos(radians(${lat}::float8)) * cos(radians(b."latitude"::float8)) * power(sin(radians(b."longitude"::float8 - ${lng}::float8) / 2), 2))))) FROM "Inventory" i JOIN "ShopBranch" b ON b."id" = i."branchId" WHERE i."listingId" = l."id" AND i."onHand" > i."reserved" AND b."shopId" = l."shopId" AND b."status" = 'ACTIVE')`
+    const branchDistance = hasLocation
+      ? Prisma.sql`6371 * 2 * asin(sqrt(least(1, power(sin(radians(b."latitude"::float8 - ${lat}::float8) / 2), 2) + cos(radians(${lat}::float8)) * cos(radians(b."latitude"::float8)) * power(sin(radians(b."longitude"::float8 - ${lng}::float8) / 2), 2))))`
       : Prisma.sql`NULL::float8`;
 
     const offerFilters: Prisma.Sql[] = [];
@@ -282,18 +292,28 @@ export class PublicCatalogueService {
     >`
       WITH o AS (
         SELECT l."id", v."productId", l."shopId", l."condition",
-          CASE WHEN l."salePrice" IS NOT NULL
-                 AND (l."saleStarts" IS NULL OR l."saleStarts" <= now())
-                 AND (l."saleEnds" IS NULL OR l."saleEnds" > now())
-               THEN l."salePrice" ELSE l."regularPrice" END::float8 AS price,
-          COALESCE((SELECT SUM(i."onHand" - i."reserved") FROM "Inventory" i
-                    JOIN "ShopBranch" b ON b."id" = i."branchId"
-                    WHERE i."listingId" = l."id" AND b."shopId" = l."shopId" AND b."status" = 'ACTIVE'), 0)::float8 AS avail,
-          ${distance} AS dist
+          COALESCE(br_inv."priceOverride",
+            CASE WHEN l."salePrice" IS NOT NULL
+                   AND (l."saleStarts" IS NULL OR l."saleStarts" <= now())
+                   AND (l."saleEnds" IS NULL OR l."saleEnds" > now())
+                 THEN l."salePrice" ELSE l."regularPrice" END
+          )::float8 AS price,
+          COALESCE(br_inv.avail, 0)::float8 AS avail,
+          CASE WHEN br_inv.avail > 0 THEN br_inv.dist ELSE NULL::float8 END AS dist
         FROM "Listing" l
         JOIN "ProductVariant" v ON v."id" = l."variantId"
         JOIN "Shop" s ON s."id" = l."shopId"
         JOIN "SellerProfile" sp ON sp."userId" = s."sellerId"
+        LEFT JOIN LATERAL (
+          SELECT i."priceOverride",
+            (i."onHand" - i."reserved") AS avail,
+            ${branchDistance} AS dist
+          FROM "Inventory" i
+          JOIN "ShopBranch" b ON b."id" = i."branchId"
+          WHERE i."listingId" = l."id"
+            AND b."shopId" = l."shopId"
+            AND b."status" = 'ACTIVE'
+        ) br_inv ON true
         WHERE l."status" = 'ACTIVE' AND l."deletedAt" IS NULL
           AND s."status" = 'ACTIVE' AND sp."status" = 'APPROVED'
       )
@@ -423,9 +443,11 @@ export class PublicCatalogueService {
   }
 
   private present(listings: OfferRow[], origin: { lat: number; lng: number } | null, sort: 'price' | 'distance' | 'balanced' | null, distanceWeightTakaPerKm = 10) {
+    const now = new Date();
     const offers = listings.map((listing) => {
       const branches = listing.inventories.map((inventory) => ({
         ...inventory.branch,
+        effectivePrice: effectivePrice(listing, now, inventory.priceOverride),
         distanceKm: origin
           ? distanceKm(origin, { lat: Number(inventory.branch.latitude), lng: Number(inventory.branch.longitude) })
           : null,
@@ -435,11 +457,17 @@ export class PublicCatalogueService {
       const availableBranches = branches.filter((branch) => branch.available > 0);
       const nearest = [...availableBranches]
         .sort((a, b) => {
-          if (a.distanceKm === null) return b.distanceKm === null ? 0 : 1;
+          if (a.distanceKm === null && b.distanceKm === null) {
+            return a.effectivePrice - b.effectivePrice || a.id.localeCompare(b.id);
+          }
+          if (a.distanceKm === null) return 1;
           if (b.distanceKm === null) return -1;
-          return a.distanceKm - b.distanceKm;
+          return a.distanceKm - b.distanceKm || a.effectivePrice - b.effectivePrice || a.id.localeCompare(b.id);
         })[0] ?? null;
-      const price = effectivePrice(listing);
+      const fallbackPrice = branches.length
+        ? Math.min(...branches.map((branch) => branch.effectivePrice))
+        : effectivePrice(listing, now);
+      const price = nearest ? nearest.effectivePrice : fallbackPrice;
       const regular = Number(listing.regularPrice);
       return {
         listingId: listing.id,
