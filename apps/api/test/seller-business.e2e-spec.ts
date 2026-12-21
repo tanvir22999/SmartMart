@@ -35,6 +35,19 @@ describe.skipIf(!testDatabase)('Seller business registration (e2e)', () => {
   });
 
   afterAll(async () => {
+    const ownedUsers = await prisma?.user.findMany({
+      where: { email: { in: emails } },
+      select: { id: true },
+    });
+    const ownerIds = ownedUsers?.map((user: { id: string }) => user.id) ?? [];
+    if (ownerIds.length) {
+      await prisma?.listingMedia.deleteMany({
+        where: { file: { ownerUserId: { in: ownerIds } } },
+      });
+      await prisma?.storedFile.deleteMany({
+        where: { ownerUserId: { in: ownerIds } },
+      });
+    }
     await prisma?.user.deleteMany({ where: { email: { in: emails } } });
     await prisma?.product.deleteMany({ where: { id: { in: productIds } } });
     await app?.close();
