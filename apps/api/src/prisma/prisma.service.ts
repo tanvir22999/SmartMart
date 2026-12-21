@@ -1,4 +1,4 @@
-import { Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+﻿import { Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../generated/prisma/client.js";
 
@@ -6,13 +6,26 @@ import { PrismaClient } from "../generated/prisma/client.js";
 export class PrismaService extends PrismaClient
   implements OnModuleInit, OnModuleDestroy {
   constructor() {
-    const connectionString = process.env.DATABASE_URL;
+    const rawUrl = process.env.DATABASE_URL;
 
-    if (!connectionString) {
+    if (!rawUrl) {
       throw new Error("DATABASE_URL is not configured");
     }
 
-    const adapter = new PrismaPg({ connectionString });
+    const parsed = new URL(rawUrl);
+    parsed.searchParams.delete("sslmode");
+    parsed.searchParams.delete("sslrootcert");
+    parsed.searchParams.delete("uselibpqcompat");
+
+    const needsSsl =
+      parsed.hostname.includes("supabase.co") ||
+      parsed.hostname.includes("pooler.supabase.com") ||
+      rawUrl.includes("sslmode=");
+
+    const adapter = new PrismaPg({
+      connectionString: parsed.toString(),
+      ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+    });
 
     super({ adapter });
   }

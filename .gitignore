@@ -31,3 +31,5 @@ test-db.mts
 
 # Local development file storage
 .storage/
+apps/api/prisma-sync/
+apps/api/api.log
