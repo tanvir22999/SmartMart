@@ -75,6 +75,28 @@ describe('shopping cart screen (FR-CUS-033)', () => {
     expect(await screen.findByRole('heading', { name: 'Your shopping cart' })).toBeTruthy();
     expect(screen.getByText('Your cart is empty')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Checkout not available yet' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(fetchMock).toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('refetches the server cart only after guest cart items are merged', async () => {
+    window.localStorage.setItem('smartmart_guest_cart_v1', JSON.stringify([{
+      listingId: 'listing-1',
+      branchId: 'branch-1',
+      productId: 'product-1',
+      productName: 'Rice',
+      productNameBn: 'চাল',
+      shopName: 'Daily Needs',
+      title: 'Miniket Rice',
+      unitPrice: 90,
+      quantity: 1,
+    }]));
+
+    render(<LocaleProvider initialLocale="en"><ShoppingCart /></LocaleProvider>);
+
+    expect(await screen.findByRole('heading', { name: 'Your shopping cart' })).toBeTruthy();
+    const cartGetCalls = fetchMock.mock.calls.filter(([input, init]) =>
+      String(input).endsWith('/me/cart') && (init?.method ?? 'GET') === 'GET');
+    expect(cartGetCalls).toHaveLength(2);
+    window.localStorage.clear();
   });
 });

@@ -205,7 +205,7 @@ export class InventoryService {
       where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: { type: true, onHandDelta: true, reservedDelta: true, onHandAfter: true, reason: true, source: true, actorId: true, createdAt: true },
     });
-    const quote = (value: unknown) => {
+    const quote = (value: string | number | boolean | null | undefined) => {
       let cell = value === null || value === undefined ? '' : String(value);
       if (['=', '+', '-', '@', '\t', '\r'].includes(cell[0] ?? '')) cell = "'" + cell;
       return '"' + cell.replace(/"/g, '""') + '"';

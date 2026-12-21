@@ -7,6 +7,7 @@ import {
 import { createHash } from 'node:crypto';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { effectiveUnitPrice } from '../common/pricing.js';
 import { CreateOfflineSaleDto, ListOfflineSalesQueryDto } from './dto/offline-sale.dto.js';
 
 function movementKey(sellerId: string, reference: string, inventoryId: string) {
@@ -77,6 +78,8 @@ export class OfflineSalesService {
                 sku: true,
                 title: true,
                 salePrice: true,
+                saleStarts: true,
+                saleEnds: true,
                 regularPrice: true,
                 variant: { select: { product: { select: { nameEn: true, nameBn: true } } } },
               },
@@ -105,11 +108,9 @@ export class OfflineSalesService {
               requested: quantity.toNumber(),
             });
           }
-          const currentPrice = inventory.priceOverride
-            ?? inventory.listing.salePrice
-            ?? inventory.listing.regularPrice;
+          const currentPrice = effectiveUnitPrice(inventory.listing, inventory.priceOverride);
           const unitPrice = line.unitPrice === undefined
-            ? new Prisma.Decimal(currentPrice)
+            ? currentPrice
             : new Prisma.Decimal(line.unitPrice);
           const lineTotal = quantity.mul(unitPrice).toDecimalPlaces(2);
           const productName = inventory.listing.title
