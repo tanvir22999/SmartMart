@@ -20,33 +20,73 @@ describe.skipIf(!testDatabase)('Listing media upload and management (e2e)', () =
   const emails: string[] = [];
   const tag = `zm${randomInt(100000, 999999)}`;
   let categoryId: string;
+  let setupFailed = false;
 
   beforeAll(async () => {
-    storageDir = await mkdtemp(join(tmpdir(), 'smartmart-media-e2e-'));
-    process.env.STORAGE_DIR = storageDir;
-    process.env.DATABASE_URL = testDatabase;
-    process.env.JWT_ACCESS_SECRET = 'e2e-access-secret-only';
-    process.env.JWT_REFRESH_SECRET = 'e2e-refresh-secret-only';
-    process.env.LOGIN_ATTEMPT_SECRET = 'e2e-login-attempt-secret-1234567890';
-    const { AppModule } = await import('../src/app.module.js');
-    const { configureApp } = await import('../src/configure-app.js');
-    const { PrismaService } = await import('../src/prisma/prisma.service.js');
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleRef.createNestApplication();
-    configureApp(app);
-    await app.init();
-    prisma = app.get(PrismaService);
-    categoryId = (await prisma.category.findFirst({ where: { slug: 'grocery' } })).id;
+    try {
+      storageDir = await mkdtemp(join(tmpdir(), 'smartmart-media-e2e-'));
+      process.env.STORAGE_DIR = storageDir;
+      process.env.DATABASE_URL = testDatabase;
+      process.env.JWT_ACCESS_SECRET = 'e2e-access-secret-only';
+      process.env.JWT_REFRESH_SECRET = 'e2e-refresh-secret-only';
+      process.env.LOGIN_ATTEMPT_SECRET = 'e2e-login-attempt-secret-1234567890';
+      const { AppModule } = await import('../src/app.module.js');
+      const { configureApp } = await import('../src/configure-app.js');
+      const { PrismaService } = await import('../src/prisma/prisma.service.js');
+      const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+      app = moduleRef.createNestApplication();
+      configureApp(app);
+      await app.init();
+      prisma = app.get(PrismaService);
+      categoryId = (await prisma.category.findFirst({ where: { slug: 'grocery' } })).id;
+    } catch (error) {
+      setupFailed = true;
+      throw error;
+    }
   });
 
   afterAll(async () => {
-    const users = await prisma?.user.findMany({ where: { email: { in: emails } }, select: { id: true } });
-    const ids = (users ?? []).map((u: { id: string }) => u.id);
-    const shops = await prisma?.shop.findMany({ where: { sellerId: { in: ids } }, select: { id: true } });
-    const shopIds = (shops ?? []).map((s: { id: string }) => s.id);
-    await prisma.$executeRaw`UPDATE "Listing" SET "status"='ARCHIVED' WHERE "shopId" = ANY(${shopIds}::uuid[])`;
-    await app?.close();
-    await rm(storageDir, { recursive: true, force: true });
+    const cleanupErrors: unknown[] = [];
+
+    if (prisma) {
+      try {
+        const users = await prisma.user.findMany({
+          where: { email: { in: emails } },
+          select: { id: true },
+        });
+        const ids = users.map((u: { id: string }) => u.id);
+        const shops = await prisma.shop.findMany({
+          where: { sellerId: { in: ids } },
+          select: { id: true },
+        });
+        const shopIds = shops.map((s: { id: string }) => s.id);
+        await prisma.$executeRaw`
+          UPDATE "Listing"
+          SET "status" = 'ARCHIVED'
+          WHERE "shopId" = ANY(${shopIds}::uuid[])
+        `;
+      } catch (error) {
+        cleanupErrors.push(error);
+      }
+    }
+
+    try {
+      await app?.close();
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
+
+    if (storageDir) {
+      try {
+        await rm(storageDir, { recursive: true, force: true });
+      } catch (error) {
+        cleanupErrors.push(error);
+      }
+    }
+
+    if (!setupFailed && cleanupErrors.length > 0) {
+      throw new AggregateError(cleanupErrors, 'E2E cleanup failed');
+    }
   });
 
   const http = () => request(app.getHttpServer());
