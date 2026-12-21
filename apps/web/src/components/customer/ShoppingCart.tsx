@@ -33,12 +33,12 @@ export function ShoppingCart() {
     const load = async () => {
       try {
         // A refresh-cookie session may restore the in-memory access token here.
-        await apiRequest<CartView>('/me/cart');
+        const initialCart = await apiRequest<CartView>('/me/cart');
         const merged = await mergeGuestCartToAccount();
         if (!active) return;
         setSignedIn(true);
         setGuestItems(merged.failedItems);
-        const next = await apiRequest<CartView>('/me/cart');
+        const next = merged.mergedCount > 0 ? await apiRequest<CartView>('/me/cart') : initialCart;
         if (!active) return;
         setCart(next);
         if (merged.failedItems.length) {
