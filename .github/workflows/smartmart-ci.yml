@@ -249,6 +249,9 @@ jobs:
           # Reproduce the current-main state: all 21 main migrations are applied,
           # including CustomerAddress, Cart and SellerDeliverySettings, but MFA is absent.
           psql "$postgres_url" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE smartmart_mfa_late;'
+          # Mirror the connected Supabase project's postgres default ACL: newly created
+          # public tables receive all table privileges for the BYPASSRLS service_role.
+          psql "$late_url" -v ON_ERROR_STOP=1 -c 'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL PRIVILEGES ON TABLES TO service_role;'
           if [[ ! -d "$migration_dir" || -e "$saved_dir" ]]; then
             echo "Unexpected Admin MFA migration directory state."
             exit 1
@@ -320,9 +323,11 @@ jobs:
               RAISE EXCEPTION 'Expected no direct client policies on private AdminMfa table; found %', policy_count;
             END IF;
             IF has_table_privilege('anon', table_oid, 'SELECT,INSERT,UPDATE,DELETE')
-              OR has_table_privilege('authenticated', table_oid, 'SELECT,INSERT,UPDATE,DELETE')
-              OR has_table_privilege('service_role', table_oid, 'SELECT,INSERT,UPDATE,DELETE') THEN
-              RAISE EXCEPTION 'Unexpected client/service_role table privilege on AdminMfa';
+              OR has_table_privilege('authenticated', table_oid, 'SELECT,INSERT,UPDATE,DELETE') THEN
+              RAISE EXCEPTION 'Unexpected anon/authenticated table privilege on AdminMfa';
+            END IF;
+            IF NOT has_table_privilege('service_role', table_oid, 'SELECT,INSERT,UPDATE,DELETE') THEN
+              RAISE EXCEPTION 'Expected service_role default table privileges were not inherited by AdminMfa';
             END IF;
             SELECT count(*) INTO public_grants
             FROM aclexplode(COALESCE((SELECT relacl FROM pg_class WHERE oid = table_oid),
