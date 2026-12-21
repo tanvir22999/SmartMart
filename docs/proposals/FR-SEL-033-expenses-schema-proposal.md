@@ -94,3 +94,27 @@ Application-level isolation (Agent 3): every read and write is scoped by the ver
 
 ## 11. Ownership and next step
 Agent 2 owns schema and migration after approval; Agent 3 owns the service and API; Agent 4 owns the UI. **Nothing proceeds without explicit Owner approval of this proposal and of a migration.**
+
+
+---
+
+## 12. Owner coordination update — 2026-12-21 (Issue #45)
+
+This section records the Owner's provisional technical direction. It does not approve the schema, SQL, API, UI, migration, or business policy.
+
+| Topic | Current proposal treatment | Classification |
+|---|---|---|
+| Expense category | Keep trimmed free text, maximum 30 characters; do not introduce an enum or controlled vocabulary without an authoritative SRS/Owner definition. | PROVISIONAL RECOMMENDATION |
+| Expense mutation | Limit any eventual first release to create + read. Edit/delete remain disabled pending a separate correction/void policy decision. Preserve immutable audit evidence. | PROVISIONAL RECOMMENDATION |
+| Reporting period | Filter expenses by `spentOn` in the selected period. Keep shop-wide (`branchId IS NULL`) expenses distinct from branch-specific expenses; do not silently allocate shop-wide expenses to a branch. | PROVISIONAL RECOMMENDATION |
+| Report figures | Do not claim all four SRS figures are implemented. Until refund/payment models are approved and available, report only explicitly labelled offline-sale figures; refund-adjusted revenue and received-payment figures must be labelled partial/unavailable. Never fabricate online figures. | PROVISIONAL RECOMMENDATION |
+| Historical cost | Do not backfill historical `unitCost` from current `Listing.purchaseCost`. Preserve NULL and expose missing-cost counts. | PROVISIONAL RECOMMENDATION |
+| Physical table name | Retain proposed Prisma model name `SellerExpense`; leave whether to map to physical `expenses` unresolved until the accepted physical naming convention is verified. | UNRESOLVED |
+| Plan gating | Do not add plan gating until an authoritative subscription entitlement model/contract exists. Treat entitlement integration as a later dependency. | PROVISIONAL RECOMMENDATION |
+| Migration timestamp | Do not select one until PR #31 and Checkout migration lineage (#35/#36) are resolved. Any eventual timestamp must be unique and later than the final main migration head. | DEFERRED |
+
+### Approval boundary
+
+The recommendations above are not an Owner approval of the proposal or an authorization to implement. Proposed SQL remains in `docs/proposals/`, outside `prisma/migrations/`. No Prisma schema, migration, API, UI, or shared database changes are authorized by this update.
+
+The eight-topic decision register is maintained in `FR-SEL-033-decision-register.md`.
