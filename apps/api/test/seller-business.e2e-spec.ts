@@ -323,6 +323,55 @@ describe.skipIf(!testDatabase)('Seller business registration (e2e)', () => {
       .expect(201);
     expect(otherBusiness.body.shops[0].branches[0].id).not.toBe(branchId);
 
+    // Seller B cannot mutate Seller A's media by guessing both listing and media IDs.
+    const imageBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p2sAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const upload = await request(app.getHttpServer())
+      .post('/api/v1/uploads')
+      .set('Authorization', user.auth)
+      .send({ mime: 'image/png', size: imageBytes.length })
+      .expect(201);
+    await request(app.getHttpServer())
+      .put(upload.body.uploadUrl)
+      .set('Authorization', user.auth)
+      .set('Content-Type', 'image/png')
+      .send(imageBytes)
+      .expect(200);
+    const attached = await request(app.getHttpServer())
+      .post(`/api/v1/seller/listings/${listing.id}/media/images`)
+      .set('Authorization', user.auth)
+      .send({ fileId: upload.body.fileId, altText: 'Seller A original product image' })
+      .expect(201);
+    const mediaId = attached.body.media[0].id;
+    const beforeMedia = await prisma.listingMedia.findUnique({
+      where: { id: mediaId },
+      select: { listingId: true, fileId: true, altText: true, sortOrder: true, isCover: true },
+    });
+    await request(app.getHttpServer())
+      .patch(`/api/v1/seller/listings/${listing.id}/media/${mediaId}`)
+      .set('Authorization', other.auth)
+      .send({ altText: 'Seller B changed this' })
+      .expect(404);
+    await request(app.getHttpServer())
+      .delete(`/api/v1/seller/listings/${listing.id}/media/${mediaId}`)
+      .set('Authorization', other.auth)
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/files/listing-media/${mediaId}`)
+      .set('Authorization', other.auth)
+      .expect(404);
+    const afterMedia = await prisma.listingMedia.findUnique({
+      where: { id: mediaId },
+      select: { listingId: true, fileId: true, altText: true, sortOrder: true, isCover: true },
+    });
+    expect(afterMedia).toEqual(beforeMedia);
+    expect(await prisma.storedFile.findUnique({
+      where: { id: upload.body.fileId },
+      select: { ownerUserId: true, status: true, expiresAt: true },
+    })).toMatchObject({ ownerUserId: user.id, status: 'UPLOADED', expiresAt: null });
+
     await request(app.getHttpServer())
       .get(`/api/v1/seller/business/branches/${branchId}/delivery-settings`)
       .set('Authorization', other.auth)
