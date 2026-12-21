@@ -31,3 +31,5 @@ test-db.mts
 
 # Local development file storage
 .storage/
+
+.vercel/
