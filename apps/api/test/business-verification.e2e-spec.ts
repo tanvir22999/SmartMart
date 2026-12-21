@@ -206,7 +206,7 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
     const submission = await submit(owner.auth, docs).expect(202);
     const saved = await prisma.businessVerification.findUnique({
       where: { id: submission.body.id },
-      include: { documents: { orderBy: { createdAt: 'asc' } } },
+      include: { documents: { orderBy: { id: 'asc' } } },
     });
     const document = saved.documents[0];
     const fileBefore = await prisma.storedFile.findUnique({
