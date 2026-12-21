@@ -58,6 +58,9 @@ export function variantKeyOf(attributes: Attributes): string {
   return parts.length ? parts.join('|') : 'default';
 }
 
+/** Attempts (including the first) for a Serializable listing transaction. */
+export const SERIALIZATION_ATTEMPTS = 3;
+
 @Injectable()
 export class ListingsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -696,26 +699,44 @@ export class ListingsService {
     }
   }
 
+  /**
+   * Runs one whole Serializable transaction. PostgreSQL may abort a Serializable
+   * transaction with SQLSTATE 40001 (Prisma P2034) even when no real conflict
+   * exists, so the entire transaction is retried a bounded number of times before
+   * the caller sees a 409. Every caller passes a pure database transaction with no
+   * external side effects, so a retry repeats nothing outside the database.
+   */
   private async run<T>(work: () => Promise<T>): Promise<T> {
-    try {
-      return await work();
-    } catch (error: unknown) {
-      const known = error as { code?: string; meta?: { target?: unknown } };
-      if (known?.code === 'P2002') {
-        const target = JSON.stringify(known.meta?.target ?? '');
-        throw new ConflictException(
-          target.includes('sku')
-            ? 'This SKU is already used in your shop.'
-            : target.includes('variantKey')
-              ? 'This product variant already exists in the catalogue.'
-              : 'You already list this product in this condition.',
-        );
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await work();
+      } catch (error: unknown) {
+        const code = (error as { code?: string } | null)?.code;
+        if (code === 'P2034' && attempt < SERIALIZATION_ATTEMPTS) {
+          await new Promise((resolve) => setTimeout(resolve, attempt * 15 + Math.floor(Math.random() * 25)));
+          continue;
+        }
+        return this.mapWriteError(error);
       }
-      if (known?.code === 'P2034') {
-        throw new ConflictException('The listing changed concurrently. Please retry.');
-      }
-      throw error;
     }
+  }
+
+  private mapWriteError(error: unknown): never {
+    const known = error as { code?: string; meta?: { target?: unknown } } | null;
+    if (known?.code === 'P2002') {
+      const target = JSON.stringify(known.meta?.target ?? '');
+      throw new ConflictException(
+        target.includes('sku')
+          ? 'This SKU is already used in your shop.'
+          : target.includes('variantKey')
+            ? 'This product variant already exists in the catalogue.'
+            : 'You already list this product in this condition.',
+      );
+    }
+    if (known?.code === 'P2034') {
+      throw new ConflictException('The listing changed concurrently. Please retry.');
+    }
+    throw error;
   }
 }
 
