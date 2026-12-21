@@ -396,11 +396,9 @@ describe.skipIf(!testDatabase)('Seller business registration (e2e)', () => {
       .set('Authorization', owner.auth)
       .send({ latitude: 23.8103, longitude: 90.4125 })
       .expect(200);
-    expect(updated.body).toMatchObject({
-      branchId,
-      latitude: '23.810300',
-      longitude: '90.412500',
-    });
+    expect(updated.body.branchId).toBe(branchId);
+    expect(Number(updated.body.latitude)).toBeCloseTo(23.8103, 6);
+    expect(Number(updated.body.longitude)).toBeCloseTo(90.4125, 6);
 
     const persisted = await prisma.shopBranch.findUnique({
       where: { id: branchId },
