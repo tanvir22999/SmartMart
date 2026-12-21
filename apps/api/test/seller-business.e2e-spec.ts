@@ -327,6 +327,36 @@ describe.skipIf(!testDatabase)('Seller business registration (e2e)', () => {
       .get(`/api/v1/seller/business/branches/${branchId}/delivery-settings`)
       .set('Authorization', other.auth)
       .expect(404);
+
+    // Direct-ID attacks must be rejected by the service/query layer, not the UI.
+    const foreignSchedule = Array.from({ length: 7 }, (_, dayOfWeek) => ({
+      dayOfWeek, isClosed: false, opensAt: '10:00', closesAt: '20:00',
+    }));
+    await request(app.getHttpServer())
+      .patch(`/api/v1/seller/business/branches/${branchId}/schedule`)
+      .set('Authorization', other.auth)
+      .send({ openingHours: foreignSchedule, deliveryAvailable: false })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/seller/business/branches/${branchId}/delivery-settings`)
+      .set('Authorization', other.auth)
+      .send(payload)
+      .expect(404);
+
+    // Failed cross-tenant writes must leave Seller A's persisted records unchanged.
+    const [persistedBranch, persistedSettings, persistedInventoryException] = await Promise.all([
+      prisma.shopBranch.findUnique({
+        where: { id: branchId },
+        select: { deliveryAvailable: true, openingHours: { orderBy: { dayOfWeek: 'asc' } } },
+      }),
+      prisma.branchDeliverySettings.findUnique({ where: { branchId }, select: { methods: true } }),
+      prisma.inventoryDeliveryException.findUnique({ where: { inventoryId: inventory.id }, select: { blockedMethods: true } }),
+    ]);
+    expect(persistedBranch.deliveryAvailable).toBe(true);
+    expect(persistedBranch.openingHours).toHaveLength(0);
+    expect(persistedSettings.methods).toEqual(payload.methods);
+    expect(persistedInventoryException.blockedMethods).toEqual(['COURIER']);
   });
 
   it('rejects a delivery zone for a method not enabled at the branch', async () => {
