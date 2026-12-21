@@ -96,7 +96,7 @@ END $$;
 
 DO $$
 BEGIN
-    IF to_regclass('auth.uid') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'auth' AND p.proname = 'uid') THEN
         DROP POLICY IF EXISTS "Order_customer_select" ON public."Order";
         CREATE POLICY "Order_customer_select" ON public."Order"
             FOR SELECT TO authenticated
@@ -126,3 +126,4 @@ BEGIN
             );
     END IF;
 END $$;
+

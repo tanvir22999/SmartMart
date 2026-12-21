@@ -376,11 +376,16 @@ export class CartService {
       const cart = await tx.cart.upsert({ where: { customerId }, create: { customerId }, update: {} });
       const existing = await tx.cartItem.findUnique({ where: { cartId_inventoryId: { cartId: cart.id, inventoryId: inventory.id } } });
       if (existing) {
+        const priceChanged = !price.equals(existing.acceptedUnitPrice);
+        const stockChanged = !liveAvailable.equals(existing.acceptedAvailable);
+        if (priceChanged || stockChanged) {
+          throw new ConflictException('This cart item has a price or stock change. Review and acknowledge it before adding more.');
+        }
         const nextQty = existing.quantity.plus(quantity);
         if (nextQty.gt(liveAvailable)) throw new ConflictException('Requested quantity exceeds available stock.');
         await tx.cartItem.update({
           where: { id: existing.id },
-          data: { quantity: nextQty, acceptedUnitPrice: price, acceptedAvailable: liveAvailable },
+          data: { quantity: nextQty },
         });
       } else {
         const acceptedUnitPrice = dto.expectedUnitPrice === undefined
@@ -452,5 +457,6 @@ export class CartService {
     await this.prisma.cartItem.delete({ where: { id: item.id } });
   }
 }
+
 
 

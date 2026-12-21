@@ -86,18 +86,20 @@ export class OrdersService {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${customerId}::uuid FOR UPDATE`;
 
-      for (const group of quote.groups) {
-        for (const item of group.items as Array<Record<string, any>>) {
-          const qty = new Prisma.Decimal(item.quantity);
-          const updated = await tx.$executeRaw`
-            UPDATE "Inventory"
-            SET "reserved" = "reserved" + ${qty}
-            WHERE "id" = ${item.inventoryId}::uuid
-              AND ("onHand" - "reserved") >= ${qty}
-          `;
-          if (updated !== 1) {
-            throw new ConflictException(`Insufficient stock for "${item.title}".`);
-          }
+      const reservationItems = quote.groups
+        .flatMap((group) => group.items as Array<Record<string, any>>)
+        .sort((a, b) => String(a.inventoryId).localeCompare(String(b.inventoryId)));
+
+      for (const item of reservationItems) {
+        const qty = new Prisma.Decimal(item.quantity);
+        const updated = await tx.$executeRaw`
+          UPDATE "Inventory"
+          SET "reserved" = "reserved" + ${qty}
+          WHERE "id" = ${item.inventoryId}::uuid
+            AND ("onHand" - "reserved") >= ${qty}
+        `;
+        if (updated !== 1) {
+          throw new ConflictException(`Insufficient stock for "${item.title}".`);
         }
       }
 
@@ -149,3 +151,4 @@ export class OrdersService {
     });
   }
 }
+
