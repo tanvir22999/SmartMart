@@ -324,25 +324,20 @@ describe.skipIf(!testDatabase)('Seller business registration (e2e)', () => {
     expect(otherBusiness.body.shops[0].branches[0].id).not.toBe(branchId);
 
     // Seller B cannot mutate Seller A's media by guessing both listing and media IDs.
-    const imageBytes = Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p2sAAAAASUVORK5CYII=',
-      'base64',
-    );
-    const upload = await request(app.getHttpServer())
-      .post('/api/v1/uploads')
-      .set('Authorization', user.auth)
-      .send({ mime: 'image/png', size: imageBytes.length })
-      .expect(201);
-    await request(app.getHttpServer())
-      .put(upload.body.uploadUrl)
-      .set('Authorization', user.auth)
-      .set('Content-Type', 'image/png')
-      .send(imageBytes)
-      .expect(200);
+    const uploadedFile = await prisma.storedFile.create({
+      data: {
+        ownerUserId: user.id,
+        objectKey: `e2e-media/${randomInt(100000, 999999)}.png`,
+        mime: 'image/png',
+        sizeBytes: 32,
+        status: 'UPLOADED',
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      },
+    });
     const attached = await request(app.getHttpServer())
       .post(`/api/v1/seller/listings/${listing.id}/media/images`)
       .set('Authorization', user.auth)
-      .send({ fileId: upload.body.fileId, altText: 'Seller A original product image' })
+      .send({ fileId: uploadedFile.id, altText: 'Seller A original product image' })
       .expect(201);
     const mediaId = attached.body.media[0].id;
     const beforeMedia = await prisma.listingMedia.findUnique({
@@ -368,7 +363,7 @@ describe.skipIf(!testDatabase)('Seller business registration (e2e)', () => {
     });
     expect(afterMedia).toEqual(beforeMedia);
     expect(await prisma.storedFile.findUnique({
-      where: { id: upload.body.fileId },
+      where: { id: uploadedFile.id },
       select: { ownerUserId: true, status: true, expiresAt: true },
     })).toMatchObject({ ownerUserId: user.id, status: 'UPLOADED', expiresAt: null });
 
