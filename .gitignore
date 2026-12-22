@@ -33,3 +33,5 @@ test-db.mts
 .storage/
 apps/api/prisma-sync/
 apps/api/api.log
+.vercel
+.env*
