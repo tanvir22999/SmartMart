@@ -128,6 +128,7 @@ enum ConsentType {
 }
 
 model User {
+  adminMfa AdminMfa?
   id              String     @id @default(uuid()) @db.Uuid
   name            String     @db.VarChar(120)
   email           String?    @unique @db.VarChar(254)
@@ -226,6 +227,7 @@ model SellerProfile {
 }
 
 model UserSession {
+  adminMfaVerifiedAt DateTime? @db.Timestamptz(6)
   id               String    @id @default(uuid()) @db.Uuid
   userId           String    @db.Uuid
   refreshTokenHash String    @unique @db.VarChar(255)
@@ -850,3 +852,14 @@ model OrderItem {
   @@index([inventoryId])
 }
 
+model AdminMfa {
+  userId             String    @id @db.Uuid
+  secretCiphertext   String    @db.VarChar(300)
+  enabledAt          DateTime? @db.Timestamptz(6)
+  lastTotpStep       BigInt?
+  recoveryCodeHashes String[]  @default([])
+  createdAt          DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
