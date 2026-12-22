@@ -1,4 +1,4 @@
-﻿export type Locale = 'bn' | 'en';
+export type Locale = 'bn' | 'en';
 
 export interface ApiErrorPayload {
   code?: string;
@@ -62,9 +62,7 @@ const configuredApiBase =
   (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_API_URL?.trim()) ||
   '/api/v1';
 const normalizedApiBase = configuredApiBase.replace(/\/+$/, '');
-const API_BASE = normalizedApiBase.endsWith('/api/v1')
-  ? normalizedApiBase
-  : normalizedApiBase + '/api/v1';
+const API_BASE = normalizedApiBase;
 const browserOrigin =
   typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
 export const API_ORIGIN = new URL(API_BASE, browserOrigin).origin;
