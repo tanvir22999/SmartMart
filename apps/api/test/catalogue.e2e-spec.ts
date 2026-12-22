@@ -655,4 +655,58 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     expect(response.body.items).toHaveLength(1);
   });
 
+
+  it('serves the regular price before a discount, the discount during its window, and regular price after expiry', async () => {
+    const s = await seller();
+    const { variantId, productId } = await catalogProduct(`${tag} Discount Window Item`);
+    const now = Date.now();
+    const saleStarts = new Date(now + 60 * 60 * 1000);
+    const saleEnds = new Date(now + 2 * 60 * 60 * 1000);
+    const created = await list(s, variantId, {
+      regularPrice: 1000,
+      salePrice: 900,
+      saleStarts: saleStarts.toISOString(),
+      saleEnds: saleEnds.toISOString(),
+    }).expect(201);
+    const listingId = created.body.listing.id;
+    const publicPrice = async () => {
+      const response = await http().get(`/api/v1/products/${productId}/offers`).expect(200);
+      const offer = response.body.items.find((item: any) => item.listingId === listingId);
+      expect(offer).toBeDefined();
+      return offer;
+    };
+
+    expect(await publicPrice()).toMatchObject({ price: 1000, regularPrice: 1000, discountPercent: 0 });
+
+    const effectiveStart = new Date(now - 60 * 1000);
+    await http().patch(`/api/v1/seller/listings/${listingId}`)
+      .set('Authorization', s.auth)
+      .send({ saleStarts: effectiveStart.toISOString() })
+      .expect(200);
+    // The existing public contract exposes `regularPrice` for the crossed-out
+    // amount, `price` for the effective amount, and a positive discountPercent.
+    expect(await publicPrice()).toMatchObject({ price: 900, regularPrice: 1000, discountPercent: 10 });
+
+    const effectiveEnd = new Date(now - 30 * 1000);
+    await http().patch(`/api/v1/seller/listings/${listingId}`)
+      .set('Authorization', s.auth)
+      .send({ saleEnds: effectiveEnd.toISOString() })
+      .expect(200);
+    expect(await publicPrice()).toMatchObject({ price: 1000, regularPrice: 1000, discountPercent: 0 });
+
+    const history = await prisma.priceHistory.findMany({
+      where: { listingId },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(history).toHaveLength(3);
+    expect(history.map((row: any) => Number(row.price))).toEqual([1000, 900, 1000]);
+
+    // Archived listings are not returned by the public offer contract.
+    await http().delete(`/api/v1/seller/listings/${listingId}`)
+      .set('Authorization', s.auth)
+      .expect(204);
+    const archivedOffers = await http().get(`/api/v1/products/${productId}/offers`).expect(200);
+    expect(archivedOffers.body.items.some((item: { listingId: string }) => item.listingId === listingId)).toBe(false);
+  });
+
 });
