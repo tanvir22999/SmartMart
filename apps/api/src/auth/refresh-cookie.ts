@@ -1,4 +1,4 @@
-import type { CookieOptions, Request } from 'express';
+﻿import type { CookieOptions, Request } from 'express';
 
 export const REFRESH_COOKIE = 'smartmart_refresh';
 
@@ -26,7 +26,7 @@ export function refreshCookieOptions(): CookieOptions {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
-    path: '/api/v1/auth',
+    path: '/auth',
   };
 }
 
@@ -42,3 +42,4 @@ export function readRefreshCookie(request: Request): string | undefined {
     .find((part) => part.startsWith(prefix))
     ?.slice(prefix.length);
 }
+
