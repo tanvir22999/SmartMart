@@ -206,7 +206,7 @@ export class InventoryService {
       select: { type: true, onHandDelta: true, reservedDelta: true, onHandAfter: true, reason: true, source: true, actorId: true, createdAt: true },
     });
     const quote = (value: unknown) => {
-      let cell = value === null || value === undefined ? '' : String(value);
+      let cell = value === null || value === undefined ? '' : (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : JSON.stringify(value));
       if (['=', '+', '-', '@', '\t', '\r'].includes(cell[0] ?? '')) cell = "'" + cell;
       return '"' + cell.replace(/"/g, '""') + '"';
     };
