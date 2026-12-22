@@ -22,12 +22,48 @@ export class CreateCategoryDto {
 }
 
 export class UpdateCategoryDto {
+  /** A UUID moves the category under that parent; null makes it a root category. */
+  @IsOptional() @IsUUID() parentId?: string | null;
   @Trim() @IsOptional() @IsString() @IsNotEmpty() @MaxLength(80) nameEn?: string;
   @Trim() @IsOptional() @IsString() @IsNotEmpty() @MaxLength(80) nameBn?: string;
   @IsOptional() @IsBoolean() isPerishable?: boolean;
   @IsOptional() @IsBoolean() isRestricted?: boolean;
   @IsOptional() @IsBoolean() isActive?: boolean;
   @IsOptional() @IsInt() @Min(0) sortOrder?: number;
+}
+
+export class UpdateBrandDto {
+  @Trim() @IsOptional() @IsString() @IsNotEmpty() @MaxLength(80) name?: string;
+  @Trim() @IsOptional() @IsString() @MaxLength(80) nameBn?: string;
+  @IsOptional() @IsBoolean() isActive?: boolean;
+}
+
+export class MergeBrandDto {
+  @IsUUID() targetId!: string;
+}
+
+export class BrandQueryDto {
+  @Trim() @IsOptional() @IsString() @MaxLength(80) q?: string;
+}
+
+export class ReorderCategoriesDto {
+  /** The shared parent of the siblings being ordered; null or omitted for root categories. */
+  @IsOptional() @IsUUID() parentId?: string | null;
+  @IsArray() @ArrayMaxSize(200) @ArrayUnique() @IsUUID('all', { each: true }) orderedIds!: string[];
+}
+
+export class MoveProductsDto {
+  @IsUUID() targetCategoryId!: string;
+}
+
+export class UpdateAttributeDto {
+  @Trim() @IsOptional() @IsString() @IsNotEmpty() @MaxLength(80) labelEn?: string;
+  @Trim() @IsOptional() @IsString() @IsNotEmpty() @MaxLength(80) labelBn?: string;
+  @IsOptional() @IsIn(['TEXT', 'NUMBER', 'BOOLEAN']) dataType?: 'TEXT' | 'NUMBER' | 'BOOLEAN';
+  /** Empty string clears the unit. */
+  @Trim() @IsOptional() @IsString() @MaxLength(12) unit?: string;
+  @IsOptional() @IsBoolean() isRequired?: boolean;
+  @IsOptional() @IsBoolean() isVariant?: boolean;
 }
 
 export class AttributeDefinitionDto {

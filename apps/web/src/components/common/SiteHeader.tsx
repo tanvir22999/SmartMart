@@ -32,6 +32,9 @@ export function SiteHeader({
   const items: Array<{ href: string; label: string; mobileOnly?: boolean }> = variant === 'admin'
     ? [
         { href: '/admin/catalogue', label: messages.common.navAdminCatalogue },
+        { href: '/admin/categories', label: messages.common.navAdminCategories },
+        { href: '/admin/brands', label: messages.common.navAdminBrands },
+        { href: '/admin/attributes', label: messages.common.navAdminAttributes },
         { href: '/onboarding', label: messages.common.navAdminVerification },
         { href: '/', label: messages.common.navMarketplace },
       ]
