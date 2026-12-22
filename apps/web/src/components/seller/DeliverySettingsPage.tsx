@@ -116,6 +116,7 @@ export function DeliverySettingsPage() {
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function toggleMethod(method: DeliveryMethod, enabled: boolean) {
@@ -181,10 +182,14 @@ export function DeliverySettingsPage() {
         defaultFreeDeliveryThreshold: defaultThreshold.trim() || null,
         estimatedMinMinutes: defaultMinMinutes ? Number(defaultMinMinutes) : null,
         estimatedMaxMinutes: defaultMaxMinutes ? Number(defaultMaxMinutes) : null,
-        zones: zones.map(({ key: _key, ...zone }) => ({
-          ...zone,
+        zones: zones.map((zone) => {
+          const { key: _omittedKey, ...restZone } = zone;
+          void _omittedKey;
+          return ({
+            ...restZone,
           freeDeliveryThreshold: zone.freeDeliveryThreshold?.trim() || null,
-        })),
+          });
+        }),
         productExceptions: inventoryItems
           .filter((item) => item.blockedMethods.length > 0)
           .map((item) => ({
