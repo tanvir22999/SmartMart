@@ -22,10 +22,11 @@ export function refreshLifetimeSeconds(): number {
 }
 
 export function refreshCookieOptions(): CookieOptions {
+  const isProd = process.env.NODE_ENV === 'production';
   return {
     httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    sameSite: isProd ? 'none' : 'lax',
+    secure: isProd,
     path: '/auth',
   };
 }
