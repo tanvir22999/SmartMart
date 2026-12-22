@@ -294,7 +294,7 @@ Read-only retrieval/reconciliation only:
 - retrieved SRS FR-SEL-008/009 text from SRS v1.0 page 31.
 
 Not performed:
-- no source, schema, migration, config, policy or report-source edits;
+- no application source, schema, migration, config, policy or workflow edits; this reconciliation report itself received a documentation-only correction after the initial read-only review;
 - no shared/production DB reads through runtime (operator capture still outstanding), no DB writes;
 - no role/grant/membership/ownership/RLS changes;
 - no test/build/CI rerun;
