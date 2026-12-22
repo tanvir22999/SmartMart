@@ -1,4 +1,4 @@
-﻿import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 
 @Injectable()
 export class EmailOtpService {
@@ -48,7 +48,10 @@ export class EmailOtpService {
       });
 
       if (!response.ok) {
-        this.logger.error(`Resend email send failed (HTTP ${response.status}).`);
+        const responseBody = await response.text().catch(() => '');
+        this.logger.error(
+          `Resend email send failed (HTTP ${response.status}): ${responseBody}`,
+        );
         return false;
       }
 
@@ -81,7 +84,10 @@ export class EmailOtpService {
         body: JSON.stringify({ from, to: [to], subject, text }),
       });
       if (!response.ok) {
-        this.logger.error(`Resend email send failed (HTTP ${response.status}).`);
+        const responseBody = await response.text().catch(() => '');
+        this.logger.error(
+          `Resend email send failed (HTTP ${response.status}): ${responseBody}`,
+        );
         return false;
       }
       return true;
