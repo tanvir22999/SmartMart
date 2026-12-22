@@ -192,7 +192,7 @@ Before designing a suggestion table/API, Owner decisions are required for:
 3. whether same-name suggestions are shared, merged, rejected or linked to an existing Brand;
 4. who may submit, see, edit, withdraw, reuse or resolve suggestions;
 5. reviewer role and required rejection reason / appeal path;
-6. whether pending brand suggestion always blocks publish, and whether selecting an existing Brand clears the block;
+6. implement the SRS-mandated draft/publish block while a brand suggestion is pending, and clear that block when the seller chooses an existing Brand; Owner clarification is needed only for edge cases or exceptions not specified by the SRS;
 7. audit retention and immutable decision history;
 8. whether admin merge should preserve source-brand alias history rather than deleting the source identity.
 
