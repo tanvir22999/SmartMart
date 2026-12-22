@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
 import { SellerController } from './seller.controller.js';
+import { SellerBranchesController } from './seller-branches.controller.js';
 import { SellerService } from './seller.service.js';
 import { ListingsController } from './listings.controller.js';
 import { ListingsService } from './listings.service.js';
@@ -16,7 +17,7 @@ import { OfflineSalesService } from './offline-sales.service.js';
 
 @Module({
   imports: [AuthModule],
-  controllers: [SellerController, VerificationController, ListingsController, InventoryController, InventoryReservationController, SellerReservationController, OfflineSalesController],
+  controllers: [SellerController, SellerBranchesController, VerificationController, ListingsController, InventoryController, InventoryReservationController, SellerReservationController, OfflineSalesController],
   providers: [SellerService, VerificationService, ListingsService, InventoryService, InventoryReservationService, OfflineSalesService],
 })
 export class SellerModule {}
