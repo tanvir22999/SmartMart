@@ -27,7 +27,7 @@ At `main`:
 - `docs/SRS_IMPLEMENTATION_STATUS.md`
 
 Key source revisions observed:
-- `prisma/schema.prisma`: `d66b5aa040a112f68628d2a757981387af6082b8`
+- `prisma/schema.prisma`: `1981ba5dbfe7d81cc72faaaee05acbd275400eeb` (current `main` verification, 22 December 2026; this replaces the older 21 December observation)
 - `listings.service.ts`: `fe123e69b202180457bd6845fce40f5a3582554c`
 - `admin-catalogue.service.ts`: `5ae4ed9c070b766d2cf9594d1f7469e43aac815e`
 
@@ -72,7 +72,7 @@ There is no `BrandSuggestion`/`SellerBrandSuggestion` model, no normalized-name 
 - Public catalogue joins Product to Brand for display.
 
 ### Admin brand creation
-- `POST /admin/catalogue/brands` is protected by admin authentication/role guards.
+- `POST /admin/brands` is protected by admin authentication/role guards. The application global prefix makes the client-facing path `/api/v1/admin/brands`.
 - `AdminCatalogueService.createBrand` inserts a Brand and writes an AuditLog entry in a transaction.
 - A unique violation is translated to a conflict response.
 - This is an admin-created canonical brand workflow; it is not a seller suggestion workflow.
@@ -138,3 +138,9 @@ The intended API-only model needs narrowly scoped NestJS runtime access to Brand
 7. Prepare a focused schema proposal and migration compatibility review only after those decisions; no implementation is authorized by this report.
 
 **Final classification:** Existing brand selection is compatible; seller brand suggestion and approval/rejection lifecycle are missing. FR-SEL-009 **PARTIAL**.
+
+## 11. Follow-up route and source revision verification — 22 December 2026
+
+The current `main` controller at blob SHA `94509cd6708fc1c0942af79a25cb52ef2df948fe` declares `@Controller('admin')` and `@Post('brands')`. The global prefix is configured in `apps/api/src/configure-app.ts` (blob SHA `86e360478dfa65ebfb1a70e496ff4b81fee032d9`), yielding the client-facing `/api/v1/admin/brands` path. The previously stated `/admin/catalogue/brands` path was incorrect for this controller and is superseded above. The current `main` Prisma schema blob SHA is `1981ba5dbfe7d81cc72faaaee05acbd275400eeb`; the older schema SHA in the initial review has been replaced.
+
+This verification is against the current remote `main` source snapshot, not a local checkout. It does not claim that every other branch or controller lacks a similarly named route. Seller brand suggestion lifecycle remains unimplemented in the reviewed source; FR-SEL-009 remains PARTIAL.

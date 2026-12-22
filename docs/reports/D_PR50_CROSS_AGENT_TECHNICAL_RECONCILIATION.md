@@ -301,3 +301,27 @@ Not performed:
 - no PR merge, close, promotion or deployment.
 
 **Conclusion:** cross-agent reconciliation is documented to the extent supported by available records. Missing exact Agent 1/3/4 originals and lack of live operator evidence remain explicit limitations. Keep PR #50 Draft and unmerged.
+
+
+## 10.1 Current-main and PR-branch follow-up — 22 December 2026
+
+A follow-up read-only verification was performed against current remote `main` at `850eb834d68f82e5312d61d8fc522a17ad2c2bfa` and PR #50 head `6d93335187622c646f7c86accb832fe7147ae6eb`.
+
+Current-main source revisions relevant to this reconciliation:
+- `apps/api/src/admin/admin-catalogue.controller.ts`: `94509cd6708fc1c0942af79a25cb52ef2df948fe`
+- `apps/api/src/configure-app.ts`: `86e360478dfa65ebfb1a70e496ff4b81fee032d9`
+- `apps/api/src/admin/admin-catalogue.service.ts`: `5ae4ed9c070b766d2cf9594d1f7469e43aac815e`
+- `apps/api/src/seller/listings.service.ts`: `fe123e69b202180457bd6845fce40f5a3582554c`
+- `apps/api/src/app.module.ts`: `7d1a6ede309fb498876675107376f2b2815a1944`
+- `prisma/schema.prisma`: `1981ba5dbfe7d81cc72faaaee05acbd275400eeb`
+- `docs/SRS_IMPLEMENTATION_STATUS.md`: `b9da9b13fb61db530c3d5516cdf9c1cd7e445501`
+
+Current `main` includes `OrdersModule` in `AppModule` and Prisma `Order` / `OrderItem` models. This is repository-state evidence only. It does **not** establish approval for dependent Checkout/Order/Payment/Reservation implementation and does not satisfy the D17 gate. D17 remains **NOT GRANTED** until the exact approved Physical Schema Specification V2 and complete Payment & Reservation Technical Contract v1 are recovered and approval is verified.
+
+The earlier statement that PRs #35/#36 remain separate unmerged proposals and that their migration timestamp conflict is an active global blocker was based on the older merge-base snapshot. It must not be treated as a verified current-main fact without rechecking those PRs and current migration history. The D17 approval gate remains binding regardless.
+
+PR #50 contains five commits in order: `6c0c54c3ab6d5e61127da3188212f1de46fe9576`, `871899375a4399ded4a2768f9274fb5fa25b6751`, `cdd598a715e5ae5b9f1f27981626d296e5473ae1`, `a5ed74301883360953acb1b93fde139d33b50f89`, and `6d93335187622c646f7c86accb832fe7147ae6eb`. Their messages respectively add the Admin MFA evidence report, FR-SEL-008 report, FR-SEL-009 report, cross-agent reconciliation, and Owner Decision Register. The branch is based on `6b2a89336dd7c3a8b0057329bb446dab5df03cc2`; current `main` has advanced to `850eb834d68f82e5312d61d8fc522a17ad2c2bfa`. Do not claim local working-tree cleanliness or infer local uncommitted state from remote GitHub metadata.
+
+The branch's `.github/workflows/smartmart-ci.yml` explicitly ignores changes under `docs/**` and `**/*.md` for `pull_request` events. Therefore a documentation-only push will not trigger the full integration CI. The workflow includes disposable-PostgreSQL migrations, API/web typechecks, lint, unit and E2E tests, and production builds, but no run of those checks is claimed by this documentation update. A manual `workflow_dispatch` run or separate authorized CI trigger is required to obtain fresh execution evidence.
+
+No application code, schema, migration, workflow, RLS, grants, role, ownership, runtime configuration, shared/production database, or deployment was changed. No tests or builds were executed in a local checkout because no local repository workspace was available. FR-SEL-008 and FR-SEL-009 remain PARTIAL; Admin MFA runtime identity remains UNVERIFIED; LMD-01..06, BSD-01..09 and MFA-01..05 remain open. D1–D18 and R-01–R-05 are preserved.

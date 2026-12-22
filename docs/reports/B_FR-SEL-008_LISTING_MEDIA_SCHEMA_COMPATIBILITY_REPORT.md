@@ -32,7 +32,7 @@ At `main`:
 - `docs/SRS_IMPLEMENTATION_STATUS.md`
 
 Key source revisions observed:
-- `prisma/schema.prisma`: `d66b5aa040a112f68628d2a757981387af6082b8`
+- `prisma/schema.prisma`: `1981ba5dbfe7d81cc72faaaee05acbd275400eeb` (current `main` verification, 22 December 2026; this replaces the older 21 December observation)
 - Listing media migration: `1c52d3e94616cb5faaada1345a0e375ee42651eb`
 - `listings.service.ts`: `fe123e69b202180457bd6845fce40f5a3582554c`
 - `uploads.service.ts`: `4b162aae337269348f9094b13a013a1e5313043d`
@@ -161,3 +161,7 @@ Reviewed `apps/api/src/seller/listings-media.spec.ts`, which covers owned upload
 Repository tracker `docs/SRS_IMPLEMENTATION_STATUS.md` records PR #28 CI run `50290165121` and PR #29 CI run `50293977169` as passed. This review did not rerun tests. Those historical CI results are not proof of production storage, current live RLS, or generated thumbnails.
 
 **Final classification:** Schema/API foundation compatible; FR-SEL-008 **PARTIAL** due missing thumbnail/derivative generation and persistence evidence.
+
+## 11. Follow-up source revision verification — 22 December 2026
+
+The earlier schema blob SHA above has been refreshed against the current `main` branch at `850eb834d68f82e5312d61d8fc522a17ad2c2bfa`. The Listing Media migration remains at blob SHA `1c52d3e94616cb5faaada1345a0e375ee42651eb`; `listings.service.ts` remains `fe123e69b202180457bd6845fce40f5a3582554c`. This is a source-revision refresh only; no migration, schema, storage, RLS or runtime change is authorized or implied. The FR-SEL-008 PARTIAL conclusion remains unchanged.
