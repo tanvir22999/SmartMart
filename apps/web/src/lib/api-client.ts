@@ -167,7 +167,7 @@ export async function apiRequest<T>(
       code: errObj.code,
       message:
         (Array.isArray(errObj.message) ? errObj.message.join(', ') : errObj.message) ||
-        `Request failed (${response.status})`,
+        `Request failed (${response.status}) [${(rest.method ?? "GET").toUpperCase()} ${path}]`,
       details: errObj.details,
       requestId: json?.requestId ?? response.headers.get('x-request-id') ?? undefined,
     });
