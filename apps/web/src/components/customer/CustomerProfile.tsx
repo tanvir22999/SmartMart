@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -38,6 +38,7 @@ export function CustomerProfile() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [contactSubmitting, setContactSubmitting] = useState(false);
 
   const bn = locale === 'bn';
   const t = (bnText: string, enText: string) => bn ? bnText : enText;
@@ -113,6 +114,8 @@ export function CustomerProfile() {
 
   const requestEmailChange = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (contactSubmitting) return;
+    setContactSubmitting(true);
     setError(null);
     setNotice(null);
     try {
@@ -128,11 +131,15 @@ export function CustomerProfile() {
         : t('নতুন ইমেইলে যাচাই কোড পাঠানো হয়েছে। যাচাই না হওয়া পর্যন্ত পুরোনো ইমেইল সক্রিয় থাকবে।', 'A verification code was sent to the new email. Your current email stays active until verification.'));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('ইমেইল পরিবর্তনের অনুরোধ ব্যর্থ হয়েছে।', 'Could not request an email change.'));
+    } finally {
+      setContactSubmitting(false);
     }
   };
 
   const requestPhoneChange = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (contactSubmitting) return;
+    setContactSubmitting(true);
     setError(null);
     setNotice(null);
     try {
@@ -148,6 +155,8 @@ export function CustomerProfile() {
         : t('নতুন ফোন নম্বরে যাচাই কোড পাঠানো হয়েছে।', 'A verification code was sent to the new phone.'));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('ফোন পরিবর্তনের অনুরোধ ব্যর্থ হয়েছে।', 'Could not request a phone change.'));
+    } finally {
+      setContactSubmitting(false);
     }
   };
 
@@ -245,12 +254,12 @@ export function CustomerProfile() {
           <form onSubmit={requestEmailChange} className="space-y-2">
             <label className="block text-sm font-medium" htmlFor="new-email">{t('নতুন ইমেইল', 'New email')}</label>
             <input id="new-email" type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} required className="w-full rounded-lg border px-3 py-2" />
-            <button type="submit" className="rounded-lg border px-3 py-2 text-sm">{t('ইমেইল যাচাইয়ের অনুরোধ', 'Request email verification')}</button>
+            <button type="submit" disabled={contactSubmitting} className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50">{t('ইমেইল যাচাইয়ের অনুরোধ', 'Request email verification')}</button>
           </form>
           <form onSubmit={requestPhoneChange} className="space-y-2">
             <label className="block text-sm font-medium" htmlFor="new-phone">{t('নতুন বাংলাদেশি ফোন নম্বর', 'New Bangladesh phone number')}</label>
             <input id="new-phone" type="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="01XXXXXXXXX" required className="w-full rounded-lg border px-3 py-2" />
-            <button type="submit" className="rounded-lg border px-3 py-2 text-sm">{t('ফোন যাচাইয়ের অনুরোধ', 'Request phone verification')}</button>
+            <button type="submit" disabled={contactSubmitting} className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50">{t('ফোন যাচাইয়ের অনুরোধ', 'Request phone verification')}</button>
           </form>
         </div>
 
@@ -269,3 +278,4 @@ export function CustomerProfile() {
     </section>
   );
 }
+

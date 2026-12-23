@@ -19,7 +19,8 @@ vi.mock('next/link', () => ({
 }));
 
 vi.mock('next/image', () => ({
-  default: ({ unoptimized: _unoptimized, ...props }: React.ImgHTMLAttributes<HTMLImageElement> & { unoptimized?: boolean }) => <img {...props} />,
+        /* eslint-enable @next/next/no-img-element, jsx-a11y/alt-text, @typescript-eslint/no-unused-vars */
+  default: ({ unoptimized: _unoptimized, alt = "", ...props }: React.ImgHTMLAttributes<HTMLImageElement> & { unoptimized?: boolean }) => { void _unoptimized; return <img alt={alt} {...props} />; },
 }));
 
 import { SearchPage, parseFilters } from '../catalogue/SearchPage';
@@ -310,3 +311,4 @@ describe('catalogue screens', () => {
     expect(await screen.findByText('Listing published.')).toBeTruthy();
   });
 });
+
