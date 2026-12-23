@@ -1,4 +1,4 @@
-﻿import type { NextConfig } from "next";
+import type { NextConfig } from "next";
 import path from "node:path";
 
 const configuredApiOrigin =
@@ -15,7 +15,7 @@ const nextConfig: NextConfig = {
     return [
       {
         source: '/api/v1/:path*',
-        destination: apiInternalUrl + '/api/v1/:path*',
+        destination: apiInternalUrl + '/:path*',
       },
     ];
   },
