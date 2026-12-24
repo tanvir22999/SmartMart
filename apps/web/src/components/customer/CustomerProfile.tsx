@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ApiError, apiRequest } from '../../lib/api-client';
 import { authApi, OtpPurpose } from '../../lib/auth-seller';
@@ -38,6 +38,10 @@ export function CustomerProfile() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  // One contact-change request at a time: a second submit would hit the 60-second resend limit (429)
+  // and wipe the success notice of the first. The ref closes the gap before the next render.
+  const contactInFlight = useRef(false);
+  const [contactBusy, setContactBusy] = useState<'email' | 'phone' | null>(null);
 
   const bn = locale === 'bn';
   const t = (bnText: string, enText: string) => bn ? bnText : enText;
@@ -113,6 +117,9 @@ export function CustomerProfile() {
 
   const requestEmailChange = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (contactInFlight.current) return;
+    contactInFlight.current = true;
+    setContactBusy('email');
     setError(null);
     setNotice(null);
     try {
@@ -128,11 +135,17 @@ export function CustomerProfile() {
         : t('নতুন ইমেইলে যাচাই কোড পাঠানো হয়েছে। যাচাই না হওয়া পর্যন্ত পুরোনো ইমেইল সক্রিয় থাকবে।', 'A verification code was sent to the new email. Your current email stays active until verification.'));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('ইমেইল পরিবর্তনের অনুরোধ ব্যর্থ হয়েছে।', 'Could not request an email change.'));
+    } finally {
+      contactInFlight.current = false;
+      setContactBusy(null);
     }
   };
 
   const requestPhoneChange = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (contactInFlight.current) return;
+    contactInFlight.current = true;
+    setContactBusy('phone');
     setError(null);
     setNotice(null);
     try {
@@ -148,6 +161,9 @@ export function CustomerProfile() {
         : t('নতুন ফোন নম্বরে যাচাই কোড পাঠানো হয়েছে।', 'A verification code was sent to the new phone.'));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('ফোন পরিবর্তনের অনুরোধ ব্যর্থ হয়েছে।', 'Could not request a phone change.'));
+    } finally {
+      contactInFlight.current = false;
+      setContactBusy(null);
     }
   };
 
@@ -245,12 +261,16 @@ export function CustomerProfile() {
           <form onSubmit={requestEmailChange} className="space-y-2">
             <label className="block text-sm font-medium" htmlFor="new-email">{t('নতুন ইমেইল', 'New email')}</label>
             <input id="new-email" type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} required className="w-full rounded-lg border px-3 py-2" />
-            <button type="submit" className="rounded-lg border px-3 py-2 text-sm">{t('ইমেইল যাচাইয়ের অনুরোধ', 'Request email verification')}</button>
+            <button type="submit" disabled={contactBusy !== null} className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50">
+              {contactBusy === 'email' ? t('পাঠানো হচ্ছে…', 'Sending…') : t('ইমেইল যাচাইয়ের অনুরোধ', 'Request email verification')}
+            </button>
           </form>
           <form onSubmit={requestPhoneChange} className="space-y-2">
             <label className="block text-sm font-medium" htmlFor="new-phone">{t('নতুন বাংলাদেশি ফোন নম্বর', 'New Bangladesh phone number')}</label>
-            <input id="new-phone" type="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="01XXXXXXXXX" required className="w-full rounded-lg border px-3 py-2" />
-            <button type="submit" className="rounded-lg border px-3 py-2 text-sm">{t('ফোন যাচাইয়ের অনুরোধ', 'Request phone verification')}</button>
+            <input id="new-phone" type="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="01XXXXXXXXX" required pattern="(?:\+8801[3-9][0-9]{8}|01[3-9][0-9]{8})" title={t('01XXXXXXXXX বা +8801XXXXXXXXX ফরম্যাটে লিখুন', 'Use 01XXXXXXXXX or +8801XXXXXXXXX')} className="w-full rounded-lg border px-3 py-2" />
+            <button type="submit" disabled={contactBusy !== null} className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50">
+              {contactBusy === 'phone' ? t('পাঠানো হচ্ছে…', 'Sending…') : t('ফোন যাচাইয়ের অনুরোধ', 'Request phone verification')}
+            </button>
           </form>
         </div>
 
