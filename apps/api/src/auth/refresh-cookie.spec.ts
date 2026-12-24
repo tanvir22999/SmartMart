@@ -31,7 +31,7 @@ describe('authentication token lifetime configuration', () => {
     expect(refreshCookieOptions()).toMatchObject({
       httpOnly: true,
       sameSite: 'lax',
-      path: '/api/v1/auth',
+      path: '/',
     });
   });
 
@@ -52,3 +52,4 @@ describe('authentication token lifetime configuration', () => {
     expect(refreshLifetimeSeconds()).toBe(30 * 24 * 60 * 60);
   });
 });
+

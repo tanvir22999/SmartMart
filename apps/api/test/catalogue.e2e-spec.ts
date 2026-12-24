@@ -664,4 +664,76 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     expect(response.body.items).toHaveLength(1);
   });
 
+
+  it('creates one inventory row and opening movement for every selected owned branch', async () => {
+    const owner = await seller();
+    const other = await seller();
+    const { variantId } = await catalogProduct(`${tag} Multi Branch Opening Stock`);
+
+    const secondBranch = await prisma.shopBranch.create({
+      data: {
+        shopId: owner.shopId,
+        name: 'Second test branch',
+        addressLine: '2 Test Road',
+        district: 'Dhaka',
+        area: 'Mirpur',
+        latitude: 23.805,
+        longitude: 90.367,
+        status: 'ACTIVE',
+      },
+    });
+
+    const beforeListings = await prisma.listing.count({ where: { shopId: owner.shopId } });
+    const beforeForeignMovements = await prisma.stockMovement.count({
+      where: { inventory: { branchId: other.branchId } },
+    });
+
+    // A foreign branch ID is rejected before the listing or stock ledger is written.
+    await list(owner, variantId, {
+      stock: [{ branchId: owner.branchId, quantity: 2 }, { branchId: other.branchId, quantity: 3 }],
+    }).expect(400);
+    expect(await prisma.listing.count({ where: { shopId: owner.shopId } })).toBe(beforeListings);
+    expect(await prisma.stockMovement.count({
+      where: { inventory: { branchId: other.branchId } },
+    })).toBe(beforeForeignMovements);
+
+    const response = await list(owner, variantId, {
+      stock: [
+        { branchId: owner.branchId, quantity: 2 },
+        { branchId: secondBranch.id, quantity: 3 },
+      ],
+    }).expect(201);
+
+    expect(response.body.published).toBe(true);
+    const listingId = response.body.listing.id;
+    const inventories = await prisma.inventory.findMany({
+      where: { listingId },
+      orderBy: { branchId: 'asc' },
+      select: { id: true, branchId: true, onHand: true, reserved: true },
+    });
+    expect(inventories).toHaveLength(2);
+    expect(inventories.map((row: any) => ({
+      branchId: row.branchId,
+      onHand: Number(row.onHand),
+      reserved: Number(row.reserved),
+    }))).toEqual(expect.arrayContaining([
+      { branchId: owner.branchId, onHand: 2, reserved: 0 },
+      { branchId: secondBranch.id, onHand: 3, reserved: 0 },
+    ]));
+
+    const movements = await prisma.stockMovement.findMany({
+      where: { inventoryId: { in: inventories.map((row: any) => row.id) }, type: 'OPENING' },
+      orderBy: { inventoryId: 'asc' },
+      select: { inventoryId: true, onHandDelta: true, onHandAfter: true, actorId: true },
+    });
+    expect(movements).toHaveLength(2);
+    for (const inventory of inventories) {
+      const movement = movements.find((row: any) => row.inventoryId === inventory.id);
+      expect(movement).toBeDefined();
+      expect(Number(movement.onHandDelta)).toBe(Number(inventory.onHand));
+      expect(Number(movement.onHandAfter)).toBe(Number(inventory.onHand));
+      expect(movement.actorId).toBe(owner.id);
+    }
+  });
+
 });

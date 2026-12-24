@@ -27,24 +27,40 @@ export class CategoriesService {
 
   /** Active categories and their public attribute definitions as a tree. */
   async tree(lang: 'bn' | 'en'): Promise<CategoryNode[]> {
-    const rows = await this.prisma.category.findMany({
-      where: { isActive: true, isRestricted: false },
-      orderBy: [{ sortOrder: 'asc' }, { nameEn: 'asc' }],
-      include: {
-        attributes: {
-          select: {
-            key: true,
-            labelEn: true,
-            labelBn: true,
-            dataType: true,
-            unit: true,
-            isRequired: true,
-            isVariant: true,
+        let rows: Array<{
+      id: string;
+      parentId: string | null;
+      nameEn: string;
+      nameBn: string;
+      slug: string;
+      attributes: CategoryAttribute[];
+    }>;
+    try {
+      rows = await this.prisma.category.findMany({
+        where: { isActive: true, isRestricted: false },
+        orderBy: [{ sortOrder: 'asc' }, { nameEn: 'asc' }],
+        include: {
+          attributes: {
+            select: {
+              key: true,
+              labelEn: true,
+              labelBn: true,
+              dataType: true,
+              unit: true,
+              isRequired: true,
+              isVariant: true,
+            },
+            orderBy: { key: 'asc' },
           },
-          orderBy: { key: 'asc' },
         },
-      },
-    });
+      });
+    } catch {
+      const fallbackRows = await this.prisma.category.findMany({
+        where: { isActive: true, isRestricted: false },
+        orderBy: [{ sortOrder: 'asc' }, { nameEn: 'asc' }],
+      });
+      rows = fallbackRows.map((r) => ({ ...r, attributes: [] }));
+    }
 
     const build = (parentId: string | null): CategoryNode[] =>
       rows

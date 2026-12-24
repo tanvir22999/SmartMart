@@ -1,5 +1,11 @@
-import { Type } from 'class-transformer';
+﻿import { Type } from 'class-transformer';
 import { IsBoolean, IsNumber, IsOptional, IsUUID, Max, Min } from 'class-validator';
+
+export class GetCartQueryDto {
+  @IsOptional()
+  @IsUUID()
+  addressId?: string;
+}
 
 export class AddCartItemDto {
   @IsUUID()
