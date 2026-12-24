@@ -85,6 +85,17 @@ function encryptionKey(): Buffer {
   return Buffer.from(configured, 'hex');
 }
 
+function decodeCanonicalBase64Url(part: string): Buffer {
+  if (!/^[A-Za-z0-9_-]+$/u.test(part)) {
+    throw new Error('Stored admin MFA secret is malformed.');
+  }
+  const buf = Buffer.from(part, 'base64url');
+  if (buf.toString('base64url') !== part) {
+    throw new Error('Stored admin MFA secret is malformed.');
+  }
+  return buf;
+}
+
 export function encryptTotpSecret(secret: string): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', encryptionKey(), iv);
@@ -98,16 +109,15 @@ export function decryptTotpSecret(value: string): string {
   if (!ivText || !tagText || !encryptedText || extra !== undefined) {
     throw new Error('Stored admin MFA secret is malformed.');
   }
-  const decipher = createDecipheriv(
-    'aes-256-gcm',
-    encryptionKey(),
-    Buffer.from(ivText, 'base64url'),
-  );
-  decipher.setAuthTag(Buffer.from(tagText, 'base64url'));
-  return Buffer.concat([
-    decipher.update(Buffer.from(encryptedText, 'base64url')),
-    decipher.final(),
-  ]).toString('utf8');
+  const iv = decodeCanonicalBase64Url(ivText);
+  const tag = decodeCanonicalBase64Url(tagText);
+  const encrypted = decodeCanonicalBase64Url(encryptedText);
+  if (iv.length !== 12 || tag.length !== 16) {
+    throw new Error('Stored admin MFA secret is malformed.');
+  }
+  const decipher = createDecipheriv('aes-256-gcm', encryptionKey(), iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
 }
 
 export function newTotpSecret(): string {
