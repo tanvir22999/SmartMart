@@ -332,3 +332,29 @@ No application code, schema, migration, workflow, RLS, grants, role, ownership, 
 The PR #35/#36 migration compatibility statement above was revalidated directly against both branch migration files and live PR metadata. Both PRs are still open Draft and unmerged. The migration SQL uses the same timestamp and creates conflicting shared object names with incompatible definitions. PR #35's description explicitly says it consolidated selected useful schema work from PR #36 into the PR #35 single-order aggregate; PR #36 remains untouched. The appropriate disposition is therefore **do not integrate both**; retain PR #35 as the consolidation candidate and require a fresh contract/schema review before any PR #36 integration. This is documentation evidence only and does not authorize merge, closure, migration execution or database changes.
 
 The PR #50 report branch head at the time of this correction is `9d6be1a7a04b1bcef38065082eb50ddbe2614159`. The PR remains open and Draft. Documentation-only changes continue to be excluded from automatic pull-request CI; manual `workflow_dispatch` remains operator action.
+
+## 11. Addendum — alignment with `main` `ab9c587` (24 December 2026)
+
+Labels used: **VERIFIED FACT** (read from `origin/main` `ab9c587` or live PR metadata on 24 Dec 2026), **OWNER DECISION** (stated by the Owner, 24 Dec 2026 14:51), **PROPOSAL**, **UNRESOLVED**. This addendum supersedes any conflicting statement in §§9–10.2; those sections are preserved unchanged as history. Documentation only; no tests or builds were run for it.
+
+### 11.1 Current-main facts
+- VERIFIED FACT: `origin/main` is `ab9c587` (merge of PR #74). PR #31 is merged; PR #36 is closed unmerged; PR #57 (Order/SubOrder/OrderItem) is merged; PR #35 is open Draft.
+- VERIFIED FACT: admin controllers on main use `@UseGuards(AuthGuard, RolesGuard, AdminMfaGuard)` with `@Roles('ADMIN')` (for example `admin-catalogue.controller.ts`, `admin.controller.ts`). Earlier statements that admin controllers use only AuthGuard+RolesGuard are no longer true on main.
+- VERIFIED FACT: `AdminMfaService` on main is a stub. `assertSessionVerified` validates the session and then throws 401 ("Complete administrator authenticator verification to continue."); `enable` and `verifySession` throw ConflictException; `setup` only generates a secret and writes an audit row. Every `AdminMfaGuard` route is therefore unreachable. (At `4de4173` the same method threw 403.)
+- OWNER DECISION: the stub is a regression, not the final SRS state; restoring it belongs in a separate fix PR. UNRESOLVED: who fixes it and when; the last full implementation seen in history is `2c6ab48:apps/api/src/admin/admin-mfa.service.ts`.
+- VERIFIED FACT: main keeps the refresh cookie at path `/` (OWNER DECISION: keep `/`). PR #70's runtime diagnostic stays default-off (`ADMIN_MFA_RUNTIME_DIAGNOSTIC_ENABLED=false`) and role-guarded only (OWNER DECISION).
+- UNRESOLVED: which Prisma schema built the deployed client (`prisma/schema.prisma` vs `apps/api/prisma/schema.prisma`). The Owner names the root schema authoritative; provenance of the deployed client remains UNVERIFIED. Admin MFA runtime identity (MFA-01..05) remains UNVERIFIED.
+
+### 11.2 Order architecture
+- OWNER DECISION: the D1/D2/D4 register (`docs/SMARTMART_CENTRAL_DOCUMENTATION_INDEX.md` §3.1 on PR #41) overrides discrepancies in this Report D. Canonical shape: Checkout → Order → OrderItem; one Order per distinct `(checkoutId, shopId, branchId)`; PR #36 is the logical starting point, not approved unchanged; PR #35 is not a competing lineage; PR #57's Order/SubOrder/OrderItem is interim/superseded.
+- OWNER DECISION: R-02 applies per OrderItem.
+- Consequence: the §10.1/10.2 wording that characterises #35/#36 as competing needs no further correction beyond this register; the register's own text is cited rather than paraphrased.
+- UNRESOLVED / BLOCKED: `SMARTMART_PHYSICAL_SCHEMA_SPECIFICATION_V2.md` and the complete Payment & Reservation Technical Contract v1 are NOT RECOVERED. D17 remains conditional implementation authorization only, not schema, migration, merge or deploy approval. Dependent FR rows stay BLOCKED (see `docs/reports/SRS_TRACEABILITY_MATRIX.md` in PR #75).
+
+### 11.3 Corrections to this report
+1. The claim of "16 of its admin tests" is unsupported and is withdrawn.
+2. Header SHAs: the reviewed PR #50 head for this addendum is `be65bf9`; earlier heads cited in §10 are historical.
+3. Where §§9–10 say production behaviour or RLS was not examined, a read-only Supabase inspection has since been recorded in `docs/reports/SUPABASE_RLS_MIGRATION_VERIFICATION.md` (PR #75): RLS off on 28 of 41 public tables; applied checksums match the repo files in CRLF form. Cause UNRESOLVED.
+
+### 11.4 Non-actions
+No code, schema, migration, workflow, RLS, grant, role, env, production data or deployment was changed. SRS statuses are unchanged: FR-SEL-008 and FR-SEL-009 remain PARTIAL.
