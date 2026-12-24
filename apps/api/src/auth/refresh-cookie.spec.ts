@@ -1,4 +1,4 @@
-﻿import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   accessLifetimeSeconds,
   refreshLifetimeMs,
@@ -31,7 +31,7 @@ describe('authentication token lifetime configuration', () => {
     expect(refreshCookieOptions()).toMatchObject({
       httpOnly: true,
       sameSite: 'lax',
-      path: '/auth',
+      path: '/',
     });
   });
 
