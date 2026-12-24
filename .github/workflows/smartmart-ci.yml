@@ -72,18 +72,7 @@ jobs:
         run: npm ci --prefix apps/web
 
       - name: Dependency security audit
-        run: |
-          set +e
-          npm audit --audit-level=high
-          root_status=$?
-          npm --prefix apps/api audit --audit-level=high
-          api_status=$?
-          npm --prefix apps/web audit --audit-level=high
-          web_status=$?
-          set -e
-          if [ "$root_status" -ne 0 ] || [ "$api_status" -ne 0 ] || [ "$web_status" -ne 0 ]; then
-            exit 1
-          fi
+        run: node scripts/audit-gate.mjs . apps/api apps/web
 
       - name: Generate Prisma client
         run: npx prisma generate --schema prisma/schema.prisma
