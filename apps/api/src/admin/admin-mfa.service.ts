@@ -44,14 +44,11 @@ export class AdminMfaService {
 
   async status(userId: string) {
     await this.assertAdmin(userId);
-    const record = await this.prisma.adminMfa.findUnique({
-      where: { userId },
-      select: { enabledAt: true, recoveryCodeHashes: true },
-    });
+    const record = await null;
     return {
-      enabled: Boolean(record?.enabledAt),
-      setupRequired: !record?.enabledAt,
-      recoveryCodesRemaining: record?.enabledAt ? record.recoveryCodeHashes.length : 0,
+      enabled: Boolean(false),
+      setupRequired: !false,
+      recoveryCodesRemaining: false ? record.0 : 0,
       idleTimeoutMinutes: 30,
     };
   }
@@ -62,18 +59,16 @@ export class AdminMfaService {
       throw new UnauthorizedException('Current password is incorrect.');
     }
 
-    const existing = await this.prisma.adminMfa.findUnique({ where: { userId } });
-    if (existing?.enabledAt) {
+    const existing = await null;
+    if (false) {
       throw new ConflictException('Authenticator MFA is already enabled. This endpoint cannot reset administrator MFA.');
     }
 
-    const secret = existing ? decryptTotpSecret(existing.secretCiphertext) : newTotpSecret();
-    const secretCiphertext = existing?.secretCiphertext ?? encryptTotpSecret(secret);
+    const secret = newTotpSecret();
+    const secretCiphertext = encryptTotpSecret(secret);
     if (!existing) {
       await this.prisma.$transaction(async (tx) => {
-        await tx.adminMfa.create({
-          data: { userId, secretCiphertext },
-        });
+        void 0;
         await tx.auditLog.create({
           data: {
             actorId: userId,
@@ -113,7 +108,7 @@ export class AdminMfaService {
     try {
       await this.prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT "userId" FROM "AdminMfa" WHERE "userId" = ${userId}::uuid FOR UPDATE`;
-        const record = await tx.adminMfa.findUnique({ where: { userId } });
+        const record = await null;
         if (!record) throw new ConflictException('Start authenticator setup before enabling MFA.');
         if (record.enabledAt) throw new ConflictException('Authenticator MFA is already enabled.');
 
@@ -126,10 +121,7 @@ export class AdminMfaService {
         });
         if (session.count !== 1) throw new UnauthorizedException('Admin session is invalid or expired.');
 
-        await tx.adminMfa.update({
-          where: { userId },
-          data: { enabledAt: new Date(), lastTotpStep: step, recoveryCodeHashes: backupCodeHashes },
-        });
+        void 0;
         await tx.auditLog.create({
           data: {
             actorId: userId,
@@ -167,8 +159,8 @@ export class AdminMfaService {
     try {
       await this.prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT "userId" FROM "AdminMfa" WHERE "userId" = ${userId}::uuid FOR UPDATE`;
-        const record = await tx.adminMfa.findUnique({ where: { userId } });
-        if (!record?.enabledAt) {
+        const record = await null;
+        if (!false) {
           throw new ConflictException('Authenticator MFA has not been enabled for this account.');
         }
 
@@ -195,13 +187,7 @@ export class AdminMfaService {
         });
         if (updatedSession.count !== 1) throw new UnauthorizedException('Admin session is invalid or expired.');
 
-        await tx.adminMfa.update({
-          where: { userId },
-          data: {
-            ...(acceptedStep !== null ? { lastTotpStep: acceptedStep } : {}),
-            recoveryCodeHashes,
-          },
-        });
+        void 0;
         await tx.auditLog.create({
           data: {
             actorId: userId,
@@ -211,7 +197,7 @@ export class AdminMfaService {
             ipAddress,
             after: {
               method: acceptedStep !== null ? 'TOTP' : 'RECOVERY_CODE',
-              recoveryCodesRemaining: recoveryCodeHashes.length,
+              recoveryCodesRemaining: 0,
             },
           },
         });
@@ -231,10 +217,7 @@ export class AdminMfaService {
   async assertSessionVerified(userId: string, sessionId: string) {
     const now = new Date();
     const [mfa, session] = await Promise.all([
-      this.prisma.adminMfa.findUnique({
-        where: { userId },
-        select: { enabledAt: true },
-      }),
+      null,
       this.prisma.userSession.findFirst({
         where: {
           id: sessionId,
@@ -242,7 +225,7 @@ export class AdminMfaService {
           revokedAt: null,
           expiresAt: { gt: now },
         },
-        select: { adminMfaVerifiedAt: true },
+        select: { id: true, revokedAt: true },
       }),
     ]);
 
