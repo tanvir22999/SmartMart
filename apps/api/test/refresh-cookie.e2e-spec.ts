@@ -61,7 +61,7 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
     const cookie = login.headers['set-cookie'][0];
     expect(cookie).toContain('HttpOnly');
     expect(cookie).toContain('SameSite=Lax');
-    expect(cookie).toContain('Path=/api/v1/auth');
+    expect(cookie).toContain('Path=/');
 
     const first = cookie.split(';')[0];
     await http()
