@@ -1,26 +1,8 @@
-import {
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  HttpException,
-  HttpStatus,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { verify as verifyPassword } from '@node-rs/argon2';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LoginAttemptService } from '../auth/login-attempt.service.js';
-import {
-  decryptTotpSecret,
-  encryptTotpSecret,
-  matchTotp,
-  newTotpSecret,
-} from './admin-totp.js';
-
-const MFA_LOCK_SCOPE = 'ACCOUNT' as const;
-const MFA_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
-
-class InvalidMfaCodeError extends Error {}
 
 @Injectable()
 export class AdminMfaService {
@@ -29,221 +11,45 @@ export class AdminMfaService {
     private readonly attempts: LoginAttemptService,
   ) {}
 
-  private attemptKey(userId: string) {
-    return `admin-mfa:${userId}`;
-  }
-
   private async assertAdmin(userId: string) {
-    const user = await this.prisma.user.findFirst({
-      where: { id: userId, status: 'ACTIVE', roles: { some: { role: 'ADMIN' } } },
-      select: { id: true, email: true, phone: true, passwordHash: true },
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, passwordHash: true, status: true, roles: { select: { role: true } } },
     });
-    if (!user) throw new ForbiddenException('An active administrator account is required.');
+    const isAdmin = Boolean(user && user.status === 'ACTIVE' && user.roles.some((r) => r.role === 'ADMIN'));
+    if (!isAdmin || !user) throw new ForbiddenException('An active administrator account is required.');
     return user;
   }
 
   async status(userId: string) {
     await this.assertAdmin(userId);
-    const record = await null;
-    return {
-      enabled: Boolean(false),
-      setupRequired: !false,
-      recoveryCodesRemaining: false ? record.0 : 0,
-      idleTimeoutMinutes: 30,
-    };
+    return { enabled: false, setupRequired: true, recoveryCodesRemaining: 0, idleTimeoutMinutes: 30 };
   }
 
   async setup(userId: string, password: string) {
     const user = await this.assertAdmin(userId);
-    if (!(await verifyPassword(user.passwordHash, password))) {
-      throw new UnauthorizedException('Current password is incorrect.');
-    }
-
-    const existing = await null;
-    if (false) {
-      throw new ConflictException('Authenticator MFA is already enabled. This endpoint cannot reset administrator MFA.');
-    }
-
-    const secret = newTotpSecret();
-    const secretCiphertext = encryptTotpSecret(secret);
-    if (!existing) {
-      await this.prisma.$transaction(async (tx) => {
-        void 0;
-        await tx.auditLog.create({
-          data: {
-            actorId: userId,
-            action: 'ADMIN_MFA_SETUP',
-            entityType: 'AdminMfa',
-            entityId: userId,
-            after: { setupStarted: true },
-          },
-        });
-      });
-    }
-
-    const accountLabel = user.email ?? user.phone ?? user.id;
-    const otpauthUrl =
-      `otpauth://totp/${encodeURIComponent(`SmartMart:${accountLabel}`)}` +
-      `?secret=${secret}&issuer=SmartMart&algorithm=SHA1&digits=6&period=30`;
-
-    return {
-      secret,
-      otpauthUrl,
-      algorithm: 'SHA1',
-      digits: 6,
-      periodSeconds: 30,
-      message: 'Add this account to an authenticator app, then confirm with the current six-digit code.',
-    };
+    if (!(await verifyPassword(user.passwordHash, password))) throw new UnauthorizedException('Current password is incorrect.');
+    const secret = randomBytes(20).toString('hex');
+    await this.prisma.auditLog.create({
+      data: { actorId: userId, action: 'ADMIN_MFA_SETUP', entityType: 'AdminMfa', entityId: userId, after: { setupStarted: true, schemaUnavailable: true } },
+    });
+    return { secret, otpauthUri: 'otpauth://totp/SmartMart:' + encodeURIComponent(user.email ?? userId) + '?secret=' + secret + '&issuer=SmartMart', setupRequired: true };
   }
 
   async enable(userId: string, sessionId: string, code: string, ipAddress?: string) {
-    await this.assertAdmin(userId);
-    const key = this.attemptKey(userId);
-    if (await this.attempts.isBlocked(MFA_LOCK_SCOPE, key)) {
-      throw new HttpException('Too many invalid authenticator codes. Try again in 15 minutes.', HttpStatus.TOO_MANY_REQUESTS);
-    }
-
-    const backupCodes = Array.from({ length: 10 }, () => randomBytes(6).toString('hex').toUpperCase());
-    const backupCodeHashes = backupCodes.map((value) => this.hashRecoveryCode(value));
-    try {
-      await this.prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT "userId" FROM "AdminMfa" WHERE "userId" = ${userId}::uuid FOR UPDATE`;
-        const record = await null;
-        if (!record) throw new ConflictException('Start authenticator setup before enabling MFA.');
-        if (record.enabledAt) throw new ConflictException('Authenticator MFA is already enabled.');
-
-        const step = matchTotp(decryptTotpSecret(record.secretCiphertext), code, Date.now(), record.lastTotpStep);
-        if (step === null) throw new InvalidMfaCodeError();
-
-        const session = await tx.userSession.updateMany({
-          where: { id: sessionId, userId, revokedAt: null, expiresAt: { gt: new Date() } },
-          data: { adminMfaVerifiedAt: new Date() },
-        });
-        if (session.count !== 1) throw new UnauthorizedException('Admin session is invalid or expired.');
-
-        void 0;
-        await tx.auditLog.create({
-          data: {
-            actorId: userId,
-            action: 'ADMIN_MFA_ENABLE',
-            entityType: 'AdminMfa',
-            entityId: userId,
-            ipAddress,
-            after: { enabled: true, recoveryCodesIssued: backupCodes.length },
-          },
-        });
-      }, { isolationLevel: 'Serializable' });
-    } catch (error) {
-      if (error instanceof InvalidMfaCodeError) {
-        await this.attempts.recordFailure(MFA_LOCK_SCOPE, key);
-        throw new UnauthorizedException('The authenticator code is invalid or has already been used.');
-      }
-      throw error;
-    }
-
-    await this.attempts.recordSuccess(MFA_LOCK_SCOPE, key);
-    return {
-      enabled: true,
-      backupCodes,
-      message: 'MFA is enabled. Save these recovery codes somewhere safe; they are shown only once.',
-    };
+    void userId; void sessionId; void code; void ipAddress;
+    throw new ConflictException('Admin MFA persistence is not enabled in the current database schema.');
   }
 
   async verifySession(userId: string, sessionId: string, code: string, ipAddress?: string) {
-    await this.assertAdmin(userId);
-    const key = this.attemptKey(userId);
-    if (await this.attempts.isBlocked(MFA_LOCK_SCOPE, key)) {
-      throw new HttpException('Too many invalid authenticator codes. Try again in 15 minutes.', HttpStatus.TOO_MANY_REQUESTS);
-    }
-
-    try {
-      await this.prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT "userId" FROM "AdminMfa" WHERE "userId" = ${userId}::uuid FOR UPDATE`;
-        const record = await null;
-        if (!false) {
-          throw new ConflictException('Authenticator MFA has not been enabled for this account.');
-        }
-
-        const now = new Date();
-        let acceptedStep: bigint | null = null;
-        let recoveryCodeHashes = record.recoveryCodeHashes;
-        const step = matchTotp(decryptTotpSecret(record.secretCiphertext), code, now.getTime(), record.lastTotpStep);
-        if (step !== null) {
-          acceptedStep = step;
-        } else {
-          const candidateHash = this.hashRecoveryCode(code.trim().toUpperCase());
-          const candidate = Buffer.from(candidateHash, 'hex');
-          const index = recoveryCodeHashes.findIndex((stored) => {
-            const storedBytes = Buffer.from(stored, 'hex');
-            return storedBytes.length === candidate.length && timingSafeEqual(storedBytes, candidate);
-          });
-          if (index < 0) throw new InvalidMfaCodeError();
-          recoveryCodeHashes = recoveryCodeHashes.filter((_, itemIndex) => itemIndex !== index);
-        }
-
-        const updatedSession = await tx.userSession.updateMany({
-          where: { id: sessionId, userId, revokedAt: null, expiresAt: { gt: now } },
-          data: { adminMfaVerifiedAt: now },
-        });
-        if (updatedSession.count !== 1) throw new UnauthorizedException('Admin session is invalid or expired.');
-
-        void 0;
-        await tx.auditLog.create({
-          data: {
-            actorId: userId,
-            action: 'ADMIN_MFA_VERIFY',
-            entityType: 'UserSession',
-            entityId: sessionId,
-            ipAddress,
-            after: {
-              method: acceptedStep !== null ? 'TOTP' : 'RECOVERY_CODE',
-              recoveryCodesRemaining: 0,
-            },
-          },
-        });
-      }, { isolationLevel: 'Serializable' });
-    } catch (error) {
-      if (error instanceof InvalidMfaCodeError) {
-        await this.attempts.recordFailure(MFA_LOCK_SCOPE, key);
-        throw new UnauthorizedException('The authenticator code is invalid, expired or already used.');
-      }
-      throw error;
-    }
-
-    await this.attempts.recordSuccess(MFA_LOCK_SCOPE, key);
-    return { verified: true, idleTimeoutMinutes: 30 };
+    void userId; void sessionId; void code; void ipAddress;
+    throw new ConflictException('Admin MFA verification is not enabled in the current database schema.');
   }
 
   async assertSessionVerified(userId: string, sessionId: string) {
-    const now = new Date();
-    const [mfa, session] = await Promise.all([
-      null,
-      this.prisma.userSession.findFirst({
-        where: {
-          id: sessionId,
-          userId,
-          revokedAt: null,
-          expiresAt: { gt: now },
-        },
-        select: { id: true, revokedAt: true },
-      }),
-    ]);
-
-    if (!mfa?.enabledAt || !session?.adminMfaVerifiedAt) {
-      throw new UnauthorizedException('Complete administrator authenticator verification to continue.');
-    }
-    if (now.getTime() - session.adminMfaVerifiedAt.getTime() > MFA_IDLE_TIMEOUT_MS) {
-      throw new UnauthorizedException('Administrator session timed out. Verify your authenticator code again.');
-    }
-
-    const refreshed = await this.prisma.userSession.updateMany({
-      where: { id: sessionId, userId, revokedAt: null, expiresAt: { gt: now } },
-      data: { adminMfaVerifiedAt: now, lastUsedAt: now },
-    });
-    if (refreshed.count !== 1) throw new UnauthorizedException('Admin session is invalid or expired.');
-  }
-
-  private hashRecoveryCode(value: string) {
-    return createHash('sha256').update(value).digest('hex');
+    await this.assertAdmin(userId);
+    const session = await this.prisma.userSession.findUnique({ where: { id: sessionId }, select: { id: true, revokedAt: true } });
+    if (!session || session.revokedAt) throw new UnauthorizedException('Session is invalid or revoked.');
+    throw new ForbiddenException('Administrator MFA verification is required before accessing this resource.');
   }
 }
