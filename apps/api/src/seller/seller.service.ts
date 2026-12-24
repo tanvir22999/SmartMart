@@ -10,6 +10,7 @@ import { makeSlug } from '../common/slug.js';
 import { RegisterBusinessDto } from './dto/register-business.dto.js';
 import { UpdateBranchScheduleDto } from './dto/update-branch-schedule.dto.js';
 import { UpdateBranchDeliverySettingsDto } from './dto/update-branch-delivery-settings.dto.js';
+import { UpdateBranchLocationDto } from './dto/update-branch-location.dto.js';
 
 export const SELLER_AGREEMENT_VERSION = '1.0';
 
@@ -411,6 +412,34 @@ export class SellerService {
     });
 
     return this.getBranchDeliverySettings(userId, branchId);
+  }
+
+  /** FR-SEL-004: move the map pin for a branch owned by the signed-in seller. */
+  async updateBranchLocation(
+    userId: string,
+    branchId: string,
+    dto: UpdateBranchLocationDto,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      // Lock the target row, then verify ownership before writing coordinates.
+      await tx.$queryRaw`SELECT "id" FROM "ShopBranch" WHERE "id" = ${branchId}::uuid FOR UPDATE`;
+      const branch = await tx.shopBranch.findFirst({
+        where: { id: branchId, shop: { sellerId: userId } },
+        select: { id: true },
+      });
+      if (!branch) throw new NotFoundException('Branch not found for this seller.');
+
+      const updated = await tx.shopBranch.update({
+        where: { id: branchId },
+        data: { latitude: dto.latitude, longitude: dto.longitude },
+        select: { id: true, latitude: true, longitude: true },
+      });
+      return {
+        branchId: updated.id,
+        latitude: updated.latitude,
+        longitude: updated.longitude,
+      };
+    });
   }
 
   /** Always scoped to the signed-in seller. */
