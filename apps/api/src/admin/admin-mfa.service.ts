@@ -29,7 +29,19 @@ export class AdminMfaService {
   async setup(userId: string, password: string) {
     const user = await this.assertAdmin(userId);
     if (!(await verifyPassword(user.passwordHash, password))) throw new UnauthorizedException('Current password is incorrect.');
-    const secret = randomBytes(20).toString('hex');
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    const bytes = randomBytes(20);
+    let bits = 0;
+    let value = 0;
+    let secret = '';
+    for (const byte of bytes) {
+      value = (value << 8) | byte;
+      bits += 8;
+      while (bits >= 5) {
+        secret += alphabet[(value >>> (bits - 5)) & 31];
+        bits -= 5;
+      }
+    }
     await this.prisma.auditLog.create({
       data: { actorId: userId, action: 'ADMIN_MFA_SETUP', entityType: 'AdminMfa', entityId: userId, after: { setupStarted: true, schemaUnavailable: true } },
     });
