@@ -48,8 +48,10 @@ export class AdminMfaService {
 
   async assertSessionVerified(userId: string, sessionId: string) {
     await this.assertAdmin(userId);
-    const session = await this.prisma.userSession.findUnique({ where: { id: sessionId }, select: { id: true, revokedAt: true } });
-    if (!session || session.revokedAt) throw new UnauthorizedException('Session is invalid or revoked.');
-    throw new ForbiddenException('Administrator MFA verification is required before accessing this resource.');
+    const session = await this.prisma.userSession.findUnique({ where: { id: sessionId }, select: { id: true, revokedAt: true, expiresAt: true } });
+    if (!session || session.revokedAt || session.expiresAt.getTime() <= Date.now()) {
+      throw new UnauthorizedException('Session is invalid or revoked.');
+    }
+    throw new UnauthorizedException('Complete administrator authenticator verification to continue.');
   }
 }
