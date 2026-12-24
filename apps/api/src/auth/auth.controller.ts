@@ -1,4 +1,4 @@
-﻿import {
+import {
   Body,
   Controller,
   HttpCode,
@@ -34,6 +34,8 @@ import { LoginDto } from './dto/login.dto.js';
 import { LogoutDto } from './dto/logout.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { AuthGuard } from './auth.guard.js';
+import { RolesGuard } from './roles.guard.js';
+import { Roles } from './decorators/roles.decorator.js';
 
 @Controller('auth')
 export class AuthController {
@@ -221,10 +223,12 @@ export class AuthController {
       maxAge: refreshLifetimeMs(),
     });
   }
+  @Get('admin-test')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  adminTest() {
+    return {
+      message: 'Admin access granted.',
+    };
+  }
 }
-
-
-
-
-
-
