@@ -97,6 +97,23 @@ export class EmailOtpService {
     }
   }
 
+
+  /** Notifies an account owner after an administrator changes account access. */
+  sendAccountStatusNotice(params: {
+    to: string;
+    name?: string;
+    status: 'ACTIVE' | 'SUSPENDED';
+    reason: string;
+  }): Promise<boolean> {
+    const greeting = params.name?.trim() ? `Hi ${params.name.trim()},` : 'Hi,';
+    const statusText = params.status === 'SUSPENDED' ? 'suspended' : 'reactivated';
+    return this.deliver(
+      params.to,
+      `Your SmartMart account was ${statusText}`,
+      `${greeting}\n\nYour SmartMart account has been ${statusText} by an administrator.\nReason: ${params.reason}\n\nIf you believe this action was made in error, please contact SmartMart support.`,
+    );
+  }
+
   /** FR-CUS-003: single-use password reset code. */
   sendPasswordResetEmail(params: {
     to: string;

@@ -7,10 +7,14 @@ import { AdminVerificationsController } from './admin-verifications.controller.j
 import { AdminVerificationsService } from './admin-verifications.service.js';
 import { AdminCatalogueController } from './admin-catalogue.controller.js';
 import { AdminCatalogueService } from './admin-catalogue.service.js';
+import { AdminMfaController } from './admin-mfa.controller.js';
+import { AdminAuthController } from './admin-auth.controller.js';
+import { AdminMfaService } from './admin-mfa.service.js';
+import { AdminMfaGuard } from './admin-mfa.guard.js';
 
 @Module({
   imports: [AuthModule, UploadsModule],
-  controllers: [AdminController, AdminVerificationsController, AdminCatalogueController],
-  providers: [AdminService, AdminVerificationsService, AdminCatalogueService],
+  controllers: [AdminController, AdminVerificationsController, AdminCatalogueController, AdminMfaController, AdminAuthController],
+  providers: [AdminService, AdminVerificationsService, AdminCatalogueService, AdminMfaService, AdminMfaGuard],
 })
 export class AdminModule {}

@@ -19,7 +19,8 @@ test.describe('Password recovery (FR-CUS-003)', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('পাসওয়ার্ড ভুলে গেছেন?');
 
     await page.getByRole('button', { name: 'English' }).click();
-    await page.getByLabel('Email address').fill('shopper@example.com');
+    await expect(page.getByRole('heading', { level: 1, name: 'Forgot your password?' })).toBeVisible();
+    await page.locator('input[type="email"]').fill('shopper@example.com');
     await page.getByRole('button', { name: 'Send reset code' }).click();
 
     await expect(page.getByText(/valid for 15 minutes and works once/)).toBeVisible();
