@@ -45,7 +45,9 @@ describe.skipIf(!testDatabase)('Catalogue and listings (e2e)', () => {
     const shops = await prisma?.shop.findMany({ where: { sellerId: { in: ids } }, select: { id: true } });
     const shopIds = (shops ?? []).map((s: { id: string }) => s.id);
     // Stock history is append-only by design, so test rows are left in the disposable DB.
-    await prisma.$executeRaw`UPDATE "Listing" SET "status"='ARCHIVED' WHERE "shopId" = ANY(${shopIds}::uuid[])`;
+    if (prisma && shopIds.length > 0) {
+      await prisma.$executeRaw`UPDATE "Listing" SET "status"='ARCHIVED' WHERE "shopId" = ANY(${shopIds}::uuid[])`;
+    }
     await app?.close();
     await rm(storageDir, { recursive: true, force: true });
   });
