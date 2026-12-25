@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import { AuthGuard } from '../auth/auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
+import { AdminMfaGuard } from './admin-mfa.guard.js';
 import { AdminCatalogueService } from './admin-catalogue.service.js';
 import {
   CreateBrandDto, CreateCategoryDto, ProductDecisionDto, ProductQueueDto, SetAttributesDto, UpdateCategoryDto,
@@ -11,7 +12,7 @@ import {
 type SignedInRequest = Request & { user: { id: string } };
 
 @Controller('admin')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, AdminMfaGuard)
 @Roles('ADMIN')
 export class AdminCatalogueController {
   constructor(private readonly catalogue: AdminCatalogueService) {}

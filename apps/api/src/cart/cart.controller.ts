@@ -1,12 +1,12 @@
-import {
+﻿import {
   Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch,
-  Post, Req, UseGuards, UsePipes, ValidationPipe,
+  Post, Query, Req, UseGuards, UsePipes, ValidationPipe,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { AuthGuard } from '../auth/auth.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { RolesGuard } from '../auth/roles.guard.js';
-import { AddCartItemDto, UpdateCartItemDto } from './dto/cart.dto.js';
+import { AddCartItemDto, GetCartQueryDto, UpdateCartItemDto } from './dto/cart.dto.js';
 import { CartService } from './cart.service.js';
 
 type SignedInRequest = Request & { user: { id: string } };
@@ -19,8 +19,8 @@ export class CartController {
   constructor(private readonly cart: CartService) {}
 
   @Get()
-  get(@Req() request: SignedInRequest) {
-    return this.cart.getCart(request.user.id);
+  get(@Req() request: SignedInRequest, @Query() query: GetCartQueryDto) {
+    return this.cart.getCart(request.user.id, { addressId: query.addressId });
   }
 
   @Post('items')

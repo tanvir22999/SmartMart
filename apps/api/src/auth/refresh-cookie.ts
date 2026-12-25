@@ -26,7 +26,7 @@ export function refreshCookieOptions(): CookieOptions {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
-    path: '/api/v1/auth',
+    path: '/',
   };
 }
 

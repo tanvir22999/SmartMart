@@ -472,4 +472,67 @@ describe.skipIf(!testDatabase)('Seller business registration (e2e)', () => {
     expect(await prisma.branchDeliverySettings.count({ where: { branchId } })).toBe(0);
   });
 
+
+  it('updates branch map coordinates only for the owning seller', async () => {
+    const owner = await signedInUser();
+    const other = await signedInUser();
+    const ownerBusiness = await request(app.getHttpServer())
+      .post('/api/v1/seller/business')
+      .set('Authorization', owner.auth)
+      .send(business({ businessName: `Location Owner ${randomInt(100000, 999999)}` }))
+      .expect(201);
+    await request(app.getHttpServer())
+      .post('/api/v1/seller/business')
+      .set('Authorization', other.auth)
+      .send(business({ businessName: `Location Other ${randomInt(100000, 999999)}` }))
+      .expect(201);
+
+    const branchId = ownerBusiness.body.shops[0].branches[0].id;
+    const before = await prisma.shopBranch.findUnique({
+      where: { id: branchId },
+      select: { latitude: true, longitude: true },
+    });
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/seller/branches/${branchId}`)
+      .set('Authorization', other.auth)
+      .send({ latitude: 23.8103, longitude: 90.4125 })
+      .expect(404);
+
+    const afterDenied = await prisma.shopBranch.findUnique({
+      where: { id: branchId },
+      select: { latitude: true, longitude: true },
+    });
+    expect(Number(afterDenied.latitude)).toBe(Number(before.latitude));
+    expect(Number(afterDenied.longitude)).toBe(Number(before.longitude));
+
+    const updated = await request(app.getHttpServer())
+      .patch(`/api/v1/seller/branches/${branchId}`)
+      .set('Authorization', owner.auth)
+      .send({ latitude: 23.8103, longitude: 90.4125 })
+      .expect(200);
+    expect(updated.body.branchId).toBe(branchId);
+    expect(Number(updated.body.latitude)).toBeCloseTo(23.8103, 6);
+    expect(Number(updated.body.longitude)).toBeCloseTo(90.4125, 6);
+
+    const persisted = await prisma.shopBranch.findUnique({
+      where: { id: branchId },
+      select: { latitude: true, longitude: true },
+    });
+    expect(Number(persisted.latitude)).toBeCloseTo(23.8103, 6);
+    expect(Number(persisted.longitude)).toBeCloseTo(90.4125, 6);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/seller/branches/${branchId}`)
+      .set('Authorization', owner.auth)
+      .send({ latitude: 91, longitude: 90.4125 })
+      .expect(400);
+    const afterInvalid = await prisma.shopBranch.findUnique({
+      where: { id: branchId },
+      select: { latitude: true, longitude: true },
+    });
+    expect(Number(afterInvalid.latitude)).toBeCloseTo(23.8103, 6);
+    expect(Number(afterInvalid.longitude)).toBeCloseTo(90.4125, 6);
+  });
+
 });

@@ -1,4 +1,4 @@
-﻿import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 
 @Injectable()
 export class EmailOtpService {
@@ -48,7 +48,10 @@ export class EmailOtpService {
       });
 
       if (!response.ok) {
-        this.logger.error(`Resend email send failed (HTTP ${response.status}).`);
+        const responseBody = await response.text().catch(() => '');
+        this.logger.error(
+          `Resend email send failed (HTTP ${response.status}): ${responseBody}`,
+        );
         return false;
       }
 
@@ -81,7 +84,10 @@ export class EmailOtpService {
         body: JSON.stringify({ from, to: [to], subject, text }),
       });
       if (!response.ok) {
-        this.logger.error(`Resend email send failed (HTTP ${response.status}).`);
+        const responseBody = await response.text().catch(() => '');
+        this.logger.error(
+          `Resend email send failed (HTTP ${response.status}): ${responseBody}`,
+        );
         return false;
       }
       return true;
@@ -89,6 +95,23 @@ export class EmailOtpService {
       this.logger.error('Failed to send email via Resend', error);
       return false;
     }
+  }
+
+
+  /** Notifies an account owner after an administrator changes account access. */
+  sendAccountStatusNotice(params: {
+    to: string;
+    name?: string;
+    status: 'ACTIVE' | 'SUSPENDED';
+    reason: string;
+  }): Promise<boolean> {
+    const greeting = params.name?.trim() ? `Hi ${params.name.trim()},` : 'Hi,';
+    const statusText = params.status === 'SUSPENDED' ? 'suspended' : 'reactivated';
+    return this.deliver(
+      params.to,
+      `Your SmartMart account was ${statusText}`,
+      `${greeting}\n\nYour SmartMart account has been ${statusText} by an administrator.\nReason: ${params.reason}\n\nIf you believe this action was made in error, please contact SmartMart support.`,
+    );
   }
 
   /** FR-CUS-003: single-use password reset code. */

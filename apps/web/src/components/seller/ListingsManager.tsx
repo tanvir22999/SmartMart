@@ -157,7 +157,7 @@ function CreateForm({ branches, onDone }: { branches: MyBranch[]; onDone: (messa
         try {
           const fileId = await uploadListingImage(image.file);
           await addListingImage(result.listing.id, fileId, image.altText.trim(), index === 0);
-        } catch (mediaError) {
+        } catch {
           mediaErrors.push(image.file.name);
         }
       }

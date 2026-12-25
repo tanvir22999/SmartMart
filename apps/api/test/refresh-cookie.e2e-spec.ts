@@ -5,13 +5,26 @@ import { randomInt } from 'node:crypto';
 import request from 'supertest';
 import { REFRESH_COOKIE } from '../src/auth/refresh-cookie.js';
 
-// Runs only against a throwaway database, never against DATABASE_URL.
 const testDatabase = process.env.TEST_DATABASE_URL;
+
+const cookiePathMatches = (cookiePath: string, requestPath: string) =>
+  requestPath === cookiePath ||
+  (requestPath.startsWith(cookiePath) &&
+    (cookiePath.endsWith('/') || requestPath[cookiePath.length] === '/'));
+
+const pathOf = (setCookie: string) =>
+  /;\s*Path=([^;]+)/i.exec(setCookie)?.[1] ?? '/';
+
+const toCookieList = (header: string | string[] | undefined): string[] => {
+  if (Array.isArray(header)) return header;
+  if (typeof header === 'string' && header.length > 0) return [header];
+  return [];
+};
 
 describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
   let app: INestApplication;
   let prisma: any;
-  const email = `e2e-c-${Date.now()}@example.test`;
+  const email = 'e2e-c-' + Date.now() + '@example.test';
   const password = 'Test-Password-123';
 
   beforeAll(async () => {
@@ -24,9 +37,7 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
     const { AppModule } = await import('../src/app.module.js');
     const { configureApp } = await import('../src/configure-app.js');
     const { PrismaService } = await import('../src/prisma/prisma.service.js');
-    const moduleRef = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
     configureApp(app);
     await app.init();
@@ -36,7 +47,7 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
       data: {
         name: 'Cookie User',
         email,
-        phone: `+88019${randomInt(10_000_000, 99_999_999)}`,
+        phone: '+88019' + String(randomInt(10_000_000, 99_999_999)),
         passwordHash: await hash(password),
         status: 'ACTIVE',
       },
@@ -58,10 +69,17 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
     expect(login.body.accessToken).toBeDefined();
     expect(login.headers['x-content-type-options']).toBe('nosniff');
     expect(login.headers['x-frame-options']).toBe('DENY');
-    const cookie = login.headers['set-cookie'][0];
+
+    const loginCookies = toCookieList(login.headers['set-cookie']);
+    const cookie = loginCookies.find((c) => c.startsWith(REFRESH_COOKIE + '=')) ?? loginCookies[0];
     expect(cookie).toContain('HttpOnly');
     expect(cookie).toContain('SameSite=Lax');
-    expect(cookie).toContain('Path=/api/v1/auth');
+    expect(cookie).toMatch(/;\s*Path=\/(;|$)/);
+
+    const loginCookiePath = pathOf(cookie);
+    for (const browserPath of ['/api/v1/auth/refresh', '/api/v1/auth/logout']) {
+      expect(cookiePathMatches(loginCookiePath, browserPath)).toBe(true);
+    }
 
     const first = cookie.split(';')[0];
     await http()
@@ -73,23 +91,26 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
 
     const refreshed = await http()
       .post('/api/v1/auth/refresh')
-      .set('Cookie', first).set('Origin', 'http://localhost:3000')
+      .set('Cookie', first)
+      .set('Origin', 'http://localhost:3000')
       .send({ refreshToken: 'x'.repeat(64) })
       .expect(200);
     expect(refreshed.body.refreshToken).toBeUndefined();
     expect(refreshed.body.accessToken).toBeDefined();
-    const second = refreshed.headers['set-cookie'][0].split(';')[0];
+    const second = toCookieList(refreshed.headers['set-cookie'])[0].split(';')[0];
     expect(second).not.toBe(first);
+
     await http()
       .post('/api/v1/auth/refresh')
-      .set('Cookie', first).set('Origin', 'http://localhost:3000')
+      .set('Cookie', first)
+      .set('Origin', 'http://localhost:3000')
       .send({})
       .expect(401);
 
-    // Reusing the old token must revoke the current token in the same session.
     await http()
       .post('/api/v1/auth/refresh')
-      .set('Cookie', second).set('Origin', 'http://localhost:3000')
+      .set('Cookie', second)
+      .set('Origin', 'http://localhost:3000')
       .send({})
       .expect(401);
 
@@ -97,25 +118,33 @@ describe.skipIf(!testDatabase)('Refresh cookie (e2e)', () => {
       .post('/api/v1/auth/login')
       .send({ identifier: email, password })
       .expect(200);
-    const logoutCookie = logoutLogin.headers['set-cookie'][0].split(';')[0];
-    await http()
+    const logoutCookie = toCookieList(logoutLogin.headers['set-cookie'])[0].split(';')[0];
+    const loggedOut = await http()
       .post('/api/v1/auth/logout')
-      .set('Cookie', logoutCookie).set('Origin', 'http://localhost:3000')
+      .set('Cookie', logoutCookie)
+      .set('Origin', 'http://localhost:3000')
       .send({ refreshToken: 'x'.repeat(64) })
       .expect(200);
+
+    const logoutCookies = toCookieList(loggedOut.headers['set-cookie']);
+    const cleared = logoutCookies.find((c) => c.startsWith(REFRESH_COOKIE + '=')) ?? logoutCookies[0];
+    expect(pathOf(cleared)).toBe(loginCookiePath);
+    expect(cleared).toMatch(/Expires=Thu, 01 Jan 1970/);
+
     await http()
       .post('/api/v1/auth/refresh')
-      .set('Cookie', logoutCookie).set('Origin', 'http://localhost:3000')
+      .set('Cookie', logoutCookie)
+      .set('Origin', 'http://localhost:3000')
       .send({})
       .expect(401);
 
     const invalidCookie = await http()
       .post('/api/v1/auth/refresh')
-      .set('Cookie', `${REFRESH_COOKIE}=invalid`)
+      .set('Cookie', REFRESH_COOKIE + '=invalid')
       .set('Origin', 'http://localhost:3000')
       .send({})
       .expect(401);
-    expect(String(invalidCookie.headers['set-cookie'])).toContain(`${REFRESH_COOKIE}=;`);
+    expect(String(invalidCookie.headers['set-cookie'])).toContain(REFRESH_COOKIE + '=;');
     await http().post('/api/v1/auth/refresh').send({}).expect(401);
   });
 });

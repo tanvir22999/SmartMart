@@ -11,6 +11,8 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { AuthGuard } from '../auth/auth.guard.js';
+import { Roles } from '../auth/decorators/roles.decorator.js';
+import { RolesGuard } from '../auth/roles.guard.js';
 import { CustomerService } from './customer.service.js';
 import { UpdateCustomerProfileDto } from './dto/update-customer-profile.dto.js';
 import { RequestContactChangeDto } from './dto/request-contact-change.dto.js';
@@ -18,7 +20,8 @@ import { RequestContactChangeDto } from './dto/request-contact-change.dto.js';
 type SignedInRequest = Request & { user: { id: string } };
 
 @Controller('customer/profile')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('CUSTOMER')
 @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
 export class CustomerController {
   constructor(private readonly customer: CustomerService) {}
