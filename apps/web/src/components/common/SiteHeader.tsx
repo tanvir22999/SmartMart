@@ -41,8 +41,11 @@ export function SiteHeader({
       ]
     : variant === 'seller'
     ? [
+        { href: '/seller', label: messages.common.navSellerDashboard },
         { href: '/seller/listings', label: messages.common.navMyListings },
         { href: '/seller/inventory', label: messages.common.navInventory },
+        { href: '/seller/sales', label: messages.common.navSellerSales },
+        { href: '/seller/shop-hours', label: messages.common.navShopHours },
         { href: '/seller/delivery', label: messages.common.navDeliverySettings },
         { href: '/', label: messages.common.navMarketplace },
       ]

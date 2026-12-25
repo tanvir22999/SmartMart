@@ -455,4 +455,97 @@ export class SellerService {
 
     return business;
   }
+
+  /** FR-SEL-031/032: seller-scoped operational snapshot. Online orders remain explicitly unavailable until the order API is merged. */
+  async getDashboard(userId: string) {
+    const from = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const saleWhere = { sellerId: userId, soldAt: { gte: from } } as const;
+    const [profile, shops, branches, listingGroups, inventoryTotals, stockCounts, saleGroups, recentSales] = await Promise.all([
+      this.prisma.sellerProfile.findUnique({
+        where: { userId },
+        select: { businessName: true, status: true, rejectionReason: true },
+      }),
+      this.prisma.shop.count({ where: { sellerId: userId } }),
+      this.prisma.shopBranch.count({ where: { shop: { sellerId: userId } } }),
+      this.prisma.listing.groupBy({
+        by: ['status'],
+        where: { deletedAt: null, shop: { sellerId: userId } },
+        _count: { _all: true },
+      }),
+      this.prisma.inventory.aggregate({
+        where: { listing: { deletedAt: null, shop: { sellerId: userId } } },
+        _count: { _all: true },
+        _sum: { onHand: true, reserved: true },
+      }),
+      this.prisma.$queryRaw<Array<{ lowStock: bigint; outOfStock: bigint }>>`
+        SELECT
+          COUNT(*) FILTER (WHERE i."onHand" - i."reserved" <= 0)::bigint AS "outOfStock",
+          COUNT(*) FILTER (WHERE i."onHand" - i."reserved" > 0 AND i."onHand" - i."reserved" <= i."lowStockThreshold")::bigint AS "lowStock"
+        FROM "Inventory" i
+        INNER JOIN "Listing" l ON l."id" = i."listingId"
+        INNER JOIN "Shop" s ON s."id" = l."shopId"
+        WHERE s."sellerId" = ${userId}::uuid AND l."deletedAt" IS NULL
+      `,
+      this.prisma.offlineSale.groupBy({
+        by: ['status'],
+        where: saleWhere,
+        _sum: { totalAmount: true },
+        _count: { _all: true },
+      }),
+      this.prisma.offlineSale.findMany({
+        where: { ...saleWhere, status: 'COMPLETED' },
+        orderBy: [{ soldAt: 'desc' }, { id: 'desc' }],
+        take: 6,
+        select: {
+          id: true,
+          soldAt: true,
+          totalAmount: true,
+          branch: { select: { name: true } },
+        },
+      }),
+    ]);
+
+    const listingCount = (status: string) =>
+      listingGroups.find((entry) => entry.status === status)?._count._all ?? 0;
+    const completed = saleGroups.find((entry) => entry.status === 'COMPLETED');
+    const voided = saleGroups.find((entry) => entry.status === 'VOIDED');
+    return {
+      profile: profile ?? { businessName: null, status: 'NOT_REGISTERED', rejectionReason: null },
+      shops,
+      branches,
+      listings: {
+        total: listingGroups.reduce((sum, entry) => sum + entry._count._all, 0),
+        active: listingCount('ACTIVE'),
+        draft: listingCount('DRAFT'),
+        inactive: listingCount('INACTIVE'),
+        archived: listingCount('ARCHIVED'),
+      },
+      inventory: {
+        records: inventoryTotals._count._all,
+        onHand: Number(inventoryTotals._sum.onHand ?? 0),
+        reserved: Number(inventoryTotals._sum.reserved ?? 0),
+        available: Number(inventoryTotals._sum.onHand ?? 0) - Number(inventoryTotals._sum.reserved ?? 0),
+        lowStock: Number(stockCounts[0]?.lowStock ?? 0),
+        outOfStock: Number(stockCounts[0]?.outOfStock ?? 0),
+      },
+      offlineSales30Days: {
+        completedCount: completed?._count._all ?? 0,
+        voidedCount: voided?._count._all ?? 0,
+        completedAmount: Number(completed?._sum.totalAmount ?? 0),
+        voidedAmount: Number(voided?._sum.totalAmount ?? 0),
+        recent: recentSales.map((sale) => ({
+          id: sale.id,
+          soldAt: sale.soldAt,
+          totalAmount: Number(sale.totalAmount),
+          branchName: sale.branch.name,
+        })),
+      },
+      onlineOrders: {
+        available: false,
+        reason: 'ORDER_API_NOT_MERGED',
+      },
+      period: { from, to: new Date() },
+    };
+  }
+
 }

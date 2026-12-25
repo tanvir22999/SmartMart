@@ -35,6 +35,19 @@ describe.skipIf(!testDatabase)('Seller business registration (e2e)', () => {
   });
 
   afterAll(async () => {
+    const ownedUsers = await prisma?.user.findMany({
+      where: { email: { in: emails } },
+      select: { id: true },
+    });
+    const ownerIds = ownedUsers?.map((user: { id: string }) => user.id) ?? [];
+    if (ownerIds.length) {
+      await prisma?.listingMedia.deleteMany({
+        where: { file: { ownerUserId: { in: ownerIds } } },
+      });
+      await prisma?.storedFile.deleteMany({
+        where: { ownerUserId: { in: ownerIds } },
+      });
+    }
     await prisma?.user.deleteMany({ where: { email: { in: emails } } });
     await prisma?.product.deleteMany({ where: { id: { in: productIds } } });
     await app?.close();
@@ -323,10 +336,112 @@ describe.skipIf(!testDatabase)('Seller business registration (e2e)', () => {
       .expect(201);
     expect(otherBusiness.body.shops[0].branches[0].id).not.toBe(branchId);
 
+    // Seller B cannot mutate Seller A's media by guessing both listing and media IDs.
+    const uploadedFile = await prisma.storedFile.create({
+      data: {
+        ownerUserId: user.id,
+        objectKey: `e2e-media/${randomInt(100000, 999999)}.png`,
+        mime: 'image/png',
+        sizeBytes: 32,
+        status: 'UPLOADED',
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      },
+    });
+    const attached = await request(app.getHttpServer())
+      .post(`/api/v1/seller/listings/${listing.id}/media/images`)
+      .set('Authorization', user.auth)
+      .send({ fileId: uploadedFile.id, altText: 'Seller A original product image' })
+      .expect(201);
+    const mediaId = attached.body.media[0].id;
+    const beforeMedia = await prisma.listingMedia.findUnique({
+      where: { id: mediaId },
+      select: { listingId: true, fileId: true, altText: true, sortOrder: true, isCover: true },
+    });
+    await request(app.getHttpServer())
+      .patch(`/api/v1/seller/listings/${listing.id}/media/${mediaId}`)
+      .set('Authorization', other.auth)
+      .send({ altText: 'Seller B changed this' })
+      .expect(404);
+    await request(app.getHttpServer())
+      .delete(`/api/v1/seller/listings/${listing.id}/media/${mediaId}`)
+      .set('Authorization', other.auth)
+      .expect(404);
+    // Seller-private listing detail (including its media metadata) is tenant-scoped.
+    await request(app.getHttpServer())
+      .get(`/api/v1/seller/listings/${listing.id}`)
+      .set('Authorization', other.auth)
+      .expect(404);
+    const afterMedia = await prisma.listingMedia.findUnique({
+      where: { id: mediaId },
+      select: { listingId: true, fileId: true, altText: true, sortOrder: true, isCover: true },
+    });
+    expect(afterMedia).toEqual(beforeMedia);
+    expect(await prisma.storedFile.findUnique({
+      where: { id: uploadedFile.id },
+      select: { ownerUserId: true, status: true, expiresAt: true },
+    })).toMatchObject({ ownerUserId: user.id, status: 'UPLOADED', expiresAt: null });
+
     await request(app.getHttpServer())
       .get(`/api/v1/seller/business/branches/${branchId}/delivery-settings`)
       .set('Authorization', other.auth)
       .expect(404);
+
+    // Direct-ID attacks must be rejected by the service/query layer, not the UI.
+    const foreignSchedule = Array.from({ length: 7 }, (_, dayOfWeek) => ({
+      dayOfWeek, isClosed: false, opensAt: '10:00', closesAt: '20:00',
+    }));
+    await request(app.getHttpServer())
+      .patch(`/api/v1/seller/business/branches/${branchId}/schedule`)
+      .set('Authorization', other.auth)
+      .send({ openingHours: foreignSchedule, deliveryAvailable: false })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/seller/business/branches/${branchId}/delivery-settings`)
+      .set('Authorization', other.auth)
+      .send(payload)
+      .expect(404);
+
+    // Direct listing and inventory identifiers cannot be used to read or mutate Seller A's records.
+    const foreignInventory = await request(app.getHttpServer())
+      .get('/api/v1/seller/inventory')
+      .query({ branchId })
+      .set('Authorization', other.auth)
+      .expect(200);
+    expect(foreignInventory.body.total).toBe(0);
+    await request(app.getHttpServer())
+      .get(`/api/v1/seller/inventory/${inventory.id}/movements`)
+      .set('Authorization', other.auth)
+      .expect(404);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/seller/inventory/${inventory.id}/threshold`)
+      .set('Authorization', other.auth)
+      .send({ threshold: 99 })
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/seller/listings/${listing.id}`)
+      .set('Authorization', other.auth)
+      .expect(404);
+    const foreignSales = await request(app.getHttpServer())
+      .get('/api/v1/seller/inventory/offline-sales')
+      .query({ branchId })
+      .set('Authorization', other.auth)
+      .expect(200);
+    expect(foreignSales.body.total).toBe(0);
+
+    // Failed cross-tenant writes must leave Seller A's persisted records unchanged.
+    const [persistedBranch, persistedSettings, persistedInventoryException] = await Promise.all([
+      prisma.shopBranch.findUnique({
+        where: { id: branchId },
+        select: { deliveryAvailable: true, openingHours: { orderBy: { dayOfWeek: 'asc' } } },
+      }),
+      prisma.branchDeliverySettings.findUnique({ where: { branchId }, select: { methods: true } }),
+      prisma.inventoryDeliveryException.findUnique({ where: { inventoryId: inventory.id }, select: { blockedMethods: true } }),
+    ]);
+    expect(persistedBranch.deliveryAvailable).toBe(true);
+    expect(persistedBranch.openingHours).toHaveLength(0);
+    expect(persistedSettings.methods).toEqual(payload.methods);
+    expect(persistedInventoryException.blockedMethods).toEqual(['COURIER']);
   });
 
   it('rejects a delivery zone for a method not enabled at the branch', async () => {

@@ -208,6 +208,52 @@ describe.skipIf(!testDatabase)('Business verification (e2e)', () => {
     ).toBe(0);
   });
 
+  it('denies another seller direct-ID verification-document access without changing evidence or audit state', async () => {
+    const owner = await seller();
+    const other = await seller();
+    const docs = await documents(owner.auth);
+    const submission = await submit(owner.auth, docs).expect(202);
+    const saved = await prisma.businessVerification.findUnique({
+      where: { id: submission.body.id },
+      include: { documents: { orderBy: { id: 'asc' } } },
+    });
+    const document = saved.documents[0];
+    const fileBefore = await prisma.storedFile.findUnique({
+      where: { id: document.fileId },
+      select: { ownerUserId: true, status: true, expiresAt: true, objectKey: true },
+    });
+    const auditBefore = await prisma.auditLog.count({
+      where: { entityId: document.id, action: 'VERIFICATION_DOCUMENT_VIEW' },
+    });
+
+    // Seller endpoints expose only the caller's own verification status.
+    await http().get('/api/v1/seller/verification')
+      .set('Authorization', other.auth).expect(404);
+    // Admin-only direct-ID detail/link endpoints must not disclose document metadata or mint a link.
+    await http().get(`/api/v1/admin/verifications/${submission.body.id}`)
+      .set('Authorization', other.auth).expect(403);
+    await http().get(`/api/v1/admin/verifications/${submission.body.id}/documents/${document.id}/link`)
+      .set('Authorization', other.auth).expect(403);
+    // A database document ID is not a signed file-link token.
+    await http().get(`/api/v1/files/${document.id}`).expect(404);
+    await http().get(`/api/v1/uploads/${document.fileId}/content`)
+      .set('Authorization', other.auth).expect(404);
+
+    const [savedAfter, fileAfter, auditAfter] = await Promise.all([
+      prisma.verificationDocument.findUnique({ where: { id: document.id } }),
+      prisma.storedFile.findUnique({
+        where: { id: document.fileId },
+        select: { ownerUserId: true, status: true, expiresAt: true, objectKey: true },
+      }),
+      prisma.auditLog.count({
+        where: { entityId: document.id, action: 'VERIFICATION_DOCUMENT_VIEW' },
+      }),
+    ]);
+    expect(savedAfter).toMatchObject({ id: document.id, fileId: document.fileId, verificationId: submission.body.id });
+    expect(fileAfter).toEqual(fileBefore);
+    expect(auditAfter).toBe(auditBefore);
+  });
+
   it('accepts up to eight documents with multiple OTHER attachments', async () => {
     const owner = await seller();
     const docs = await documents(owner.auth);

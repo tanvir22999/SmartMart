@@ -340,11 +340,26 @@ describe.skipIf(!testDatabase)('Seller inventory and stock history (e2e)', () =>
       inventoryId: inventory.id, quantity: 1, reference: randomUUID(),
     }).expect(201);
     const reservationId = created.body.reservation.id;
+    const reservationBefore = await prisma.inventoryReservation.findUnique({ where: { id: reservationId } });
+    const inventoryBefore = await prisma.inventory.findUnique({ where: { id: inventory.id } });
+    const movementsBefore = await prisma.stockMovement.count({ where: { inventoryId: inventory.id } });
 
     await http().delete(`/api/v1/inventory/reservations/${reservationId}`)
       .set('Authorization', otherCustomer.auth).expect(404);
     await http().post(`/api/v1/seller/inventory/reservations/${reservationId}/fulfill`)
       .set('Authorization', otherSeller.auth).expect(404);
+
+    const [reservationAfterAttack, inventoryAfterAttack, movementsAfterAttack] = await Promise.all([
+      prisma.inventoryReservation.findUnique({ where: { id: reservationId } }),
+      prisma.inventory.findUnique({ where: { id: inventory.id } }),
+      prisma.stockMovement.count({ where: { inventoryId: inventory.id } }),
+    ]);
+    expect(reservationAfterAttack).toEqual(reservationBefore);
+    expect(inventoryAfterAttack).toMatchObject({
+      onHand: inventoryBefore.onHand,
+      reserved: inventoryBefore.reserved,
+    });
+    expect(movementsAfterAttack).toBe(movementsBefore);
 
     const cancelRef = randomUUID();
     const cancelCreated = await http().post('/api/v1/inventory/reservations').set('Authorization', c.auth).send({

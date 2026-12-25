@@ -27,7 +27,10 @@
     "navDeliverySettings": "ডেলিভারি সেটিংস",
     "navAdminDashboard": "অ্যাডমিন ড্যাশবোর্ড",
     "navAdminUsers": "ব্যবহারকারী",
-    "navAdminAudit": "অডিট ইতিহাস"
+    "navAdminAudit": "অডিট ইতিহাস",
+    "navSellerDashboard": "à¦¡à§à¦¯à¦¾à¦¶à¦¬à§‹à¦°à§à¦¡",
+    "navSellerSales": "à¦¬à¦¿à¦•à§à¦°à¦¿",
+    "navShopHours": "à¦¦à§‹à¦•à¦¾à¦¨à§‡à¦° à¦¸à¦®à§Ÿà¦¸à§‚à¦šà¦¿"
   },
   "auth": {
     "registerTitle": "অ্যাকাউন্ট তৈরি করুন",

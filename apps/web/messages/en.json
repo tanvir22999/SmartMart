@@ -27,7 +27,10 @@
     "navDeliverySettings": "Delivery settings",
     "navAdminDashboard": "Admin dashboard",
     "navAdminUsers": "Users",
-    "navAdminAudit": "Audit history"
+    "navAdminAudit": "Audit history",
+    "navSellerDashboard": "Dashboard",
+    "navSellerSales": "Sales",
+    "navShopHours": "Shop hours"
   },
   "auth": {
     "registerTitle": "Create your account",
