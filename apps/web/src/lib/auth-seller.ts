@@ -1,4 +1,4 @@
-﻿import { API_ORIGIN, ApiError, apiRequest, tokenStore } from './api-client';
+import { API_ORIGIN, ApiError, apiRequest, tokenStore } from './api-client';
 
 export type OtpPurpose = 'EMAIL' | 'PHONE' | 'EMAIL_CHANGE' | 'PHONE_CHANGE';
 

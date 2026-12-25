@@ -98,5 +98,8 @@
     "paymentTransactions": "পেমেন্ট লেনদেন",
     "reportedProducts": "রিপোর্ট করা পণ্য",
     "complaints": "অভিযোগ"
-  }
+  },
+  "navSellerDashboard": "ড্যাশবোর্ড",
+  "navSellerSales": "বিক্রি",
+  "navShopHours": "দোকানের সময়সূচি"
 }
