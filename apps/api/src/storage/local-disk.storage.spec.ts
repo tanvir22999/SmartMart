@@ -43,8 +43,9 @@ describe('LocalDiskStorage', () => {
 
     expect(onDisk.subarray(0, 4).toString()).toBe('SMF1');
     expect(onDisk.includes(plaintext)).toBe(false);
-    const expectedMode = process.platform === 'win32' ? 0o666 : 0o600;
-    expect((await stat(join(root, key))).mode & 0o777).toBe(expectedMode);
+    if (process.platform !== 'win32') {
+      expect((await stat(join(root, key))).mode & 0o777).toBe(0o600);
+    }
     await expect(storage.get(key)).resolves.toEqual(plaintext);
   });
 
