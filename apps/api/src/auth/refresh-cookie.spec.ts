@@ -27,7 +27,7 @@ describe('authentication token lifetime configuration', () => {
     expect(refreshLifetimeMs()).toBe(30 * 24 * 60 * 60 * 1000);
   });
 
-  it('uses an HttpOnly Lax cookie restricted to the auth API path', () => {
+  it('uses an HttpOnly Lax cookie scoped to the site root so the /api/v1 proxy path receives it', () => {
     expect(refreshCookieOptions()).toMatchObject({
       httpOnly: true,
       sameSite: 'lax',
@@ -52,4 +52,3 @@ describe('authentication token lifetime configuration', () => {
     expect(refreshLifetimeSeconds()).toBe(30 * 24 * 60 * 60);
   });
 });
-
