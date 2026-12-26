@@ -73,6 +73,8 @@ describe.skipIf(!testDatabase)('Administrator MFA and access gate (e2e)', () => 
     await http().get('/api/v1/admin/audit-logs').set('Authorization', auth).expect(401);
     await http().get('/api/v1/admin/verifications').set('Authorization', auth).expect(401);
     await http().get('/api/v1/admin/products').set('Authorization', auth).expect(401);
+    // The obsolete role-only probe is gone: it must not exist before MFA verification.
+    await http().get('/api/v1/auth/admin-test').set('Authorization', auth).expect(404);
     const initial = await http().get('/api/v1/admin/auth/mfa/status')
       .set('Authorization', auth).expect(200);
     expect(initial.body.enabled).toBe(false);
@@ -115,6 +117,8 @@ describe.skipIf(!testDatabase)('Administrator MFA and access gate (e2e)', () => 
     await http().get('/api/v1/admin/users').set('Authorization', auth).expect(200);
     await http().get('/api/v1/admin/verifications').set('Authorization', auth).expect(200);
     await http().get('/api/v1/admin/products').set('Authorization', auth).expect(200);
+    // ...and still must not exist after MFA verification.
+    await http().get('/api/v1/auth/admin-test').set('Authorization', auth).expect(404);
     const dashboard = await http().get('/api/v1/admin/dashboard')
       .set('Authorization', auth).expect(200);
     expect(dashboard.body.customers.total).toBeTypeOf('number');
