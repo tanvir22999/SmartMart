@@ -5,7 +5,7 @@ import enMessages from '../../../messages/en.json';
 import bnMessages from '../../../messages/bn.json';
 import { Locale, localeStore } from '../../lib/api-client';
 
-export type AppMessages = Record<string, Record<string, string>>;
+export type AppMessages = typeof enMessages;
 
 interface LocaleContextValue {
   locale: Locale;
