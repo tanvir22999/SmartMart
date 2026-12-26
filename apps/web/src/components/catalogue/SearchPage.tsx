@@ -24,7 +24,18 @@ const CONDITIONS: Condition[] = ['NEW', 'USED', 'REFURBISHED', 'OPEN_BOX'];
 
 /** Filters live in the URL so a search can be shared and the back button works. */
 export function parseFilters(params: URLSearchParams) {
-  const num = (key: string) => (params.get(key) ? Number(params.get(key)) : undefined);
+  // Malformed numbers in a shared or edited URL are ignored rather than sent to the API as NaN.
+  const num = (key: string) => {
+    const raw = params.get(key);
+    if (!raw) return undefined;
+    const value = Number(raw);
+    return Number.isFinite(value) ? value : undefined;
+  };
+  const price = (key: string) => {
+    const value = num(key);
+    return value !== undefined && value >= 0 ? value : undefined;
+  };
+  const pageValue = num('page');
   const condition = params.get('condition') as Condition | null;
   const sort = params.get('sort');
   const stock = params.get('inStock');
@@ -32,8 +43,8 @@ export function parseFilters(params: URLSearchParams) {
     q: params.get('q') ?? '',
     categoryId: params.get('categoryId') ?? undefined,
     brandId: params.get('brandId') ?? undefined,
-    minPrice: num('minPrice'),
-    maxPrice: num('maxPrice'),
+    minPrice: price('minPrice'),
+    maxPrice: price('maxPrice'),
     condition: condition && CONDITIONS.includes(condition) ? condition : undefined,
     inStock: stock === 'true' ? true : stock === 'false' ? false : undefined,
     sort: (sort === 'price' || sort === 'distance' || sort === 'relevance' ? sort : undefined) as
@@ -41,7 +52,7 @@ export function parseFilters(params: URLSearchParams) {
     lat: num('lat'),
     lng: num('lng'),
     radiusKm: num('radiusKm'),
-    page: num('page') ?? 1,
+    page: pageValue !== undefined && Number.isInteger(pageValue) && pageValue >= 1 ? pageValue : 1,
   };
 }
 
