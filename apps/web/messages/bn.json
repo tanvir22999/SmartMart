@@ -28,9 +28,9 @@
     "navAdminDashboard": "অ্যাডমিন ড্যাশবোর্ড",
     "navAdminUsers": "ব্যবহারকারী",
     "navAdminAudit": "অডিট ইতিহাস",
-    "navSellerDashboard": "à¦¡à§à¦¯à¦¾à¦¶à¦¬à§‹à¦°à§à¦¡",
-    "navSellerSales": "à¦¬à¦¿à¦•à§à¦°à¦¿",
-    "navShopHours": "à¦¦à§‹à¦•à¦¾à¦¨à§‡à¦° à¦¸à¦®à§Ÿà¦¸à§‚à¦šà¦¿"
+    "navSellerDashboard": "ড্যাশবোর্ড",
+    "navSellerSales": "বিক্রি",
+    "navShopHours": "দোকানের সময়সূচি"
   },
   "auth": {
     "registerTitle": "অ্যাকাউন্ট তৈরি করুন",
@@ -98,8 +98,5 @@
     "paymentTransactions": "পেমেন্ট লেনদেন",
     "reportedProducts": "রিপোর্ট করা পণ্য",
     "complaints": "অভিযোগ"
-  },
-  "navSellerDashboard": "ড্যাশবোর্ড",
-  "navSellerSales": "বিক্রি",
-  "navShopHours": "দোকানের সময়সূচি"
+  }
 }
