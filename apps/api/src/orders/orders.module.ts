@@ -1,14 +1,12 @@
-﻿import { AuthModule } from '../auth/auth.module.js';
-import { Module } from '@nestjs/common';
-import { CartModule } from '../cart/cart.module.js';
-import { OrdersController } from './orders.controller.js';
-import { OrdersService } from './orders.service.js';
+﻿import { Module } from "@nestjs/common";
+import { DeliveryPricingModule } from "../delivery-pricing/delivery-pricing.module.js";
+import { DeliveryQuoteController } from "./delivery-quote.controller.js";
+import { CheckoutPricingGuardService } from "./checkout-pricing-guard.service.js";
 
 @Module({
-  imports: [ AuthModule,CartModule],
-  controllers: [OrdersController],
-  providers: [OrdersService],
-  exports: [OrdersService],
+  imports: [DeliveryPricingModule],
+  controllers: [DeliveryQuoteController],
+  providers: [CheckoutPricingGuardService],
+  exports: [CheckoutPricingGuardService],
 })
 export class OrdersModule {}
-
