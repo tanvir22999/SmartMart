@@ -11,10 +11,13 @@ import { AdminMfaController } from './admin-mfa.controller.js';
 import { AdminAuthController } from './admin-auth.controller.js';
 import { AdminMfaService } from './admin-mfa.service.js';
 import { AdminMfaGuard } from './admin-mfa.guard.js';
+// TEMPORARY diagnostic: remove with docs/ADMIN_MFA_RUNTIME_DIAGNOSTIC.md
+import { RuntimeIdentityDiagnosticController } from './diagnostics/runtime-identity-diagnostic.controller.js';
+import { RuntimeIdentityDiagnosticService } from './diagnostics/runtime-identity-diagnostic.service.js';
 
 @Module({
   imports: [AuthModule, UploadsModule],
-  controllers: [AdminController, AdminVerificationsController, AdminCatalogueController, AdminMfaController, AdminAuthController],
-  providers: [AdminService, AdminVerificationsService, AdminCatalogueService, AdminMfaService, AdminMfaGuard],
+  controllers: [AdminController, AdminVerificationsController, AdminCatalogueController, AdminMfaController, AdminAuthController, RuntimeIdentityDiagnosticController],
+  providers: [AdminService, AdminVerificationsService, AdminCatalogueService, AdminMfaService, AdminMfaGuard, RuntimeIdentityDiagnosticService],
 })
 export class AdminModule {}
