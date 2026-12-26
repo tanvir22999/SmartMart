@@ -120,7 +120,7 @@ describe.skipIf(!testDatabase)('Administrator route guard regression (e2e)', () 
   afterAll(async () => {
     await prisma?.user.deleteMany({ where: { email: { in: [email, customerEmail] } } });
     await app?.close();
-    await rm(storageDir, { recursive: true, force: true });
+    if (storageDir) await rm(storageDir, { recursive: true, force: true });
   });
 
   it('discovers the expected administrator surface (guards the test itself)', () => {
