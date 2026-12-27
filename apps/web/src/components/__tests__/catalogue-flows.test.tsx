@@ -103,6 +103,21 @@ describe('catalogue screens', () => {
     expect(screen.getAllByText('In stock').length).toBeGreaterThan(0);
   });
 
+  it('keeps Bangla search queries intact through the URL and catalogue API', async () => {
+    currentParams = new URLSearchParams('q=চাল');
+    fetchMock.mockImplementation(async (url) => {
+      const u = String(url);
+      if (u.includes('/categories') || u.includes('/brands')) return json([]);
+      return json({ items: [], page: 1, pageSize: 20, total: 0 });
+    });
+    render(<SearchPage initialLocale="bn" />);
+    await screen.findByText(/কোনো পণ্য পাওয়া যায়নি|কোনো পণ্য মেলেনি|পণ্য পাওয়া যায়নি/);
+    const call = urls().find((u) => u.includes('/search/products'));
+    expect(call).toBeTruthy();
+    expect(new URLSearchParams(call!.split('?')[1] ?? '').get('q')).toBe('চাল');
+    expect(screen.getByRole('searchbox')).toBeTruthy();
+  });
+
   it('previews an image locally and explains that catalogue matching currently uses text', async () => {
     fetchMock.mockImplementation(async (url) => {
       const u = String(url);
@@ -191,6 +206,7 @@ describe('catalogue screens', () => {
     render(<ComparePage initialLocale="en" />);
     expect(await screen.findByRole('note')).toBeTruthy();
     expect(await screen.findAllByText('Delivery charge unavailable')).toHaveLength(2);
+    expect(screen.getAllByText('Not stated')).toHaveLength(4);
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toContain('/compare');
     expect(JSON.parse(String(init?.body))).toEqual({ listingIds: ['l1', 'l2'] });

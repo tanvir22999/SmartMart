@@ -58,7 +58,7 @@ test.describe('SmartMart catalogue routes', () => {
 
     await page.goto('/');
     await page.getByRole('button', { name: 'English' }).click();
-    await page.getByRole('button', { name: 'Use my location' }).click();
+    await page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('button', { name: 'Use my location' }).click();
     await expect(page.getByText('Your current location')).toBeVisible();
     await expect.poll(() => ({
       lat: searchParams?.get('lat'),
@@ -66,5 +66,48 @@ test.describe('SmartMart catalogue routes', () => {
       sort: searchParams?.get('sort'),
     })).toEqual({ lat: '24.8949', lng: '91.8687', sort: 'distance' });
   });
+  test('shows only live nearby branches on the homepage after location is selected', async ({ page }) => {
+    await page.context().grantPermissions(['geolocation']);
+    await page.context().setGeolocation({ latitude: 23.8103, longitude: 90.4125 });
+    await page.route('**/api/v1/categories**', async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [] }) });
+    });
+    await page.route('**/api/v1/search/products**', async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { items: [] } }) });
+    });
+    await page.route('**/api/v1/shops/nearby**', async (route) => {
+      const url = new URL(route.request().url());
+      expect(url.searchParams.get('lat')).toBe('23.8103');
+      expect(url.searchParams.get('lng')).toBe('90.4125');
+      expect(url.searchParams.get('radiusKm')).toBe('5');
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { items: [{
+          branchId: 'branch-live-1',
+          shopName: 'Verified Local Store',
+          businessName: 'Verified Local Business',
+          slug: 'verified-local-store',
+          addressLine: 'Road 1',
+          area: 'Dhanmondi',
+          district: 'Dhaka',
+          distanceKm: 1.4,
+          isOpen: true,
+          deliveryAvailable: true,
+          latitude: 23.811,
+          longitude: 90.413,
+          phone: null,
+        }], suggestedRadiusKm: null } }),
+      });
+    });
+
+    await page.goto('/');
+    await page.getByRole('button', { name: 'English' }).click();
+    await page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('button', { name: 'Use my location' }).click();
+    await expect(page.getByRole('heading', { name: 'Verified Local Store' })).toBeVisible();
+    await expect(page.getByText('Sample shops')).toHaveCount(0);
+    await expect(page.getByText('Fresh Basket')).toHaveCount(0);
+  });
+
 
 });
