@@ -288,5 +288,65 @@ describe('CartService (FR-CUS-033)', () => {
     expect(cart.deliveryCharge).toBe(120);
     expect(cart.total).toBe(330);
   });
-});
 
+  describe('delivery quote availability stays server-decided (FR-CUS-014)', () => {
+    const address = { id: 'addr-1', district: 'Sylhet', area: 'Zindabazar' };
+    const zone = (method: string) => ({
+      branchId: 'branch-1', method, district: 'Sylhet', area: 'Zindabazar', deliveryFee: new Prisma.Decimal('60.00'),
+      freeDeliveryThreshold: null, estimatedMinMinutes: 25, estimatedMaxMinutes: 45, isActive: true,
+    });
+    const arrange = (opts: { methods: string[]; zones: unknown[]; blocked?: string[]; branchDelivery?: boolean; address?: unknown }) => {
+      prisma.customerAddress = { findFirst: vi.fn().mockResolvedValue(opts.address === undefined ? address : opts.address) };
+      prisma.branchDeliverySettings = {
+        findMany: vi.fn().mockResolvedValue([{ branchId: 'branch-1', methods: opts.methods, defaultFreeDeliveryThreshold: null, estimatedMinMinutes: 20, estimatedMaxMinutes: 40 }]),
+      };
+      prisma.deliveryZone = { findMany: vi.fn().mockResolvedValue(opts.zones) };
+      prisma.inventoryDeliveryException = {
+        findMany: vi.fn().mockResolvedValue(opts.blocked ? [{ inventoryId: 'inventory-1', blockedMethods: opts.blocked }] : []),
+      };
+      const row = inventory(opts.branchDelivery === false
+        ? { branch: { id: 'branch-1', shopId: 'shop-1', name: 'Main', area: 'Zindabazar', district: 'Sylhet', status: 'ACTIVE', deliveryAvailable: false } }
+        : {});
+      prisma.cart.findUnique.mockResolvedValue({
+        items: [{ id: 'cart-item-1', inventoryId: row.id, quantity: new Prisma.Decimal(2), acceptedUnitPrice: new Prisma.Decimal(90), acceptedAvailable: new Prisma.Decimal(10), inventory: row }],
+      });
+    };
+
+    it('returns null (not zero) charge and total when no method can be priced, at group and cart level', async () => {
+      arrange({ methods: ['HOME_DELIVERY'], zones: [] });
+      const cart = await service.getCart('customer-1', { addressId: 'addr-1' });
+      expect(cart.groups[0].deliveryQuote).toMatchObject({ selectedMethod: null, availableMethods: [], zoneMatched: false, deliveryCharge: null, total: null });
+      expect(cart.groups[0].deliveryAvailable).toBe(false);
+      expect(cart.deliveryCharge).toBeNull();
+      expect(cart.total).toBeNull();
+      expect(cart.subtotal).toBe(180);
+    });
+
+    it('returns no address and a null charge when the customer has no saved address and pickup is not offered', async () => {
+      arrange({ methods: ['HOME_DELIVERY'], zones: [zone('HOME_DELIVERY')], address: null });
+      const cart = await service.getCart('customer-1');
+      expect(cart.groups[0].deliveryQuote).toMatchObject({ addressId: null, zoneMatched: false, deliveryCharge: null, total: null });
+      expect(cart.deliveryCharge).toBeNull();
+    });
+
+    it('enforces inventory delivery exceptions: a blocked method is not offered even when the zone matches', async () => {
+      arrange({ methods: ['HOME_DELIVERY', 'PICKUP'], zones: [zone('HOME_DELIVERY')], blocked: ['HOME_DELIVERY'] });
+      const quote = (await service.getCart('customer-1', { addressId: 'addr-1' })).groups[0].deliveryQuote;
+      expect(quote.availableMethods).toEqual(['PICKUP']);
+      expect(quote.selectedMethod).toBe('PICKUP');
+    });
+
+    it('enforces branch delivery settings: a branch with delivery switched off falls back to pickup only', async () => {
+      arrange({ methods: ['HOME_DELIVERY', 'PICKUP'], zones: [zone('HOME_DELIVERY')], branchDelivery: false });
+      const quote = (await service.getCart('customer-1', { addressId: 'addr-1' })).groups[0].deliveryQuote;
+      expect(quote.availableMethods).toEqual(['PICKUP']);
+      expect(quote.deliveryCharge).toBe(0);
+    });
+
+    it("looks up the address only among the signed-in customer's own non-deleted addresses", async () => {
+      arrange({ methods: ['HOME_DELIVERY'], zones: [zone('HOME_DELIVERY')] });
+      await service.getCart('customer-1', { addressId: 'addr-1' });
+      expect(prisma.customerAddress.findFirst).toHaveBeenCalledWith({ where: { id: 'addr-1', userId: 'customer-1', deletedAt: null } });
+    });
+  });
+});
