@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import React, { useEffect, useState } from 'react';
 import { ApiError, type Locale } from '../../lib/api-client';
 import { addOfferToCart } from '../../lib/cart';
-import { Offer, OfferLabel, ProductDetail, getOffers, getProduct, normalizeListingMedia, toQuery } from '../../lib/catalogue';
+import { Condition, Offer, OfferLabel, ProductDetail, getOffers, getProduct, normalizeListingMedia, toQuery } from '../../lib/catalogue';
 import { useLocale } from '../i18n/LocaleProvider';
 import { CatalogueShell, StatePanel, formatPrice, useTr } from './CatalogueShell';
 
@@ -25,6 +25,14 @@ export function OfferLabels({ labels }: { labels: OfferLabel[] }) {
       ))}
     </>
   );
+}
+
+export function formatAttributeValue(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—';
+  if (Array.isArray(value)) return value.map(formatAttributeValue).join(', ');
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
 }
 
 function ProductContent({ id }: { id: string }) {
@@ -46,6 +54,7 @@ function ProductContent({ id }: { id: string }) {
   const error = current?.error ?? null;
   const availabilityMessage = current?.message ?? null;
   const [selected, setSelected] = useState<string[]>([]);
+  const [variantId, setVariantId] = useState('');
   const [addingListingId, setAddingListingId] = useState<string | null>(null);
   const [cartFeedback, setCartFeedback] = useState<Record<string, string>>({});
 
@@ -64,6 +73,15 @@ function ProductContent({ id }: { id: string }) {
   if (error) return <StatePanel kind="error">{error}</StatePanel>;
   if (!product || !offers) return <StatePanel kind="loading">{tr('Loading…', 'লোড হচ্ছে…')}</StatePanel>;
 
+  const conditionText: Record<Condition, string> = {
+    NEW: tr('New', 'নতুন'),
+    USED: tr('Used', 'ব্যবহৃত'),
+    REFURBISHED: tr('Refurbished', 'রিফার্বিশড'),
+    OPEN_BOX: tr('Open box', 'ওপেন বক্স'),
+  };
+  const specs = Object.entries(product.attributes ?? {});
+  const shownOffers = variantId ? offers.filter((o) => o.variantId === variantId) : offers;
+
   const toggle = (listingId: string) =>
     setSelected((cur) => (cur.includes(listingId) ? cur.filter((x) => x !== listingId) : cur.length < 4 ? [...cur, listingId] : cur));
 
@@ -73,6 +91,35 @@ function ProductContent({ id }: { id: string }) {
       <h1 className="mt-2 text-2xl font-extrabold text-[#102b52]">{locale === 'bn' && product.nameBn ? product.nameBn : product.nameEn}</h1>
       <p className="text-sm text-slate-500">{[product.brand?.name, locale === 'bn' ? product.category.nameBn : product.category.nameEn, product.model].filter(Boolean).join(' · ')}</p>
       {product.description && <p className="mt-3 max-w-2xl text-sm text-slate-700">{product.description}</p>}
+
+      {specs.length > 0 && (
+        <section className="mt-4" aria-label={tr('Specifications', 'বৈশিষ্ট্য')}>
+          <h2 className="text-lg font-bold">{tr('Specifications', 'বৈশিষ্ট্য')}</h2>
+          <dl className="mt-2 grid max-w-2xl grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-x-4 gap-y-1 text-sm">
+            {specs.map(([name, value]) => (
+              <React.Fragment key={name}>
+                <dt className="text-slate-500">{name}</dt>
+                <dd className="text-slate-800">{formatAttributeValue(value)}</dd>
+              </React.Fragment>
+            ))}
+          </dl>
+        </section>
+      )}
+
+      {product.variants.length > 1 && (
+        <label className="mt-4 block text-sm text-slate-600">{tr('Variant', 'ভ্যারিয়েন্ট')}
+          <select className="ml-2 rounded-lg border px-2 py-1.5" value={variantId} onChange={(event) => setVariantId(event.target.value)}>
+            <option value="">{tr('All variants', 'সব ভ্যারিয়েন্ট')}</option>
+            {product.variants.map((v) => (
+              <option key={v.id} value={v.id}>
+                {Object.keys(v.attributes ?? {}).length > 0
+                  ? Object.entries(v.attributes).map(([k, val]) => `${k}: ${formatAttributeValue(val)}`).join(', ')
+                  : v.variantKey}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-bold">{tr('Where to buy', 'কোথায় কিনবেন')}</h2>
@@ -97,11 +144,11 @@ function ProductContent({ id }: { id: string }) {
         <button className="rounded-lg border px-3 py-2 text-sm" type="button" onClick={() => { setPriceInput(''); setDistanceInput(''); setLimits({}); }}>{tr('Clear', 'মুছুন')}</button>
       </form>
       {availabilityMessage && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{availabilityMessage}</p>}
-      {offers.length === 0 ? (
-        <div className="mt-3"><StatePanel kind="empty">{tr('No shop is selling this right now.', 'এখন কোনো দোকান এটি বিক্রি করছে না।')}</StatePanel></div>
+      {shownOffers.length === 0 ? (
+        <div className="mt-3"><StatePanel kind="empty">{variantId && offers.length > 0 ? tr('No shop is selling this variant right now.', 'এখন কোনো দোকান এই ভ্যারিয়েন্ট বিক্রি করছে না।') : tr('No shop is selling this right now.', 'এখন কোনো দোকান এটি বিক্রি করছে না।')}</StatePanel></div>
       ) : (
         <ul className="mt-3 space-y-3">
-          {offers.map((o) => (
+          {shownOffers.map((o) => (
             <li key={o.listingId} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-4">
               <div className="min-w-0 flex-1">
                 {normalizeListingMedia(o.media).filter((item) => item.type === 'IMAGE' && item.url).length > 0 && (
@@ -121,10 +168,13 @@ function ProductContent({ id }: { id: string }) {
                 <p className="font-bold text-[#102b52]">{o.shop.name}</p>
                 <p className="text-xs text-slate-500">
                   {o.branch ? `${o.branch.area}, ${o.branch.district}` : ''}
-                  {o.branch?.distanceKm != null && ` · ${o.branch.distanceKm} km`} · {o.condition.replace('_', ' ')}
+                  {o.branch?.distanceKm != null && ` · ${o.branch.distanceKm} km`} · {conditionText[o.condition] ?? o.condition}
                 </p>
                 <div className="mt-1"><OfferLabels labels={o.labels} /></div>
-                {o.warranty && <p className="mt-1 text-xs text-slate-500">{tr('Warranty', 'ওয়ারেন্টি')}: {o.warranty}</p>}
+                <p className="mt-1 text-xs text-slate-500">{tr('Warranty', 'ওয়ারেন্টি')}: {o.warranty ? o.warranty : tr('Not stated', 'উল্লেখ নেই')}</p>
+                <p className="text-xs text-slate-500">
+                  {tr('Returns', 'ফেরত')}: {o.returnDays ? tr(`${o.returnDays} days`, `${o.returnDays} দিন`) : tr('Not stated', 'উল্লেখ নেই')}
+                </p>
               </div>
               <div className="text-right">
                 <p className="text-xl font-extrabold text-blue-700">{formatPrice(o.price, locale)}</p>
