@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -213,6 +213,7 @@ export function CustomerProfile() {
         <form onSubmit={saveProfile} className="space-y-4">
           <div className="flex flex-wrap items-center gap-4">
             {profile.avatarUrl
+              // eslint-disable-next-line @next/next/no-img-element
               ? <img src={profile.avatarUrl} alt={t('প্রোফাইল ছবি', 'Profile picture')} className="h-20 w-20 rounded-full border object-cover" />
               : <div aria-label={t('প্রোফাইল ছবি নেই', 'No profile picture')} className="flex h-20 w-20 items-center justify-center rounded-full bg-slate-100 text-2xl">👤</div>}
             <div className="min-w-0 flex-1">
@@ -278,4 +279,5 @@ export function CustomerProfile() {
     </section>
   );
 }
+
 
