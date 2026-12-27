@@ -41,6 +41,7 @@ jobs:
       TEST_DATABASE_URL: postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_ci?schema=public
       SHADOW_DATABASE_URL: postgresql://smartmart_ci:smartmart_ci_password@localhost:5432/smartmart_shadow?schema=public
       JWT_ACCESS_SECRET: smartmart-ci-access-secret-not-for-production
+      ADMIN_MFA_ENCRYPTION_KEY: ${{ secrets.ADMIN_MFA_ENCRYPTION_KEY }}
       JWT_REFRESH_SECRET: smartmart-ci-refresh-secret-not-for-production
       LOGIN_ATTEMPT_SECRET: smartmart-ci-login-attempt-secret-not-for-production
       FILE_STORAGE_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
