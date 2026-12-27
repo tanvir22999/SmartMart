@@ -184,8 +184,10 @@ export class CustomerService {
     const target = dto.email
       ? this.normalizeEmail(dto.email)
       : normalizePhone(dto.phone!);
-    if ((purpose === 'EMAIL_CHANGE' && target === user.email) ||
-        (purpose === 'PHONE_CHANGE' && target === user.phone)) {
+    const currentEmail = user.email?.trim().toLowerCase() ?? null;
+    const currentPhone = user.phone ? normalizePhone(user.phone) : null;
+    if ((purpose === 'EMAIL_CHANGE' && target === currentEmail) ||
+        (purpose === 'PHONE_CHANGE' && target === currentPhone)) {
       throw new BadRequestException('This is already your verified contact address.');
     }
 
