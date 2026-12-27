@@ -380,10 +380,16 @@ export class AuthService {
         throw new BadRequestException('Account not found.');
       }
 
-      if (purpose === 'EMAIL_CHANGE' && currentUser.pendingEmail !== target) {
+      const pendingEmail = currentUser.pendingEmail
+        ? this.normalizeEmail(currentUser.pendingEmail)
+        : null;
+      const pendingPhone = currentUser.pendingPhone
+        ? normalizePhone(currentUser.pendingPhone)
+        : null;
+      if (purpose === 'EMAIL_CHANGE' && pendingEmail !== target) {
         throw new BadRequestException('This email change is no longer pending.');
       }
-      if (purpose === 'PHONE_CHANGE' && currentUser.pendingPhone !== target) {
+      if (purpose === 'PHONE_CHANGE' && pendingPhone !== target) {
         throw new BadRequestException('This phone change is no longer pending.');
       }
 
