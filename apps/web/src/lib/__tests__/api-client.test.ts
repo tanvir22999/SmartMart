@@ -89,4 +89,111 @@ describe('api client', () => {
     fetchMock.mockResolvedValueOnce(fail({ message: ['name must not be empty', 'price must be positive'] }, 400));
     await expect(apiRequest('/x')).rejects.toMatchObject({ message: 'name must not be empty, price must be positive' });
   });
+  describe('API base URL', () => {
+    it.each([
+      [undefined, '/api/v1/customer/profile'],
+      ['', '/api/v1/customer/profile'],
+      ['   ', '/api/v1/customer/profile'],
+      ['/api/v1', '/api/v1/customer/profile'],
+      ['/api/v1/', '/api/v1/customer/profile'],
+      ['https://api.example.test/api/v1', 'https://api.example.test/api/v1/customer/profile'],
+      ['https://api.example.test/api/v1///', 'https://api.example.test/api/v1/customer/profile'],
+    ])('NEXT_PUBLIC_API_URL=%j requests %s', async (configured, expected) => {
+      const { apiRequest } = await load(configured);
+      fetchMock.mockResolvedValueOnce(ok({}));
+      await apiRequest('/customer/profile');
+      expect(fetchMock.mock.calls[0][0]).toBe(expected);
+    });
+
+    it('sends credentials: include on normal and refresh requests', async () => {
+      const { apiRequest, tokenStore } = await load();
+      tokenStore.set('old');
+      fetchMock.mockImplementation(async (url, init) => {
+        expect(init?.credentials).toBe('include');
+        if (String(url).endsWith('/auth/refresh')) return ok({ accessToken: 'new' });
+        return new Headers(init?.headers).get('Authorization') === 'Bearer new' ? ok({}) : fail({ message: 'expired' }, 401);
+      });
+      await apiRequest('/customer/profile');
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  describe('error messages', () => {
+    const html404 = () => new Response('<html>Not Found</html>', { status: 404, headers: { 'Content-Type': 'text/html' } });
+
+    it('names the method and path when the server gives no message (default GET)', async () => {
+      const { apiRequest } = await load();
+      fetchMock.mockResolvedValueOnce(html404());
+      await expect(apiRequest('/customer/profile')).rejects.toMatchObject({
+        status: 404,
+        message: 'Request failed (404) [GET /customer/profile]',
+      });
+    });
+
+    it.each([
+      ['POST', 'POST'],
+      ['patch', 'PATCH'],
+      ['PUT', 'PUT'],
+    ])('uses the real request method (%s)', async (method, shown) => {
+      const { apiRequest } = await load();
+      fetchMock.mockResolvedValueOnce(fail({}, 502));
+      await expect(apiRequest('/uploads/abc/content', { method, body: {} })).rejects.toMatchObject({
+        message: `Request failed (502) [${shown} /uploads/abc/content]`,
+      });
+    });
+
+    it('keeps the server message, code, details and body request id instead of the fallback', async () => {
+      const { apiRequest } = await load();
+      fetchMock.mockResolvedValueOnce(
+        fail({ error: { code: 'PHONE_INVALID', message: 'Enter a valid Bangladesh mobile number.', details: [{ field: 'phone' }] }, requestId: 'req-body' }, 400),
+      );
+      await expect(apiRequest('/customer/profile/contact-change', { method: 'POST', body: {} })).rejects.toMatchObject({
+        status: 400,
+        code: 'PHONE_INVALID',
+        message: 'Enter a valid Bangladesh mobile number.',
+        details: [{ field: 'phone' }],
+        requestId: 'req-body',
+      });
+    });
+
+    it('falls back to the x-request-id header when the body has none', async () => {
+      const { apiRequest } = await load();
+      fetchMock.mockResolvedValueOnce(
+        new Response('<html/>', { status: 500, headers: { 'x-request-id': 'req-header' } }),
+      );
+      await expect(apiRequest('/x')).rejects.toMatchObject({ requestId: 'req-header' });
+    });
+  });
+
+  describe('request bodies', () => {
+    it('sends JSON with a JSON content type', async () => {
+      const { apiRequest } = await load();
+      fetchMock.mockResolvedValueOnce(ok({}));
+      await apiRequest('/customer/profile', { method: 'PATCH', body: { name: 'Rahim' } });
+      const init = fetchMock.mock.calls[0][1]!;
+      expect(init.body).toBe(JSON.stringify({ name: 'Rahim' }));
+      expect(new Headers(init.headers).get('Content-Type')).toBe('application/json');
+    });
+
+    it('sends a Blob untouched with its own content type (avatar upload)', async () => {
+      const { apiRequest } = await load();
+      fetchMock.mockResolvedValueOnce(ok({}));
+      const avatar = new Blob(['x'], { type: 'image/png' });
+      await apiRequest('/uploads/id/content', { method: 'PUT', body: avatar });
+      const init = fetchMock.mock.calls[0][1]!;
+      expect(init.body).toBe(avatar);
+      expect(new Headers(init.headers).get('Content-Type')).toBe('image/png');
+    });
+
+    it('lets the browser set the multipart boundary for FormData', async () => {
+      const { apiRequest } = await load();
+      fetchMock.mockResolvedValueOnce(ok({}));
+      const form = new FormData();
+      form.set('a', 'b');
+      await apiRequest('/uploads', { method: 'POST', body: form });
+      const init = fetchMock.mock.calls[0][1]!;
+      expect(init.body).toBe(form);
+      expect(new Headers(init.headers).has('Content-Type')).toBe(false);
+    });
+  });
 });
