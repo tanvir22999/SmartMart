@@ -135,6 +135,9 @@ jobs:
       - name: API E2E tests (disposable PostgreSQL only)
         run: npm run test:e2e --prefix apps/api
 
+      - name: API E2E tests — reused disposable PostgreSQL (no reset or migrate)
+        run: npm run test:e2e --prefix apps/api
+
       - name: Verify stock-history migration upgrades an existing disposable database
         shell: bash
         run: |

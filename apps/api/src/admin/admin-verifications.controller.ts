@@ -19,6 +19,7 @@ import { AdminMfaGuard } from './admin-mfa.guard.js';
 import { AdminVerificationsService } from './admin-verifications.service.js';
 import { VerificationDecisionDto } from './dto/verification-decision.dto.js';
 import { VerificationQueueDto } from './dto/verification-queue.dto.js';
+import { RateLimit } from '../auth/rate-limit.decorator.js';
 
 type SignedInRequest = Request & { user: { id: string } };
 
@@ -29,16 +30,19 @@ export class AdminVerificationsController {
   constructor(private readonly verifications: AdminVerificationsService) {}
 
   @Get()
+  @RateLimit('PROTECTED_GET')
   queue(@Query() query: VerificationQueueDto) {
     return this.verifications.queue(query);
   }
 
   @Get(':id')
+  @RateLimit('PROTECTED_GET')
   detail(@Param('id', ParseUUIDPipe) id: string) {
     return this.verifications.detail(id);
   }
 
   @Get(':id/documents/:documentId/link')
+  @RateLimit('PROTECTED_GET')
   documentLink(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('documentId', ParseUUIDPipe) documentId: string,
@@ -53,6 +57,7 @@ export class AdminVerificationsController {
   }
 
   @Post(':id/decision')
+  @RateLimit('USER_WRITE')
   @HttpCode(HttpStatus.OK)
   decide(
     @Param('id', ParseUUIDPipe) id: string,

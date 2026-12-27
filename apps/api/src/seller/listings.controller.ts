@@ -9,6 +9,7 @@ import { CatalogMatchDto, CreateListingDto, ListingQueryDto, ListingStatusDto, U
 import { ListingsService } from './listings.service.js';
 import { AddListingImageDto, AddListingVideoLinkDto, ReorderListingImagesDto } from './dto/listing-media.dto.js';
 import { UpdateListingMediaDto } from './dto/update-listing-media.dto.js';
+import { RateLimit } from '../auth/rate-limit.decorator.js';
 
 type SignedInRequest = Request & { user: { id: string } };
 
@@ -19,21 +20,25 @@ export class ListingsController {
   constructor(private readonly listings: ListingsService) {}
 
   @Get('catalog/match')
+  @RateLimit('PROTECTED_GET')
   match(@Query() query: CatalogMatchDto) {
     return this.listings.match(query);
   }
 
   @Get('listings')
+  @RateLimit('PROTECTED_GET')
   list(@Req() req: SignedInRequest, @Query() query: ListingQueryDto) {
     return this.listings.list(req.user.id, query);
   }
 
   @Post('listings')
+  @RateLimit('USER_WRITE')
   create(@Req() req: SignedInRequest, @Body() dto: CreateListingDto) {
     return this.listings.create(req.user.id, dto);
   }
 
   @Post('listings/:id/media/images')
+  @RateLimit('USER_WRITE')
   addImage(
     @Req() req: SignedInRequest,
     @Param('id', ParseUUIDPipe) id: string,
@@ -43,6 +48,7 @@ export class ListingsController {
   }
 
   @Patch('listings/:id/media/order')
+  @RateLimit('USER_WRITE')
   reorderImages(
     @Req() req: SignedInRequest,
     @Param('id', ParseUUIDPipe) id: string,
@@ -52,6 +58,7 @@ export class ListingsController {
   }
 
   @Post('listings/:id/media/video-link')
+  @RateLimit('USER_WRITE')
   addVideoLink(
     @Req() req: SignedInRequest,
     @Param('id', ParseUUIDPipe) id: string,
@@ -61,6 +68,7 @@ export class ListingsController {
   }
 
   @Patch('listings/:id/media/:mediaId')
+  @RateLimit('USER_WRITE')
   updateMediaAltText(
     @Req() req: SignedInRequest,
     @Param('id', ParseUUIDPipe) id: string,
@@ -71,6 +79,7 @@ export class ListingsController {
   }
 
   @Delete('listings/:id/media/:mediaId')
+  @RateLimit('USER_WRITE')
   removeMedia(
     @Req() req: SignedInRequest,
     @Param('id', ParseUUIDPipe) id: string,
@@ -80,22 +89,26 @@ export class ListingsController {
   }
 
   @Get('listings/:id')
+  @RateLimit('PROTECTED_GET')
   one(@Req() req: SignedInRequest, @Param('id', ParseUUIDPipe) id: string) {
     return this.listings.view(req.user.id, id);
   }
 
   @Patch('listings/:id')
+  @RateLimit('USER_WRITE')
   update(@Req() req: SignedInRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateListingDto) {
     return this.listings.update(req.user.id, id, dto);
   }
 
   @Post('listings/:id/status')
+  @RateLimit('USER_WRITE')
   @HttpCode(HttpStatus.OK)
   status(@Req() req: SignedInRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ListingStatusDto) {
     return this.listings.setActive(req.user.id, id, dto.active);
   }
 
   @Delete('listings/:id')
+  @RateLimit('USER_WRITE')
   @HttpCode(HttpStatus.NO_CONTENT)
   archive(@Req() req: SignedInRequest, @Param('id', ParseUUIDPipe) id: string) {
     return this.listings.archive(req.user.id, id);

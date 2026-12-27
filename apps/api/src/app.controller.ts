@@ -1,7 +1,9 @@
 import { Controller, Get } from '@nestjs/common';
 import { AppService } from './app.service.js';
+import { RateLimit } from './auth/rate-limit.decorator.js';
 
 @Controller()
+@RateLimit('EXEMPT')
 export class AppController {
   constructor(private readonly appService: AppService) {}
 

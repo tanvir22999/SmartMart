@@ -76,6 +76,7 @@ describe('AuthService login security and email OTP', () => {
 
     loginAttempts = {
       isBlocked: vi.fn().mockResolvedValue(false),
+      getBlockStatus: vi.fn().mockResolvedValue({ blocked: false, retryAfterSeconds: 0 }),
       recordFailure: vi.fn().mockResolvedValue(undefined),
       recordSuccess: vi.fn().mockResolvedValue(undefined),
     };
@@ -157,26 +158,14 @@ describe('AuthService login security and email OTP', () => {
     expect(prisma.userSession.create).not.toHaveBeenCalled();
   });
 
-  it('should reject a blocked account before checking its password', async () => {
-    loginAttempts.isBlocked.mockImplementation(
-      async (scope: string) => scope === 'ACCOUNT',
+  it('should reject a blocked account with 423 ACCOUNT_LOCKED and Retry-After before checking its password', async () => {
+    loginAttempts.getBlockStatus.mockImplementation(
+      async (scope: string) =>
+        scope === 'ACCOUNT'
+          ? { blocked: true, retryAfterSeconds: 300 }
+          : { blocked: false, retryAfterSeconds: 0 },
     );
-
-    await expect(
-      service.login({
-        identifier: 'customer@example.com',
-        password: 'CorrectPassword123!',
-      }),
-    ).rejects.toThrow('Invalid email/phone or password.');
-
-    expect(prisma.user.findFirst).not.toHaveBeenCalled();
-    expect(prisma.userSession.create).not.toHaveBeenCalled();
-  });
-
-  it('should reject a blocked IP before checking credentials', async () => {
-    loginAttempts.isBlocked.mockImplementation(
-      async (scope: string) => scope === 'IP',
-    );
+    const onRetryAfter = vi.fn();
 
     await expect(
       service.login(
@@ -184,10 +173,41 @@ describe('AuthService login security and email OTP', () => {
           identifier: 'customer@example.com',
           password: 'CorrectPassword123!',
         },
-        { ipAddress: '127.0.0.1' },
+        { onRetryAfter },
       ),
-    ).rejects.toThrow('Invalid email/phone or password.');
+    ).rejects.toMatchObject({
+      status: 423,
+      response: { code: 'ACCOUNT_LOCKED' },
+    });
 
+    expect(onRetryAfter).toHaveBeenCalledWith(300);
+    expect(prisma.user.findFirst).not.toHaveBeenCalled();
+    expect(prisma.userSession.create).not.toHaveBeenCalled();
+  });
+
+  it('should reject a blocked IP with 429 RATE_LIMITED and Retry-After before checking credentials', async () => {
+    loginAttempts.getBlockStatus.mockImplementation(
+      async (scope: string) =>
+        scope === 'IP'
+          ? { blocked: true, retryAfterSeconds: 120 }
+          : { blocked: false, retryAfterSeconds: 0 },
+    );
+    const onRetryAfter = vi.fn();
+
+    await expect(
+      service.login(
+        {
+          identifier: 'customer@example.com',
+          password: 'CorrectPassword123!',
+        },
+        { ipAddress: '127.0.0.1', onRetryAfter },
+      ),
+    ).rejects.toMatchObject({
+      status: 429,
+      response: { code: 'RATE_LIMITED' },
+    });
+
+    expect(onRetryAfter).toHaveBeenCalledWith(120);
     expect(prisma.user.findFirst).not.toHaveBeenCalled();
     expect(prisma.userSession.create).not.toHaveBeenCalled();
   });
@@ -211,9 +231,128 @@ describe('AuthService login security and email OTP', () => {
       'ACCOUNT',
       'customer@example.com',
     );
+    expect(loginAttempts.recordSuccess).not.toHaveBeenCalledWith(
+      'IP',
+      expect.anything(),
+    );
 
     expect(result.message).toBe('Login successful.');
     expect(result.accessToken).toBe('test-access-token');
+  });
+
+  it('shares the 5/hour SMS OTP cap across PHONE and PHONE_CHANGE for the same normalized phone', async () => {
+    prisma.user.findFirst.mockResolvedValue({
+      id: user.id,
+      name: user.name,
+      emailVerifiedAt: new Date(),
+      phoneVerifiedAt: null,
+      pendingEmail: null,
+      pendingPhone: '+8801712345678',
+    });
+    transaction.verificationCode.findFirst.mockResolvedValue(null);
+    transaction.verificationCode.count.mockResolvedValue(5);
+    const onRetryAfter = vi.fn();
+
+    await expect(
+      service.resendOtp(
+        { purpose: 'PHONE_CHANGE', target: '01712345678' },
+        { onRetryAfter },
+      ),
+    ).rejects.toMatchObject({
+      status: 429,
+      response: { code: 'RATE_LIMITED' },
+    });
+
+    expect(transaction.verificationCode.count).toHaveBeenCalledWith({
+      where: {
+        purpose: { in: ['PHONE', 'PHONE_CHANGE'] },
+        target: '+8801712345678',
+        createdAt: { gte: expect.any(Date) },
+      },
+    });
+    expect(onRetryAfter).toHaveBeenCalledWith(3600);
+  });
+
+  it('returns 410 CODE_EXPIRED when verifying an expired OTP', async () => {
+    prisma.verificationCode.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        attempts: 0,
+        consumedAt: null,
+        expiresAt: new Date(Date.now() - 10_000),
+      });
+
+    await expect(
+      service.verifyOtp({
+        purpose: 'EMAIL',
+        target: 'customer@example.com',
+        code: '123456',
+      }),
+    ).rejects.toMatchObject({
+      status: 410,
+      response: { code: 'CODE_EXPIRED' },
+    });
+  });
+
+  it('returns 429 RATE_LIMITED when OTP verification attempts are exhausted', async () => {
+    prisma.verificationCode.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        attempts: 5,
+        consumedAt: new Date(),
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+
+    await expect(
+      service.verifyOtp({
+        purpose: 'EMAIL',
+        target: 'customer@example.com',
+        code: '123456',
+      }),
+    ).rejects.toMatchObject({
+      status: 429,
+      response: { code: 'RATE_LIMITED' },
+    });
+  });
+
+  it('normalizes pendingEmail before checking EMAIL_CHANGE verification', async () => {
+    prisma.verificationCode.findFirst.mockResolvedValue({
+      id: 'code-1',
+      userId: user.id,
+      purpose: 'EMAIL_CHANGE',
+      target: 'new@example.com',
+      codeHash: passwordHash,
+      attempts: 0,
+      consumedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const codeHash = await hash('123456');
+    prisma.verificationCode.findFirst.mockResolvedValue({
+      id: 'code-1',
+      userId: user.id,
+      purpose: 'EMAIL_CHANGE',
+      target: 'new@example.com',
+      codeHash,
+      attempts: 0,
+      consumedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    transaction.verificationCode.updateMany.mockResolvedValue({ count: 1 });
+    transaction.user.findUnique.mockResolvedValue({
+      emailVerifiedAt: new Date(),
+      phoneVerifiedAt: null,
+      pendingEmail: '  New@Example.COM  ',
+      pendingPhone: null,
+      status: 'ACTIVE',
+    });
+
+    await expect(
+      service.verifyOtp({
+        purpose: 'EMAIL_CHANGE',
+        target: 'new@example.com',
+        code: '123456',
+      }),
+    ).resolves.toEqual({ message: 'Email updated and verified successfully.' });
   });
 
   it('revokes the session when a previously rotated refresh token is reused', async () => {
@@ -396,7 +535,11 @@ describe('AuthService login security and email OTP', () => {
 
     expect(transaction.$queryRaw).toHaveBeenCalled();
     expect(transaction.verificationCode.count).toHaveBeenCalledWith({
-      where: { purpose: 'PHONE', target: phone, createdAt: { gte: expect.any(Date) } },
+      where: {
+        purpose: { in: ['PHONE', 'PHONE_CHANGE'] },
+        target: phone,
+        createdAt: { gte: expect.any(Date) },
+      },
     });
     expect(transaction.verificationCode.create).not.toHaveBeenCalled();
   });

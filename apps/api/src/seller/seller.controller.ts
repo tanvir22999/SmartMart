@@ -7,6 +7,7 @@ import { RegisterBusinessDto } from './dto/register-business.dto.js';
 import { UpdateBranchScheduleDto } from './dto/update-branch-schedule.dto.js';
 import { UpdateBranchDeliverySettingsDto } from './dto/update-branch-delivery-settings.dto.js';
 import { SellerService } from './seller.service.js';
+import { RateLimit } from '../auth/rate-limit.decorator.js';
 
 type SignedInRequest = Request & { user: { id: string } };
 
@@ -17,23 +18,27 @@ export class SellerController {
 
   /** Any signed-in user may register a business. */
   @Post()
+  @RateLimit('USER_WRITE')
   register(@Req() request: SignedInRequest, @Body() dto: RegisterBusinessDto) {
     return this.seller.registerBusiness(request.user.id, dto, request.ip);
   }
 
   @Get('dashboard')
+  @RateLimit('PROTECTED_GET')
   @Roles('BUSINESS')
   dashboard(@Req() request: SignedInRequest) {
     return this.seller.getDashboard(request.user.id);
   }
 
   @Get()
+  @RateLimit('PROTECTED_GET')
   @Roles('BUSINESS')
   mine(@Req() request: SignedInRequest) {
     return this.seller.getBusiness(request.user.id);
   }
 
   @Patch('branches/:branchId/schedule')
+  @RateLimit('USER_WRITE')
   @Roles('BUSINESS')
   updateBranchSchedule(
     @Req() request: SignedInRequest,
@@ -44,6 +49,7 @@ export class SellerController {
   }
 
   @Get('branches/:branchId/delivery-settings')
+  @RateLimit('PROTECTED_GET')
   @Roles('BUSINESS')
   deliverySettings(
     @Req() request: SignedInRequest,
@@ -53,6 +59,7 @@ export class SellerController {
   }
 
   @Patch('branches/:branchId/delivery-settings')
+  @RateLimit('USER_WRITE')
   @Roles('BUSINESS')
   updateDeliverySettings(
     @Req() request: SignedInRequest,

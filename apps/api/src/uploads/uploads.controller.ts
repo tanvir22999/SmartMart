@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { AuthGuard } from '../auth/auth.guard.js';
+import { RateLimit } from '../auth/rate-limit.decorator.js';
 import { CreateUploadDto } from './dto/create-upload.dto.js';
 import { UploadsService } from './uploads.service.js';
 
@@ -20,6 +21,7 @@ type SignedInRequest = Request & { user: { id: string } };
 
 @Controller('uploads')
 @UseGuards(AuthGuard)
+@RateLimit('USER_WRITE')
 export class UploadsController {
   constructor(private readonly uploads: UploadsService) {}
 
@@ -39,6 +41,7 @@ export class UploadsController {
 }
 
 @Controller('files')
+@RateLimit('PUBLIC_READ')
 export class FilesController {
   constructor(private readonly uploads: UploadsService) {}
 

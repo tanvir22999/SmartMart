@@ -18,12 +18,15 @@ import {
   refreshCookieOptions,
   refreshLifetimeMs,
 } from '../auth/refresh-cookie.js';
+import { RateLimit } from '../auth/rate-limit.decorator.js';
+import { normalizeClientIp } from '../auth/rate-limit.guard.js';
 
 @Controller('admin/auth')
 export class AdminAuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Post('login')
+  @RateLimit('EXEMPT')
   @HttpCode(HttpStatus.OK)
   @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
   async login(
@@ -33,7 +36,8 @@ export class AdminAuthController {
   ) {
     const result = await this.auth.login(dto, {
       userAgent: request.headers['user-agent'],
-      ipAddress: request.ip,
+      ipAddress: normalizeClientIp(request.ip) ?? undefined,
+      onRetryAfter: (seconds) => response.setHeader('Retry-After', String(seconds)),
     });
     if (!result.user.roles.includes('ADMIN')) {
       await this.auth.logout({ refreshToken: result.refreshToken });

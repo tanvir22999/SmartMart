@@ -21,6 +21,7 @@ import {
   VerifyAdminMfaDto,
 } from './dto/admin-mfa.dto.js';
 import { AdminMfaService } from './admin-mfa.service.js';
+import { RateLimit } from '../auth/rate-limit.decorator.js';
 
 type AdminRequest = Request & {
   user: { id: string };
@@ -35,16 +36,19 @@ export class AdminMfaController {
   constructor(private readonly adminMfa: AdminMfaService) {}
 
   @Get('status')
+  @RateLimit('PROTECTED_GET')
   status(@Req() request: AdminRequest) {
     return this.adminMfa.status(request.user.id);
   }
 
   @Post('setup')
+  @RateLimit('USER_WRITE')
   setup(@Req() request: AdminRequest, @Body() dto: SetupAdminMfaDto) {
     return this.adminMfa.setup(request.user.id, dto.password);
   }
 
   @Post('enable')
+  @RateLimit('USER_WRITE')
   @HttpCode(HttpStatus.OK)
   enable(@Req() request: AdminRequest, @Body() dto: EnableAdminMfaDto) {
     const sessionId = request.sessionId;
@@ -53,6 +57,7 @@ export class AdminMfaController {
   }
 
   @Post('verify')
+  @RateLimit('USER_WRITE')
   @HttpCode(HttpStatus.OK)
   verify(@Req() request: AdminRequest, @Body() dto: VerifyAdminMfaDto) {
     const sessionId = request.sessionId;

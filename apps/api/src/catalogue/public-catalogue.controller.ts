@@ -1,4 +1,5 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { RateLimit } from '../auth/rate-limit.decorator.js';
 import { CompareDto, OffersQueryDto } from './dto/offers.dto.js';
 import { SearchProductsDto } from './dto/search-products.dto.js';
 import { NearbyShopsDto } from './dto/nearby-shops.dto.js';
@@ -6,6 +7,7 @@ import { PublicCatalogueService } from './public-catalogue.service.js';
 
 /** No sign-in needed; only public listings are visible. */
 @Controller()
+@RateLimit('PUBLIC_READ')
 export class PublicCatalogueController {
   constructor(private readonly catalogue: PublicCatalogueService) {}
 

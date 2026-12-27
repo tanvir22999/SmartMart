@@ -1,4 +1,7 @@
-﻿import { InternalServerErrorException } from '@nestjs/common';
+import {
+  InternalServerErrorException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LoginAttemptService } from './login-attempt.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -18,6 +21,7 @@ describe('LoginAttemptService', () => {
         findUnique: vi.fn().mockResolvedValue(null),
         deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
+      $queryRaw: vi.fn(),
       $transaction: vi.fn(async (callback) =>
         callback({ $executeRaw: executeRaw }),
       ),
@@ -110,5 +114,38 @@ describe('LoginAttemptService', () => {
     await expect(
       service.isBlocked('ACCOUNT', 'customer@example.com'),
     ).rejects.toThrow(InternalServerErrorException);
+  });
+
+  it('returns remaining retryAfterSeconds when blocked', async () => {
+    const now = new Date('2026-12-27T12:00:00.000Z');
+    prisma.loginAttempt.findUnique.mockResolvedValue({
+      lockedUntil: new Date('2026-12-27T12:02:30.000Z'),
+    });
+
+    await expect(
+      service.getBlockStatus('ACCOUNT', 'customer@example.com', now),
+    ).resolves.toEqual({ blocked: true, retryAfterSeconds: 150 });
+  });
+
+  it('enforces fixed-window limits and computes accurate Retry-After', async () => {
+    const now = new Date('2026-12-27T12:00:15.000Z');
+    prisma.$queryRaw.mockResolvedValueOnce([
+      { failedAttempts: 121, windowStartedAt: new Date('2026-12-27T12:00:00.000Z') },
+    ]);
+
+    const res = await service.consumeRateLimit('PUBLIC_READ', '127.0.0.1', 120, 60_000, now);
+    expect(res).toEqual({
+      allowed: false,
+      remaining: 0,
+      retryAfterSeconds: 45,
+    });
+  });
+
+  it('fails closed with 503 when counter persistence fails', async () => {
+    prisma.$queryRaw.mockRejectedValueOnce(new Error('db down'));
+
+    await expect(
+      service.consumeRateLimit('PUBLIC_READ', '127.0.0.1', 120, 60_000),
+    ).rejects.toThrow(ServiceUnavailableException);
   });
 });
