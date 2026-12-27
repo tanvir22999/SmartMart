@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  GoneException,
   Injectable,
   HttpException,
   HttpStatus,
@@ -25,6 +26,11 @@ import { isCommonPassword } from './password-policy.js';
 type LoginMeta = {
   userAgent?: string;
   ipAddress?: string;
+  onRetryAfter?: (seconds: number) => void;
+};
+
+type OtpMeta = {
+  onRetryAfter?: (seconds: number) => void;
 };
 
 type RefreshPayload = {
@@ -179,7 +185,7 @@ export class AuthService {
     }
   }
 
-  async resendOtp(dto: ResendOtpDto) {
+  async resendOtp(dto: ResendOtpDto, meta: OtpMeta = {}) {
     const purpose = dto.purpose;
     const isEmail = purpose === 'EMAIL' || purpose === 'EMAIL_CHANGE';
     const isContactChange = purpose === 'EMAIL_CHANGE' || purpose === 'PHONE_CHANGE';
@@ -232,28 +238,58 @@ export class AuthService {
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.id}::uuid FOR UPDATE`;
 
       const latest = await tx.verificationCode.findFirst({
-        where: { userId: user.id, purpose, target },
+        where: isEmail
+          ? { userId: user.id, purpose, target }
+          : { userId: user.id, purpose: { in: ['PHONE', 'PHONE_CHANGE'] }, target },
         orderBy: { createdAt: 'desc' },
       });
       if (latest && now.getTime() - latest.createdAt.getTime() < 60 * 1000) {
+        const retryAfter = Math.max(
+          1,
+          Math.ceil((60 * 1000 - (now.getTime() - latest.createdAt.getTime())) / 1000),
+        );
+        meta.onRetryAfter?.(retryAfter);
         throw new HttpException(
-          'Please wait 60 seconds before requesting another OTP.',
+          {
+            statusCode: HttpStatus.TOO_MANY_REQUESTS,
+            code: 'RATE_LIMITED',
+            message: 'Please wait 60 seconds before requesting another OTP.',
+          },
           HttpStatus.TOO_MANY_REQUESTS,
         );
       }
 
-      // SRS: cap OTP sends per contact and purpose, not per account.
-      // The initial registration send is included in the same one-hour window.
-      const recentCount = await tx.verificationCode.count({
-        where: {
-          purpose,
-          target,
-          createdAt: { gte: new Date(now.getTime() - 60 * 60 * 1000) },
-        },
-      });
+      // SRS §12.10: cap SMS OTP sends at 5 per hour per normalized phone across
+      // ALL SMS purposes (PHONE and PHONE_CHANGE). Registration OTP is included.
+      // Email OTPs are NOT counted against the SMS phone bucket.
+      const hourCutoff = new Date(now.getTime() - 60 * 60 * 1000);
+      const rateWhere = isEmail
+        ? { purpose, target, createdAt: { gte: hourCutoff } }
+        : {
+            purpose: { in: ['PHONE' as const, 'PHONE_CHANGE' as const] },
+            target,
+            createdAt: { gte: hourCutoff },
+          };
+      const recentCount = await tx.verificationCode.count({ where: rateWhere });
       if (recentCount >= 5) {
+        const oldest = await tx.verificationCode.findFirst({
+          where: rateWhere,
+          orderBy: { createdAt: 'asc' },
+          select: { createdAt: true },
+        });
+        const retryAfter = oldest
+          ? Math.max(
+              1,
+              Math.ceil((oldest.createdAt.getTime() + 60 * 60 * 1000 - now.getTime()) / 1000),
+            )
+          : 3600;
+        meta.onRetryAfter?.(retryAfter);
         throw new HttpException(
-          'The OTP request limit has been reached. Try again later.',
+          {
+            statusCode: HttpStatus.TOO_MANY_REQUESTS,
+            code: 'RATE_LIMITED',
+            message: 'The OTP request limit has been reached. Try again later.',
+          },
           HttpStatus.TOO_MANY_REQUESTS,
         );
       }
@@ -316,6 +352,28 @@ export class AuthService {
     });
 
     if (!record) {
+      const latest = await this.prisma.verificationCode.findFirst({
+        where: { purpose, target },
+        orderBy: { createdAt: 'desc' },
+        select: { attempts: true, consumedAt: true, expiresAt: true },
+      });
+      if (latest && latest.consumedAt === null && latest.expiresAt <= now) {
+        throw new GoneException({
+          statusCode: HttpStatus.GONE,
+          code: 'CODE_EXPIRED',
+          message: 'Verification code has expired. Request a new code.',
+        });
+      }
+      if (latest && latest.attempts >= 5) {
+        throw new HttpException(
+          {
+            statusCode: HttpStatus.TOO_MANY_REQUESTS,
+            code: 'RATE_LIMITED',
+            message: 'Too many incorrect attempts. Request a new code.',
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
       throw new BadRequestException('Invalid or expired verification code.');
     }
 
@@ -380,10 +438,16 @@ export class AuthService {
         throw new BadRequestException('Account not found.');
       }
 
-      if (purpose === 'EMAIL_CHANGE' && currentUser.pendingEmail !== target) {
+      const pendingEmail = currentUser.pendingEmail
+        ? this.normalizeEmail(currentUser.pendingEmail)
+        : null;
+      const pendingPhone = currentUser.pendingPhone
+        ? normalizePhone(currentUser.pendingPhone)
+        : null;
+      if (purpose === 'EMAIL_CHANGE' && pendingEmail !== target) {
         throw new BadRequestException('This email change is no longer pending.');
       }
-      if (purpose === 'PHONE_CHANGE' && currentUser.pendingPhone !== target) {
+      if (purpose === 'PHONE_CHANGE' && pendingPhone !== target) {
         throw new BadRequestException('This phone change is no longer pending.');
       }
 
@@ -431,15 +495,35 @@ export class AuthService {
       ? this.normalizeEmail(rawIdentifier)
       : normalizePhone(rawIdentifier);
 
-    const [accountBlocked, ipBlocked] = await Promise.all([
-      this.loginAttemptService.isBlocked('ACCOUNT', normalizedIdentifier),
+    const [accountStatus, ipStatus] = await Promise.all([
+      this.loginAttemptService.getBlockStatus('ACCOUNT', normalizedIdentifier),
       meta.ipAddress
-        ? this.loginAttemptService.isBlocked('IP', meta.ipAddress)
-        : Promise.resolve(false),
+        ? this.loginAttemptService.getBlockStatus('IP', meta.ipAddress)
+        : Promise.resolve({ blocked: false, retryAfterSeconds: 0 }),
     ]);
 
-    if (accountBlocked || ipBlocked) {
-      throw new UnauthorizedException('Invalid email/phone or password.');
+    if (accountStatus.blocked) {
+      meta.onRetryAfter?.(accountStatus.retryAfterSeconds);
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.LOCKED,
+          code: 'ACCOUNT_LOCKED',
+          message: 'This account is temporarily locked. Try again later.',
+        },
+        HttpStatus.LOCKED,
+      );
+    }
+
+    if (ipStatus.blocked) {
+      meta.onRetryAfter?.(ipStatus.retryAfterSeconds);
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.TOO_MANY_REQUESTS,
+          code: 'RATE_LIMITED',
+          message: 'Too many login attempts. Try again later.',
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
     }
 
     const user = await this.prisma.user.findFirst({

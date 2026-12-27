@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  GoneException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -20,9 +21,16 @@ import type { ResetPasswordDto } from './dto/reset-password.dto.js';
 export const RESET_CODE_MINUTES = 15;
 const RESET_COOLDOWN_MS = 60 * 1000;
 const RESET_HOURLY_LIMIT = 5;
+const RESET_WINDOW_MS = 15 * 60 * 1000;
+const RESET_RATE_LIMIT = 5;
 const MAX_CODE_ATTEMPTS = 5;
 
 const INVALID_CODE = 'The reset code is invalid or has expired.';
+
+type ResetRequestMeta = {
+  ipAddress?: string;
+  onRetryAfter?: (seconds: number) => void;
+};
 
 @Injectable()
 export class PasswordService {
@@ -44,19 +52,68 @@ export class PasswordService {
     }
   }
 
+  private async enforceResetRateLimit(
+    action: 'PWD_FORGOT' | 'PWD_RESET',
+    identifierKey: string,
+    meta: ResetRequestMeta,
+  ): Promise<void> {
+    // Check IP first so an already-throttled IP cannot needlessly consume an account's bucket.
+    if (meta.ipAddress) {
+      const ipResult = await this.loginAttemptService.consumeRateLimit(
+        `${action}_IP`,
+        meta.ipAddress,
+        RESET_RATE_LIMIT,
+        RESET_WINDOW_MS,
+      );
+      if (!ipResult.allowed) {
+        meta.onRetryAfter?.(ipResult.retryAfterSeconds);
+        throw new HttpException(
+          {
+            statusCode: HttpStatus.TOO_MANY_REQUESTS,
+            code: 'RATE_LIMITED',
+            message: 'Too many password reset requests. Try again later.',
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+    }
+
+    const accountResult = await this.loginAttemptService.consumeRateLimit(
+      `${action}_ACCT`,
+      identifierKey,
+      RESET_RATE_LIMIT,
+      RESET_WINDOW_MS,
+    );
+    if (!accountResult.allowed) {
+      meta.onRetryAfter?.(accountResult.retryAfterSeconds);
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.TOO_MANY_REQUESTS,
+          code: 'RATE_LIMITED',
+          message: 'Too many password reset requests. Try again later.',
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+  }
+
   /**
    * Starts a reset. The answer is identical for unknown, unverified, phone-only
    * and throttled identifiers so the endpoint cannot be used to find accounts.
    * Codes go to the verified email address; SMS delivery is not configured yet.
    */
-  async requestReset(dto: ForgotPasswordDto) {
+  async requestReset(dto: ForgotPasswordDto, meta: ResetRequestMeta = {}) {
     const response = {
       message: 'If an account matches, a reset code has been sent to its email address.',
       expiresInSeconds: RESET_CODE_MINUTES * 60,
     };
     const identifier = dto.identifier.trim();
-    if (!identifier.includes('@')) return response;
     const target = this.normalizeEmail(identifier);
+
+    // Rate-limit BEFORE checking account existence so 429 never enumerates accounts.
+    await this.enforceResetRateLimit('PWD_FORGOT', target, meta);
+
+    if (!identifier.includes('@')) return response;
 
     const user = await this.prisma.user.findFirst({
       where: { email: target, status: 'ACTIVE', emailVerifiedAt: { not: null } },
@@ -121,10 +178,14 @@ export class PasswordService {
   }
 
   /** Sets a new password with a reset code, then ends every session. */
-  async resetPassword(dto: ResetPasswordDto) {
+  async resetPassword(dto: ResetPasswordDto, meta: ResetRequestMeta = {}) {
     const identifier = dto.identifier.trim();
-    if (!identifier.includes('@')) throw new BadRequestException(INVALID_CODE);
     const target = this.normalizeEmail(identifier);
+
+    // SRS §12.10: 5 per 15 minutes per account AND IP.
+    await this.enforceResetRateLimit('PWD_RESET', target, meta);
+
+    if (!identifier.includes('@')) throw new BadRequestException(INVALID_CODE);
     this.assertAcceptablePassword(dto.newPassword);
 
     const now = new Date();
@@ -138,7 +199,21 @@ export class PasswordService {
       },
       orderBy: { createdAt: 'desc' },
     });
-    if (!record) throw new BadRequestException(INVALID_CODE);
+    if (!record) {
+      const latest = await this.prisma.verificationCode.findFirst({
+        where: { purpose: 'PASSWORD_RESET', target },
+        orderBy: { createdAt: 'desc' },
+        select: { consumedAt: true, expiresAt: true },
+      });
+      if (latest && latest.consumedAt === null && latest.expiresAt <= now) {
+        throw new GoneException({
+          statusCode: HttpStatus.GONE,
+          code: 'CODE_EXPIRED',
+          message: INVALID_CODE,
+        });
+      }
+      throw new BadRequestException(INVALID_CODE);
+    }
 
     if (!(await verify(record.codeHash, dto.code))) {
       // Serialize failed attempts on the code row. A stale attempts value

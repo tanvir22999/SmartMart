@@ -22,6 +22,7 @@ import {
   WriteOffStockDto,
 } from './dto/inventory.dto.js';
 import { InventoryService } from './inventory.service.js';
+import { RateLimit } from '../auth/rate-limit.decorator.js';
 
 type SignedInRequest = Request & { user: { id: string } };
 
@@ -32,21 +33,25 @@ export class InventoryController {
   constructor(private readonly inventory: InventoryService) {}
 
   @Get()
+  @RateLimit('PROTECTED_GET')
   list(@Req() req: SignedInRequest, @Query() query: InventoryQueryDto) {
     return this.inventory.list(req.user.id, query);
   }
 
   @Post('adjust')
+  @RateLimit('USER_WRITE')
   adjust(@Req() req: SignedInRequest, @Body() dto: AdjustStockDto) {
     return this.inventory.adjust(req.user.id, dto);
   }
 
   @Post('write-off')
+  @RateLimit('USER_WRITE')
   writeOff(@Req() req: SignedInRequest, @Body() dto: WriteOffStockDto) {
     return this.inventory.writeOff(req.user.id, dto);
   }
 
   @Patch(':inventoryId/threshold')
+  @RateLimit('USER_WRITE')
   updateThreshold(
     @Req() req: SignedInRequest,
     @Param('inventoryId', ParseUUIDPipe) inventoryId: string,
@@ -56,6 +61,7 @@ export class InventoryController {
   }
 
   @Get(':inventoryId/movements/export')
+  @RateLimit('PROTECTED_GET')
   exportMovements(
     @Req() req: SignedInRequest,
     @Param('inventoryId', ParseUUIDPipe) inventoryId: string,
@@ -65,6 +71,7 @@ export class InventoryController {
   }
 
   @Get(':inventoryId/movements')
+  @RateLimit('PROTECTED_GET')
   movements(
     @Req() req: SignedInRequest,
     @Param('inventoryId', ParseUUIDPipe) inventoryId: string,

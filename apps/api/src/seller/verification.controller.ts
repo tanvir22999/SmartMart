@@ -14,6 +14,7 @@ import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { SubmitVerificationDto } from './dto/submit-verification.dto.js';
 import { VerificationService } from './verification.service.js';
+import { RateLimit } from '../auth/rate-limit.decorator.js';
 
 type SignedInRequest = Request & { user: { id: string } };
 
@@ -24,6 +25,7 @@ export class VerificationController {
   constructor(private readonly verification: VerificationService) {}
 
   @Post()
+  @RateLimit('USER_WRITE')
   @HttpCode(HttpStatus.ACCEPTED)
   submit(
     @Req() request: SignedInRequest,
@@ -33,6 +35,7 @@ export class VerificationController {
   }
 
   @Get()
+  @RateLimit('PROTECTED_GET')
   status(@Req() request: SignedInRequest) {
     return this.verification.latest(request.user.id);
   }

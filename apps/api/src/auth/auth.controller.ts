@@ -34,6 +34,8 @@ import { LoginDto } from './dto/login.dto.js';
 import { LogoutDto } from './dto/logout.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { AuthGuard } from './auth.guard.js';
+import { RateLimit } from './rate-limit.decorator.js';
+import { normalizeClientIp } from './rate-limit.guard.js';
 
 @Controller('auth')
 export class AuthController {
@@ -43,6 +45,7 @@ export class AuthController {
   ) {}
 
   @Post('register')
+  @RateLimit('EXEMPT')
   @HttpCode(HttpStatus.CREATED)
   @UsePipes(new ValidationPipe({
     whitelist: true,
@@ -54,6 +57,7 @@ export class AuthController {
   }
 
   @Post('verify-otp')
+  @RateLimit('EXEMPT')
   @HttpCode(HttpStatus.OK)
   @UsePipes(new ValidationPipe({
     whitelist: true,
@@ -65,17 +69,24 @@ export class AuthController {
   }
 
   @Post('resend-otp')
+  @RateLimit('EXEMPT')
   @HttpCode(HttpStatus.OK)
   @UsePipes(new ValidationPipe({
     whitelist: true,
     forbidNonWhitelisted: true,
     transform: true,
   }))
-  resendOtp(@Body() dto: ResendOtpDto) {
-    return this.authService.resendOtp(dto);
+  resendOtp(
+    @Body() dto: ResendOtpDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return this.authService.resendOtp(dto, {
+      onRetryAfter: (seconds) => response.setHeader('Retry-After', String(seconds)),
+    });
   }
 
   @Post('login')
+  @RateLimit('EXEMPT')
   @HttpCode(HttpStatus.OK)
   @UsePipes(new ValidationPipe({
     whitelist: true,
@@ -89,13 +100,15 @@ export class AuthController {
   ) {
     const result = await this.authService.login(dto, {
       userAgent: request.headers['user-agent'],
-      ipAddress: request.ip,
+      ipAddress: normalizeClientIp(request.ip) ?? undefined,
+      onRetryAfter: (seconds) => response.setHeader('Retry-After', String(seconds)),
     });
     const { refreshToken, ...publicResult } = result;
     this.setRefreshCookie(response, refreshToken);
     return publicResult;
   }
   @Post('logout')
+  @RateLimit('EXEMPT')
   @HttpCode(HttpStatus.OK)
   @UsePipes(new ValidationPipe({
     whitelist: true,
@@ -115,28 +128,45 @@ export class AuthController {
     return this.authService.logout({ refreshToken });
   }
   @Post('password/forgot')
-  @HttpCode(HttpStatus.OK)
+  @RateLimit('EXEMPT')
+  @HttpCode(HttpStatus.ACCEPTED)
   @UsePipes(new ValidationPipe({
     whitelist: true,
     forbidNonWhitelisted: true,
     transform: true,
   }))
-  forgotPassword(@Body() dto: ForgotPasswordDto) {
-    return this.passwordService.requestReset(dto);
+  forgotPassword(
+    @Body() dto: ForgotPasswordDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return this.passwordService.requestReset(dto, {
+      ipAddress: normalizeClientIp(request.ip) ?? undefined,
+      onRetryAfter: (seconds) => response.setHeader('Retry-After', String(seconds)),
+    });
   }
 
   @Post('password/reset')
-  @HttpCode(HttpStatus.OK)
+  @RateLimit('EXEMPT')
+  @HttpCode(HttpStatus.NO_CONTENT)
   @UsePipes(new ValidationPipe({
     whitelist: true,
     forbidNonWhitelisted: true,
     transform: true,
   }))
-  resetPassword(@Body() dto: ResetPasswordDto) {
-    return this.passwordService.resetPassword(dto);
+  async resetPassword(
+    @Body() dto: ResetPasswordDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<void> {
+    await this.passwordService.resetPassword(dto, {
+      ipAddress: normalizeClientIp(request.ip) ?? undefined,
+      onRetryAfter: (seconds) => response.setHeader('Retry-After', String(seconds)),
+    });
   }
 
   @Post('password/change')
+  @RateLimit('USER_WRITE')
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthGuard)
   @UsePipes(new ValidationPipe({
@@ -150,6 +180,7 @@ export class AuthController {
   }
 
   @Get('sessions')
+  @RateLimit('PROTECTED_GET')
   @UseGuards(AuthGuard)
   listSessions(@Req() request: Request) {
     const { id, sessionId } = this.currentSession(request);
@@ -157,6 +188,7 @@ export class AuthController {
   }
 
   @Delete('sessions/:id')
+  @RateLimit('USER_WRITE')
   @UseGuards(AuthGuard)
   revokeSession(
     @Param('id', new ParseUUIDPipe()) sessionId: string,
@@ -175,6 +207,7 @@ export class AuthController {
   }
 
   @Get('me')
+  @RateLimit('PROTECTED_GET')
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthGuard)
   me(@Req() request: Request) {
@@ -192,6 +225,7 @@ export class AuthController {
     };
   }
   @Post('refresh')
+  @RateLimit('EXEMPT')
   @HttpCode(HttpStatus.OK)
   async refresh(
     @Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))

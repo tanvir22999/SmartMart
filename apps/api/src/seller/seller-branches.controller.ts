@@ -13,6 +13,7 @@ import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { SellerService } from './seller.service.js';
 import { UpdateBranchLocationDto } from './dto/update-branch-location.dto.js';
+import { RateLimit } from '../auth/rate-limit.decorator.js';
 
 type SignedInRequest = Request & { user: { id: string } };
 
@@ -23,6 +24,7 @@ export class SellerBranchesController {
   constructor(private readonly seller: SellerService) {}
 
   @Patch(':branchId')
+  @RateLimit('USER_WRITE')
   @Roles('BUSINESS')
   updateLocation(
     @Req() request: SignedInRequest,

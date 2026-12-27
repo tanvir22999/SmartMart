@@ -92,10 +92,10 @@ describe.skipIf(!testDatabase)('Password recovery and sessions (FR-CUS-003, e2e)
     const known = await makeUser('known');
     const unverified = await makeUser('unverified', { emailVerifiedAt: null, status: 'PENDING_VERIFICATION' });
     const before = sent.length;
-    const a = await forgot(known.email).expect(200);
-    const b = await forgot(`${tag}-ghost@example.test`).expect(200);
-    const c = await forgot(unverified.email).expect(200);
-    const d = await forgot('01712345678').expect(200);
+    const a = await forgot(known.email).expect(202);
+    const b = await forgot(`${tag}-ghost@example.test`).expect(202);
+    const c = await forgot(unverified.email).expect(202);
+    const d = await forgot('01712345678').expect(202);
     expect(b.body).toEqual(a.body);
     expect(c.body).toEqual(a.body);
     expect(d.body).toEqual(a.body);
@@ -106,14 +106,14 @@ describe.skipIf(!testDatabase)('Password recovery and sessions (FR-CUS-003, e2e)
 
   it('issues a 15-minute code, stores only a hash and applies a 60-second cooldown', async () => {
     const u = await makeUser('cooldown');
-    await forgot(u.email).expect(200);
+    await forgot(u.email).expect(202);
     const row = await prisma.verificationCode.findFirstOrThrow({ where: { userId: u.id, purpose: 'PASSWORD_RESET' } });
     const minutes = (row.expiresAt.getTime() - row.createdAt.getTime()) / 60000;
     expect(minutes).toBeGreaterThan(14.9);
     expect(minutes).toBeLessThanOrEqual(15.1);
     expect(row.codeHash).not.toContain(lastCode(u.email));
     const sentBefore = sent.length;
-    await forgot(u.email).expect(200);
+    await forgot(u.email).expect(202);
     expect(sent.length).toBe(sentBefore);
     expect(await prisma.verificationCode.count({ where: { userId: u.id, purpose: 'PASSWORD_RESET' } })).toBe(1);
   });
@@ -122,10 +122,10 @@ describe.skipIf(!testDatabase)('Password recovery and sessions (FR-CUS-003, e2e)
     const u = await makeUser('reset');
     const s1 = await login(u.email);
     await login(u.email);
-    await forgot(u.email).expect(200);
+    await forgot(u.email).expect(202);
     const code = lastCode(u.email);
 
-    await reset(u.email, code).expect(200);
+    await reset(u.email, code).expect(204);
     expect(sent[sent.length - 1]).toMatchObject({ kind: 'notice', to: u.email, how: 'reset' });
     // Old sessions are gone; the access token of an old session stops working.
     await http().get('/api/v1/auth/me').set('Authorization', s1.auth).expect(401);
@@ -142,35 +142,35 @@ describe.skipIf(!testDatabase)('Password recovery and sessions (FR-CUS-003, e2e)
   it('rejects expired codes and codes for another account', async () => {
     const a = await makeUser('expiry-a');
     const b = await makeUser('expiry-b');
-    await forgot(a.email).expect(200);
-    await forgot(b.email).expect(200);
+    await forgot(a.email).expect(202);
+    await forgot(b.email).expect(202);
     const codeA = lastCode(a.email);
     await reset(b.email, codeA).expect(400);
     await prisma.verificationCode.updateMany({ where: { userId: a.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
-    await reset(a.email, codeA).expect(400);
+    await reset(a.email, codeA).expect(410);
     await login(a.email); // password unchanged
   });
 
   it('locks a code after five wrong guesses even if the right one follows', async () => {
     const u = await makeUser('guesses');
-    await forgot(u.email).expect(200);
+    await forgot(u.email).expect(202);
     const code = lastCode(u.email);
     const wrong = code === '000000' ? '111111' : '000000';
     for (let i = 0; i < 5; i += 1) await reset(u.email, wrong).expect(400);
-    await reset(u.email, code).expect(400);
+    await reset(u.email, code).expect(429);
     await login(u.email);
   });
 
   it('locks a reset code after five concurrent wrong guesses', async () => {
     const u = await makeUser('concurrent-guesses');
-    await forgot(u.email).expect(200);
+    await forgot(u.email).expect(202);
     const code = lastCode(u.email);
     const wrong = code === '000000' ? '111111' : '000000';
 
     const results = await Promise.all(
       Array.from({ length: 10 }, () => reset(u.email, wrong)),
     );
-    expect(results.every((result) => result.status === 400)).toBe(true);
+    expect(results.every((result) => result.status === 400 || result.status === 429)).toBe(true);
 
     const row = await prisma.verificationCode.findFirstOrThrow({
       where: { userId: u.id, purpose: 'PASSWORD_RESET' },
@@ -183,22 +183,22 @@ describe.skipIf(!testDatabase)('Password recovery and sessions (FR-CUS-003, e2e)
 
   it('lets only one of several simultaneous resets with the same code succeed', async () => {
     const u = await makeUser('race');
-    await forgot(u.email).expect(200);
+    await forgot(u.email).expect(202);
     const code = lastCode(u.email);
     const results = await Promise.all([1, 2, 3, 4].map((n) => reset(u.email, code, `Race-Password-${n}00`)));
-    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(results.filter((r) => r.status === 204)).toHaveLength(1);
     expect(results.filter((r) => r.status === 400)).toHaveLength(3);
     expect(await prisma.auditLog.count({ where: { actorId: u.id, action: 'PASSWORD_RESET' } })).toBe(1);
   });
 
   it('validates the new password without spending the code', async () => {
     const u = await makeUser('policy');
-    await forgot(u.email).expect(200);
+    await forgot(u.email).expect(202);
     const code = lastCode(u.email);
     await reset(u.email, code, 'password123').expect(400);
     await reset(u.email, code, 'short').expect(400);
     await http().post('/api/v1/auth/password/reset').send({ identifier: u.email, code: 'abc', newPassword }).expect(400);
-    await reset(u.email, code).expect(200);
+    await reset(u.email, code).expect(204);
   });
 
   it('changes the password only with the current one and keeps just the current session', async () => {

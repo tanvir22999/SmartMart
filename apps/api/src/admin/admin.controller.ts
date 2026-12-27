@@ -1,4 +1,4 @@
-﻿import {
+import {
   Controller,
   Get,
   UseGuards,
@@ -23,6 +23,7 @@ import { AdminUsersQueryDto, AdminUserStatusDto } from './dto/admin-users.dto.js
 import { AdminAuditQueryDto } from './dto/admin-audit.dto.js';
 import { AdminCustomerActivityQueryDto } from './dto/admin-customer-activity.dto.js';
 import type { Request } from 'express';
+import { RateLimit } from '../auth/rate-limit.decorator.js';
 type AdminRequest = Request & { user: { id: string } };
 
 @Controller('admin')
@@ -32,6 +33,7 @@ export class AdminController {
   constructor(private readonly adminService: AdminService) {}
 
   @Get('dashboard')
+  @RateLimit('PROTECTED_GET')
   @HttpCode(HttpStatus.OK)
   @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
   getDashboard(@Query() query: AdminDashboardQueryDto) {
@@ -39,6 +41,7 @@ export class AdminController {
   }
 
   @Get('users')
+  @RateLimit('PROTECTED_GET')
   @HttpCode(HttpStatus.OK)
   @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
   getUsers(@Query() query: AdminUsersQueryDto) {
@@ -46,6 +49,7 @@ export class AdminController {
   }
 
   @Get('audit-logs')
+  @RateLimit('PROTECTED_GET')
   @HttpCode(HttpStatus.OK)
   @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
   getAuditLogs(@Query() query: AdminAuditQueryDto) {
@@ -54,6 +58,7 @@ export class AdminController {
 
 
   @Get('customers/:customerId')
+  @RateLimit('PROTECTED_GET')
   @HttpCode(HttpStatus.OK)
   getCustomerDetail(
     @Req() request: AdminRequest,
@@ -63,6 +68,7 @@ export class AdminController {
   }
 
   @Get('customers/:customerId/activity')
+  @RateLimit('PROTECTED_GET')
   @HttpCode(HttpStatus.OK)
   @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
   getCustomerActivity(
@@ -73,6 +79,7 @@ export class AdminController {
   }
 
   @Patch('users/:userId/status')
+  @RateLimit('USER_WRITE')
   @HttpCode(HttpStatus.OK)
   @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
   changeUserStatus(

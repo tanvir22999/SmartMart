@@ -1,9 +1,11 @@
-﻿import { Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { createObserveModule } from '@nestjs/observe';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { RateLimitGuard } from './auth/rate-limit.guard.js';
 import { AdminModule } from './admin/admin.module.js';
 import { SellerModule } from './seller/seller.module.js';
 import { CategoriesModule } from './categories/categories.module.js';
@@ -42,7 +44,10 @@ const observeConfigured = Boolean(
     OrdersModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    { provide: APP_GUARD, useClass: RateLimitGuard },
+  ],
 })
 export class AppModule {}
 
