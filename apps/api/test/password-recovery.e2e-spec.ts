@@ -50,6 +50,10 @@ describe.skipIf(!testDatabase)('Password recovery and sessions (FR-CUS-003, e2e)
     prisma = app.get(PrismaService);
   });
 
+  beforeEach(async () => {
+    await prisma?.loginAttempt.deleteMany({ where: { scope: 'RATE_LIMIT' } });
+  });
+
   afterAll(async () => {
     await prisma?.user.deleteMany({ where: { id: { in: userIds } } });
     await app?.close();
@@ -177,6 +181,7 @@ describe.skipIf(!testDatabase)('Password recovery and sessions (FR-CUS-003, e2e)
     });
     expect(row.attempts).toBe(5);
     expect(row.consumedAt).not.toBeNull();
+    await prisma?.loginAttempt.deleteMany({ where: { scope: 'RATE_LIMIT' } });
     await reset(u.email, code).expect(400);
     await login(u.email);
   });

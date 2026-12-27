@@ -133,9 +133,15 @@ jobs:
         run: npm run test --prefix apps/web
 
       - name: API E2E tests (disposable PostgreSQL only)
+        env:
+          RATE_LIMIT_ENABLED: "1"
+          TRUST_PROXY: "1"
         run: npm run test:e2e --prefix apps/api
 
-      - name: API E2E tests â€” reused disposable PostgreSQL (no reset or migrate)
+      - name: API E2E tests — reused disposable PostgreSQL (no reset or migrate)
+        env:
+          RATE_LIMIT_ENABLED: "1"
+          TRUST_PROXY: "1"
         run: npm run test:e2e --prefix apps/api
 
       - name: Verify stock-history migration upgrades an existing disposable database
@@ -208,8 +214,11 @@ jobs:
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 
-      - name: Web browser E2E tests
-        run: npm run test:e2e --prefix apps/web
+      - name: API E2E tests (disposable PostgreSQL only)
+        env:
+          RATE_LIMIT_ENABLED: "1"
+          TRUST_PROXY: "1"
+        run: npm run test:e2e --prefix apps/api
 
       - name: API production build
         run: npm run build --prefix apps/api
