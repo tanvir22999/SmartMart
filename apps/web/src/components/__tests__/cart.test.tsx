@@ -116,7 +116,13 @@ describe('signed-in cart with items (FR-CUS-033)', () => {
     image: null,
   };
   const cart = (over: Record<string, unknown> = {}) => ({
-    groups: [{ shop: { id: 's1', name: 'Daily Needs' }, items: [{ ...item, ...over }], subtotal: 450, deliveryAvailable: true, deliveryCharge: null, total: null }],
+    groups: [{
+      shop: { id: 's1', name: 'Daily Needs' }, shopId: 's1', shopName: 'Daily Needs', branchId: 'b1', branchName: 'Main',
+      items: [{ ...item, ...over }], subtotal: 450, deliveryAvailable: false,
+      // CartService.getCart always attaches a quote; no saved address means it is unpriced.
+      deliveryQuote: { addressId: null, selectedMethod: null, availableMethods: [], zoneMatched: false, freeDeliveryThreshold: null, estimatedMinMinutes: null, estimatedMaxMinutes: null, deliveryCharge: null, total: null },
+      deliveryCharge: null, total: null,
+    }],
     itemCount: 1, subtotal: 450, deliveryCharge: null, total: null,
   });
   const serve = (over?: Record<string, unknown>) =>

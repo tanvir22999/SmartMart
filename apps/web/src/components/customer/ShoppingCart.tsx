@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { ApiError, apiRequest } from '../../lib/api-client';
 import { mergeGuestCartToAccount, readGuestCart } from '../../lib/cart';
-import type { CartView, GuestCartItem } from '../../lib/cart';
+import type { CartView, GuestCartItem, SavedAddress } from '../../lib/cart';
+import { CartAddressPicker, GroupDeliveryQuote, type AddressListState } from './CartDelivery';
 import { useLocale } from '../i18n/LocaleProvider';
 import { formatPrice } from '../catalogue/CatalogueShell';
 
@@ -22,11 +23,51 @@ export function ShoppingCart() {
   const [notice, setNotice] = useState<string | null>(null);
   const [draftQuantities, setDraftQuantities] = useState<Record<string, string>>({});
 
-  const refreshCart = useCallback(async () => {
-    const next = await apiRequest<CartView>('/me/cart');
-    setCart(next);
-    return next;
-  }, []);
+  // Delivery quote state. The quote is only shown while `quoteState` is 'ready', i.e. after the
+  // latest cart/address change has been refreshed from the server.
+  const [quoteState, setQuoteState] = useState<'ready' | 'loading' | 'error'>('ready');
+  const [addressState, setAddressState] = useState<AddressListState>({ status: 'loading' });
+  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
+  const selectedAddressRef = useRef<string | null>(null);
+  const requestSeq = useRef(0);
+  const addressesRequested = useRef(false);
+
+  /** Fetches the server cart (and its delivery quote). Only the newest request may update the screen. */
+  const loadCart = useCallback(async (addressId: string | null) => {
+    const seq = ++requestSeq.current;
+    setQuoteState('loading');
+    try {
+      const path = addressId ? `/me/cart?addressId=${encodeURIComponent(addressId)}` : '/me/cart';
+      const next = await apiRequest<CartView>(path);
+      if (seq !== requestSeq.current) return null;
+      setCart(next);
+      setQuoteState('ready');
+      return next;
+    } catch (err) {
+      if (seq !== requestSeq.current) return null;
+      setQuoteState('error');
+      setError(err instanceof ApiError ? err.message : t('কার্ট লোড করা যায়নি।', 'Could not load your cart.'));
+      return null;
+    }
+  }, [t]);
+
+  const refreshCart = useCallback(() => loadCart(selectedAddressRef.current), [loadCart]);
+
+  // Saved addresses are fetched once, and only when there is something to deliver.
+  const hasItems = Boolean(cart?.groups.length);
+  useEffect(() => {
+    if (!signedIn || !hasItems || addressesRequested.current) return;
+    addressesRequested.current = true;
+    apiRequest<{ items: SavedAddress[] }>('/me/addresses')
+      .then((result) => setAddressState(Array.isArray(result?.items) ? { status: 'ready', items: result.items } : { status: 'error' }))
+      .catch(() => setAddressState({ status: 'error' }));
+  }, [signedIn, hasItems]);
+
+  const selectAddress = (addressId: string) => {
+    selectedAddressRef.current = addressId;
+    setSelectedAddressId(addressId);
+    void loadCart(addressId);
+  };
 
   useEffect(() => {
     let active = true;
@@ -79,30 +120,37 @@ export function ShoppingCart() {
   const updateQuantity = async (itemId: string, quantity: number, acknowledgeChanges = false) => {
     setBusyId(itemId);
     setError(null);
+    requestSeq.current += 1; // invalidate any in-flight quote and hide the old one
+    setQuoteState('loading');
     try {
-      const next = await apiRequest<CartView>(`/me/cart/items/${itemId}`, {
+      await apiRequest<CartView>(`/me/cart/items/${itemId}`, {
         method: 'PATCH',
         body: { quantity, acknowledgeChanges },
       });
-      setCart(next);
+      // The PATCH response is priced for the default address; re-fetch for the chosen one.
+      await refreshCart();
       setDraftQuantities((current) => { const nextDraft = { ...current }; delete nextDraft[itemId]; return nextDraft; });
       setNotice(acknowledgeChanges
         ? t('নতুন দাম ও স্টক নিশ্চিত করা হয়েছে।', 'Updated price and stock have been acknowledged.')
         : t('পরিমাণ পরিবর্তন হয়েছে।', 'Quantity updated.'));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('কার্ট আপডেট করা যায়নি।', 'Could not update the cart.'));
+      await refreshCart();
     } finally { setBusyId(null); }
   };
 
   const removeItem = async (itemId: string) => {
     setBusyId(itemId);
     setError(null);
+    requestSeq.current += 1;
+    setQuoteState('loading');
     try {
       await apiRequest<void>(`/me/cart/items/${itemId}`, { method: 'DELETE' });
       await refreshCart();
       setNotice(t('পণ্যটি কার্ট থেকে সরানো হয়েছে।', 'Item removed from cart.'));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('পণ্য সরানো যায়নি।', 'Could not remove the item.'));
+      await refreshCart();
     } finally { setBusyId(null); }
   };
 
@@ -144,7 +192,7 @@ export function ShoppingCart() {
             </div>
           ) : (
             <>
-              <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{t('অতিথি কার্ট এই ডিভাইসে রাখা হয়েছে। বর্তমান দাম ও স্টক যাচাই এবং চেকআউটের জন্য সাইন ইন করুন।', 'Your guest cart is saved on this device. Sign in to verify live prices and stock and continue to checkout.')}</p>
+              <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{t('অতিথি কার্ট এই ডিভাইসে রাখা হয়েছে। বর্তমান দাম ও স্টক যাচাই এবং চেকআউটের জন্য সাইন ইন করুন।', 'Your guest cart is saved on this device. Sign in to verify live prices and stock and continue to checkout.')} {t('ডেলিভারি কোটেশনের জন্য সাইন ইন করে একটি সংরক্ষিত ঠিকানা বেছে নিতে হবে।', 'A delivery quote needs you to sign in and choose a saved address.')}</p>
               <GuestItems items={guestItems} locale={locale} onQuantityChange={updateGuestQuantity} onRemove={(listingId, branchId) => {
                 const next = guestItems.filter(item => item.listingId !== listingId || item.branchId !== branchId);
                 try {
@@ -174,7 +222,6 @@ export function ShoppingCart() {
                         {item.unavailable && <p className="text-sm font-semibold text-red-700">{t('এই অফারটি এখন পাওয়া যাচ্ছে না; চেকআউটে অন্তর্ভুক্ত হবে না।', 'This offer is unavailable and will be excluded from checkout.')}</p>}
                         {item.priceChanged && <p className="text-sm text-amber-800">{t('দাম পরিবর্তিত হয়েছে। আগের দাম:', 'Price changed. Previous price:')} {formatPrice(item.acceptedUnitPrice, locale)} · {t('বর্তমান দাম:', 'Current price:')} {formatPrice(item.unitPrice ?? 0, locale)}</p>}
                         {item.stockChanged && <p className="text-sm text-amber-800">{t('স্টক পরিবর্তিত হয়েছে। এখন পাওয়া যায়:', 'Stock changed. Available now:')} {item.liveAvailable}</p>}
-                        <p className="text-xs text-muted">{item.branch.deliveryAvailable ? t('ডেলিভারি পাওয়া যেতে পারে; চার্জ এখনো কনফিগার করা হয়নি।', 'Delivery may be available; its charge is not configured yet.') : t('এই শাখায় ডেলিভারি দেওয়া হয় না।', 'Delivery is not available at this branch.')}</p>
                         <div className="flex flex-wrap items-center gap-2 pt-2">
                           <label className="text-xs font-medium">
                             {t('পরিমাণ', 'Quantity')}
@@ -195,9 +242,16 @@ export function ShoppingCart() {
                     </li>
                   ))}
                 </ul>
-                <footer className="flex flex-wrap justify-between gap-2 border-t border-border bg-slate-50 px-4 py-3 text-sm">
-                  <span>{group.deliveryAvailable ? t('ডেলিভারি চার্জ চেকআউটে নির্ধারিত হবে', 'Delivery charge is pending checkout configuration') : t('ডেলিভারি অনুপলব্ধ', 'Delivery unavailable')}</span>
-                  <strong>{t('পণ্যের উপমোট:', 'Items subtotal:')} {formatPrice(group.subtotal, locale)}</strong>
+                <footer className="space-y-2 border-t border-border bg-slate-50 px-4 py-3 text-sm">
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <strong>{t('পণ্যের উপমোট:', 'Items subtotal:')} {formatPrice(group.subtotal, locale)}</strong>
+                    {quoteState === 'ready' && group.deliveryQuote.deliveryCharge !== null && group.deliveryQuote.total !== null && (
+                      <strong>{t('এই শপের মোট:', 'Shop total:')} {formatPrice(group.deliveryQuote.total, locale)}</strong>
+                    )}
+                  </div>
+                  {quoteState === 'ready'
+                    ? <GroupDeliveryQuote group={group} locale={locale} />
+                    : <p role="status" className="text-xs text-muted">{quoteState === 'loading' ? t('ডেলিভারি কোটেশন হালনাগাদ হচ্ছে…', 'Updating delivery quote…') : t('ডেলিভারি কোটেশন হালনাগাদ করা যায়নি।', 'The delivery quote could not be refreshed.')}</p>}
                 </footer>
               </section>
             )) : (
@@ -222,8 +276,27 @@ export function ShoppingCart() {
           <aside className="space-y-3 rounded-2xl border border-border bg-surface p-4">
             <h2 className="font-semibold">{t('কার্টের সারাংশ', 'Cart summary')}</h2>
             <div className="flex justify-between gap-2 text-sm"><span>{t('পণ্যের উপমোট', 'Items subtotal')}</span><strong>{formatPrice(cart?.subtotal ?? 0, locale)}</strong></div>
-            <div className="flex justify-between gap-2 text-sm"><span>{t('ডেলিভারি চার্জ', 'Delivery charge')}</span><span className="text-right text-xs text-muted">{t('কনফিগার করা হয়নি', 'Not configured')}</span></div>
-            <div className="border-t border-border pt-3 text-sm text-muted">{t('চেকআউট ও ডেলিভারি ফি কনফিগারেশন যুক্ত হলে চূড়ান্ত মোট দেখানো হবে।', 'Final total will be shown after checkout and delivery-fee configuration are implemented.')}</div>
+            {hasItems && (
+              <CartAddressPicker
+                state={addressState}
+                selectedId={selectedAddressId ?? cart?.groups[0]?.deliveryQuote.addressId ?? ''}
+                disabled={quoteState === 'loading'}
+                locale={locale}
+                onSelect={selectAddress}
+              />
+            )}
+            <div className="flex justify-between gap-2 text-sm" aria-live="polite">
+              <span>{t('ডেলিভারি চার্জ', 'Delivery charge')}</span>
+              {quoteState === 'loading' ? <span className="text-right text-xs text-muted">{t('হালনাগাদ হচ্ছে…', 'Updating…')}</span>
+                : quoteState === 'error' ? <span className="text-right text-xs text-red-800">{t('পাওয়া যায়নি', 'Not available')}</span>
+                : cart?.deliveryCharge != null ? <strong>{formatPrice(cart.deliveryCharge, locale)}</strong>
+                : <span className="text-right text-xs text-muted">{hasItems ? t('এখনো নির্ধারিত নয়', 'Not available yet') : '—'}</span>}
+            </div>
+            <div className="flex justify-between gap-2 border-t border-border pt-3 text-sm">
+              <span className="font-semibold">{t('মোট', 'Total')}</span>
+              {quoteState === 'ready' && cart?.total != null ? <strong>{formatPrice(cart.total, locale)}</strong>
+                : <span className="text-right text-xs text-muted">{hasItems ? t('সব ডেলিভারি চার্জ নির্ধারিত হলে দেখানো হবে', 'Shown once every delivery charge is available') : '—'}</span>}
+            </div>
             <button type="button" disabled className="min-h-11 w-full cursor-not-allowed rounded-xl bg-slate-200 px-4 text-sm font-semibold text-slate-500">{t('চেকআউট আসছে', 'Checkout not available yet')}</button>
           </aside>
         </div>

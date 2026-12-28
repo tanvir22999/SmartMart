@@ -142,11 +142,38 @@ export interface CartItemView {
   image: { id: string; altText: string; url: string } | null;
 }
 
+/** Mirrors the Prisma `DeliveryMethod` enum returned by `GET /me/cart`. */
+export type DeliveryMethodCode = 'HOME_DELIVERY' | 'PICKUP' | 'LOCAL_DELIVERY' | 'COURIER';
+
+/**
+ * Server-calculated delivery quote for one shop/branch group (`CartService.getCart`).
+ * The server is the only authority: the browser never computes or alters these values.
+ * `null` means "not available", never zero.
+ */
+export interface DeliveryQuoteView {
+  /** Saved address the server used (explicit `addressId`, else the default/latest saved address). */
+  addressId: string | null;
+  selectedMethod: DeliveryMethodCode | null;
+  availableMethods: DeliveryMethodCode[];
+  zoneMatched: boolean;
+  freeDeliveryThreshold: number | null;
+  estimatedMinMinutes: number | null;
+  estimatedMaxMinutes: number | null;
+  deliveryCharge: number | null;
+  total: number | null;
+}
+
 export interface CartGroupView {
   shop: { id: string; name: string };
+  shopId: string;
+  shopName: string;
+  branchId: string;
+  branchName: string;
   items: CartItemView[];
   subtotal: number;
+  /** True when at least one method (including pickup) is available for this group. */
   deliveryAvailable: boolean;
+  deliveryQuote: DeliveryQuoteView;
   deliveryCharge: number | null;
   total: number | null;
 }
@@ -155,6 +182,21 @@ export interface CartView {
   groups: CartGroupView[];
   itemCount: number;
   subtotal: number;
+  /** `null` unless every group has a priced delivery method. */
   deliveryCharge: number | null;
   total: number | null;
+}
+
+/** Saved delivery address as returned by `GET /me/addresses`. */
+export interface SavedAddress {
+  id: string;
+  label: string | null;
+  recipient: string;
+  phone: string;
+  district: string;
+  area: string;
+  line: string;
+  lat: number | null;
+  lng: number | null;
+  isDefault: boolean;
 }
