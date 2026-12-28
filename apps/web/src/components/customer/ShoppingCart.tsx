@@ -59,7 +59,7 @@ export function ShoppingCart() {
     if (!signedIn || !hasItems || addressesRequested.current) return;
     addressesRequested.current = true;
     apiRequest<{ items: SavedAddress[] }>('/me/addresses')
-      .then((result) => setAddressState({ status: 'ready', items: result.items }))
+      .then((result) => setAddressState(Array.isArray(result?.items) ? { status: 'ready', items: result.items } : { status: 'error' }))
       .catch(() => setAddressState({ status: 'error' }));
   }, [signedIn, hasItems]);
 
@@ -217,11 +217,11 @@ export function ShoppingCart() {
                     <li key={item.id} className="flex flex-col gap-3 p-4 sm:flex-row">
                       {item.image && <Image src={item.image.url} alt={item.image.altText} width={96} height={96} className="h-24 w-24 rounded-xl border border-border object-cover" />}
                       <div className="min-w-0 flex-1 space-y-1">
-                        <h3 className="font-semibold">{bn ? item.productName.nameBn || item.title : item.productName.nameEn || item.title}</h3>
+                        <h3 className="font-semibold">{bn ? item.productNameBn || item.title : item.productNameEn || item.title}</h3>
                         <p className="text-xs text-muted">{item.branch.area}, {item.branch.district} · {item.branch.name}</p>
                         {item.unavailable && <p className="text-sm font-semibold text-red-700">{t('এই অফারটি এখন পাওয়া যাচ্ছে না; চেকআউটে অন্তর্ভুক্ত হবে না।', 'This offer is unavailable and will be excluded from checkout.')}</p>}
                         {item.priceChanged && <p className="text-sm text-amber-800">{t('দাম পরিবর্তিত হয়েছে। আগের দাম:', 'Price changed. Previous price:')} {formatPrice(item.acceptedUnitPrice, locale)} · {t('বর্তমান দাম:', 'Current price:')} {formatPrice(item.unitPrice ?? 0, locale)}</p>}
-                        {item.stockChanged && <p className="text-sm text-amber-800">{t('স্টক পরিবর্তিত হয়েছে। এখন পাওয়া যায়:', 'Stock changed. Available now:')} {item.currentAvailable}</p>}
+                        {item.stockChanged && <p className="text-sm text-amber-800">{t('স্টক পরিবর্তিত হয়েছে। এখন পাওয়া যায়:', 'Stock changed. Available now:')} {item.liveAvailable}</p>}
                         <div className="flex flex-wrap items-center gap-2 pt-2">
                           <label className="text-xs font-medium">
                             {t('পরিমাণ', 'Quantity')}
@@ -231,7 +231,7 @@ export function ShoppingCart() {
                             }} className="ml-2 min-h-10 w-24 rounded-lg border border-border bg-background px-2 text-sm" />
                           </label>
                           {item.requiresAcknowledgement && !item.unavailable && (
-                            <button type="button" disabled={busyId === item.id} onClick={() => void updateQuantity(item.id, item.quantityExceedsStock ? item.currentAvailable : item.quantity, true)} className="min-h-10 rounded-lg bg-amber-100 px-3 text-xs font-semibold text-amber-950 disabled:opacity-50">
+                            <button type="button" disabled={busyId === item.id} onClick={() => void updateQuantity(item.id, item.quantityExceedsStock ? item.liveAvailable : item.quantity, true)} className="min-h-10 rounded-lg bg-amber-100 px-3 text-xs font-semibold text-amber-950 disabled:opacity-50">
                               {item.quantityExceedsStock ? t('স্টক অনুযায়ী কমিয়ে নিশ্চিত করুন', 'Reduce to available stock and acknowledge') : t('পরিবর্তন নিশ্চিত করুন', 'Acknowledge changes')}
                             </button>
                           )}

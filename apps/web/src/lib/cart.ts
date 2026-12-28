@@ -125,7 +125,7 @@ export interface CartItemView {
   quantity: number;
   unitPrice: number | null;
   acceptedUnitPrice: number;
-  currentAvailable: number;
+  liveAvailable: number;
   acceptedAvailable: number;
   lineSubtotal: number | null;
   priceChanged: boolean;
@@ -135,7 +135,8 @@ export interface CartItemView {
   unavailable: boolean;
   eligibleForCheckout: boolean;
   title: string;
-  productName: { nameEn: string; nameBn: string | null };
+  productNameEn: string;
+  productNameBn: string | null;
   shop: { id: string; name: string };
   branch: { id: string; name: string; area: string; district: string; deliveryAvailable: boolean };
   image: { id: string; altText: string; url: string } | null;

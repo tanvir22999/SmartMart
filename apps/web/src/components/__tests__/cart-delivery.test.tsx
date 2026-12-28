@@ -25,9 +25,9 @@ const group = (over: Partial<CartGroupView> = {}, q: Partial<DeliveryQuoteView> 
     deliveryQuote, deliveryCharge: deliveryQuote.deliveryCharge, total: deliveryQuote.total,
     items: [{
       id: 'item-1', listingId: 'l1', branchId: 'branch-1', quantity: 2, unitPrice: 100, acceptedUnitPrice: 100,
-      currentAvailable: 10, acceptedAvailable: 10, lineSubtotal: 200, priceChanged: false, stockChanged: false,
+      liveAvailable: 10, acceptedAvailable: 10, lineSubtotal: 200, priceChanged: false, stockChanged: false,
       requiresAcknowledgement: false, quantityExceedsStock: false, unavailable: false, eligibleForCheckout: true,
-      title: 'Rice', productName: { nameEn: 'Miniket Rice', nameBn: 'মিনিকেট চাল' }, shop: { id: 'shop-1', name: 'Daily Needs' },
+      title: 'Rice', productNameEn: 'Miniket Rice', productNameBn: 'মিনিকেট চাল', shop: { id: 'shop-1', name: 'Daily Needs' },
       branch: { id: 'branch-1', name: 'Dhanmondi Branch', area: 'Dhanmondi', district: 'Dhaka', deliveryAvailable: true }, image: null,
     }],
     ...over,
@@ -251,6 +251,13 @@ describe('cart delivery quote (FR-CUS-033 / FR-CUS-014 / FR-SEL-028)', () => {
 
   it('keeps the cart usable and explains when saved addresses cannot be loaded', async () => {
     serve({ cart: () => ok(cartOf([group()])), addresses: () => fail(500) });
+    renderCart();
+    expect(await screen.findByText(/Could not load your saved addresses/)).toBeTruthy();
+    expect(screen.getByTestId('group-delivery-quote')).toBeTruthy();
+  });
+
+  it('treats a malformed saved-address payload as a load failure instead of crashing', async () => {
+    serve({ cart: () => ok(cartOf([group()])), addresses: () => ok({ groups: [] }) });
     renderCart();
     expect(await screen.findByText(/Could not load your saved addresses/)).toBeTruthy();
     expect(screen.getByTestId('group-delivery-quote')).toBeTruthy();
