@@ -90,3 +90,41 @@ describe('api client', () => {
     await expect(apiRequest('/x')).rejects.toMatchObject({ message: 'name must not be empty, price must be positive' });
   });
 });
+
+
+describe('api client error parsing', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const failing = async (body: unknown, status: number) => {
+    const { apiRequest } = await load();
+    fetchMock.mockResolvedValueOnce(fail(body, status));
+    return apiRequest('/me/orders/checkout', { method: 'POST', skipAuthRefresh: true }).catch((e) => e);
+  };
+
+  it.each([
+    [409, 'Conflict', 'Insufficient stock for "Rice".'],
+    [404, 'Not Found', 'Delivery address not found.'],
+  ])('keeps the message of a standard %i NestJS error', async (status, error, message) => {
+    expect(await failing({ statusCode: status, error, message }, status)).toMatchObject({ status, message, code: undefined });
+  });
+
+  it('keeps validation arrays from a standard NestJS body readable', async () => {
+    const body = { statusCode: 400, error: 'Bad Request', message: ['a is required', 'b must be a UUID'] };
+    expect(await failing(body, 400)).toMatchObject({ message: 'a is required, b must be a UUID' });
+  });
+
+  it('never uses the error category as the message', async () => {
+    const result = (await failing({ statusCode: 409, error: 'Conflict' }, 409)) as Error;
+    expect(result.message).toBe('Request failed (409) [POST /me/orders/checkout]');
+  });
+
+  it('still reads an error object envelope', async () => {
+    const body = { error: { code: 'RATE_LIMITED', message: 'Slow down.' }, requestId: 'r-1' };
+    expect(await failing(body, 429)).toMatchObject({ code: 'RATE_LIMITED', message: 'Slow down.', requestId: 'r-1' });
+  });
+});
