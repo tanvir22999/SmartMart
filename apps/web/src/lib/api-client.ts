@@ -162,7 +162,8 @@ export async function apiRequest<T>(
   const json = await response.json().catch(() => null);
 
   if (!response.ok) {
-    const errObj = json?.error ?? json ?? {};
+    // NestJS sends `error` as a category string beside `message`; only an object is an envelope.
+    const errObj = (typeof json?.error === 'object' ? json.error : null) ?? json ?? {};
     throw new ApiError(response.status, {
       code: errObj.code,
       message:
